@@ -1,0 +1,66 @@
+<?php
+
+namespace Database\Seeders;
+
+use Illuminate\Database\Connection;
+use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+/** Modules, their dependencies and the plans. Safe to run repeatedly. */
+class PlatformCatalogSeeder extends Seeder
+{
+    private const MODULES = [
+        'foundation' => ['Business, branch and access control', []],
+        'menu' => ['Food and menu management', ['foundation']],
+        'tables' => ['Floors and tables', ['foundation']],
+        'pos' => ['POS, orders and payments', ['menu']],
+        'kds' => ['Kitchen Display System', ['pos']],
+        'inventory' => ['Basic inventory', ['foundation']],
+        'customers' => ['Customers', ['foundation']],
+        'reports' => ['Reports', ['pos']],
+    ];
+
+    private const PLANS = [
+        'starter' => ['Starter', ['foundation', 'menu', 'tables', 'pos', 'reports']],
+        'standard' => ['Standard', ['foundation', 'menu', 'tables', 'pos', 'kds', 'inventory', 'customers', 'reports']],
+    ];
+
+    public function run(): void
+    {
+        $db = DB::connection('control');
+
+        foreach (self::MODULES as $code => [$name]) {
+            $this->upsert($db, 'platform_modules', $code, ['name' => $name]);
+        }
+        $moduleIds = $db->table('platform_modules')->pluck('id', 'code');
+
+        foreach (self::MODULES as $code => [, $requires]) {
+            foreach ($requires as $required) {
+                $db->table('module_dependencies')->insertOrIgnore([
+                    'module_id' => $moduleIds[$code],
+                    'required_module_id' => $moduleIds[$required],
+                ]);
+            }
+        }
+
+        foreach (self::PLANS as $code => [$name, $modules]) {
+            $this->upsert($db, 'subscription_plans', $code, ['name' => $name]);
+            $planId = $db->table('subscription_plans')->where('code', $code)->value('id');
+            foreach ($modules as $module) {
+                $db->table('plan_modules')->insertOrIgnore(['plan_id' => $planId, 'module_id' => $moduleIds[$module]]);
+            }
+        }
+    }
+
+    private function upsert(Connection $db, string $table, string $code, array $values): void
+    {
+        if ($db->table($table)->where('code', $code)->exists()) {
+            $db->table($table)->where('code', $code)->update($values + ['updated_at' => now()]);
+
+            return;
+        }
+
+        $db->table($table)->insert($values + ['id' => (string) Str::uuid7(), 'code' => $code, 'created_at' => now(), 'updated_at' => now()]);
+    }
+}
