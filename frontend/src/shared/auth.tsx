@@ -60,6 +60,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     login,
     logout,
     can: (permission) => me?.permissions.includes(permission) ?? false,
+    canBusiness: (permission, businessId) => {
+      const scope = me?.scopes?.[permission]
+      return scope ? scope.business_ids.includes(businessId) : (me?.permissions.includes(permission) ?? false)
+    },
+    branchesFor: (permission) => {
+      const scope = me?.scopes?.[permission]
+      if (scope?.branches) return scope.branches
+      if (scope) return (me?.branches ?? []).filter((b) => scope.branch_ids.includes(b.id))
+      return me?.permissions.includes(permission) ? (me?.branches ?? []) : []
+    },
   }), [me, loading, error, login, logout])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

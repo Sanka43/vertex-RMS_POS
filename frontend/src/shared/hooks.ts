@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, type FieldErrors } from './api'
+import { isRuleCode, ruleMessage } from './rules'
 
 export function useLoad<T>(load: () => Promise<T>) {
   const [data, setData] = useState<T | null>(null)
@@ -31,29 +32,35 @@ export function useLoad<T>(load: () => Promise<T>) {
 }
 
 /** Tracks a form submit: busy flag, a general error and per-field validation errors. */
-export function useSubmit() {
+export function useSubmit(onForbidden?: () => void) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [fields, setFields] = useState<FieldErrors>({})
+  const [code, setCode] = useState<string | null>(null)
 
   const run = useCallback(async (action: () => Promise<unknown>) => {
     setBusy(true)
     setError(null)
     setFields({})
+    setCode(null)
     try {
       await action()
       return true
     } catch (e) {
       if (e instanceof ApiError) {
         setFields(e.fields)
-        setError(e.status === 403 ? 'You do not have permission to do this.' : e.message)
+        setCode(e.code)
+        if (e.status === 403) onForbidden?.()
+        setError(e.status === 403 ? 'You do not have permission to do this.' : isRuleCode(e.code) ? ruleMessage(e) : e.message)
       } else setError('Something went wrong.')
       return false
     } finally {
       setBusy(false)
     }
-  }, [])
+  }, [onForbidden])
 
-  return { busy, error, fields, run }
+  const clear = useCallback(() => { setError(null); setFields({}); setCode(null) }, [])
+
+  return { busy, error, fields, code, run, clear, setError }
 }
 

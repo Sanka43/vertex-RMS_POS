@@ -47,4 +47,47 @@ export type Me = {
   modules: unknown
   permissions: string[]
   branches: Branch[]
+  scopes?: Record<string, Scope>
+}
+
+export type Scope = { business_ids: string[]; branch_ids: string[]; branches?: Branch[] }
+
+export type MenuCategory = {
+  id: string; business_id: string; name: string; description: string | null; sort_order: number
+  item_count: number; archived_at: string | null
+}
+
+export type ItemVariant = { id: string; name: string; base_price: string; sort_order: number; is_active: boolean }
+
+export type ModifierOption = { id: string; name: string; price_delta: string; sort_order: number; is_active: boolean }
+
+export type ModifierGroup = {
+  id: string; business_id?: string; name: string; min_select: number; max_select: number; sort_order?: number
+  options: ModifierOption[]; archived_at?: string | null; item_count?: number
+}
+
+export type ItemType = 'food' | 'beverage' | 'other'
+
+export type MenuItem = {
+  id: string; business_id: string; category_id: string; category_name: string; name: string; sku: string | null
+  description: string | null; item_type: ItemType; is_kitchen_item: boolean; sort_order: number; archived_at: string | null
+  variants: ItemVariant[]; modifier_groups?: ModifierGroup[]
+}
+
+export type BranchMenuVariant = { id: string; name: string; base_price: string; price: string; is_overridden: boolean; is_available: boolean }
+
+export type BranchMenuItem = {
+  id: string; name: string; item_type: ItemType; is_kitchen_item: boolean; tax_profile_ids: string[]
+  variants: BranchMenuVariant[]; modifier_groups: ModifierGroup[]
+}
+
+export type BranchMenu = { branch_id: string; currency: string; categories: { id: string; name: string; sort_order: number; items: BranchMenuItem[] }[] }
+
+export type Floor = { id: string; branch_id: string; name: string; sort_order: number; table_count: number; archived_at: string | null }
+
+export type TableStatus = 'available' | 'occupied' | 'reserved' | 'out_of_service'
+
+export type DiningTable = {
+  id: string; branch_id: string; floor_id: string; floor_name: string; code: string; seats: number
+  status: TableStatus; sort_order: number; archived_at: string | null
 }

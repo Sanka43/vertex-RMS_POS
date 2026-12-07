@@ -22,15 +22,23 @@ class PermissionCatalog
             'roles.manage' => 'Create and edit roles',
             'audit.view' => 'Read the audit log',
         ],
+        'menu' => [
+            'menu.view' => 'See the menu and branch prices',
+            'menu.manage' => 'Edit the menu, prices and availability',
+        ],
+        'tables' => [
+            'tables.view' => 'See floors and tables',
+            'tables.manage' => 'Edit floors and tables and set table status',
+        ],
     ];
 
     public const OWNER = 'Owner';
 
     /** Built-in roles besides Owner, which always holds everything. */
     public const ROLES = [
-        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view'],
-        'Cashier' => ['branches.view'],
-        'Kitchen' => ['branches.view'],
+        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view', 'menu.view', 'menu.manage', 'tables.view', 'tables.manage'],
+        'Cashier' => ['branches.view', 'menu.view', 'tables.view'],
+        'Kitchen' => ['branches.view', 'menu.view'],
     ];
 
     public function sync(Connection $db): void

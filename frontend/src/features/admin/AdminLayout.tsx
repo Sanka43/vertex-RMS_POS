@@ -4,6 +4,9 @@ import { useAuth } from '../../shared/use-auth'
 const links = [
   { to: '/admin/branches', label: 'Branches', permission: 'branches.view' },
   { to: '/admin/tax', label: 'Taxes & charges', permission: 'branches.view' },
+  { to: '/admin/menu', label: 'Menu', permission: 'menu.view' },
+  { to: '/admin/branch-menu', label: 'Branch menu', permission: 'menu.view' },
+  { to: '/admin/tables', label: 'Floors & tables', permission: 'tables.view' },
   { to: '/admin/users', label: 'Staff', permission: 'users.view' },
   { to: '/admin/audit', label: 'Audit log', permission: 'audit.view' },
 ]

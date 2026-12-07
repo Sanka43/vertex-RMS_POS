@@ -1,0 +1,360 @@
+import { useCallback, useState, type FormEvent } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { ApiError, api, apiPage } from '../../shared/api'
+import { formatRs } from '../../shared/format'
+import { useLoad, useSubmit } from '../../shared/hooks'
+import type { ItemType, ItemVariant, MenuCategory, MenuItem, ModifierGroup } from '../../shared/types'
+import { Badge, Button, Card, ConfirmModal, Field, FormError, Input, MoneyInput, PageHeader, Select, Status, Textarea, Toggle } from '../../shared/ui'
+import ReadOnlyNote from './ReadOnlyNote'
+import { MENU_BUSINESS_KEY, markMenuForbidden, ruleText, useMenuBusinesses, useMenuForbidden } from './menuShared'
+
+type Details = { name: string; category_id: string; sku: string; description: string; item_type: ItemType; is_kitchen_item: boolean; sort_order: string }
+
+const toDetails = (item?: MenuItem, categoryId = ''): Details => ({
+  name: item?.name ?? '',
+  category_id: item?.category_id ?? categoryId,
+  sku: item?.sku ?? '',
+  description: item?.description ?? '',
+  item_type: item?.item_type ?? 'food',
+  is_kitchen_item: item?.is_kitchen_item ?? true,
+  sort_order: String(item?.sort_order ?? 0),
+})
+
+const detailsBody = (d: Details) => ({ ...d, sku: d.sku || null, description: d.description || null, sort_order: Number(d.sort_order) })
+
+export default function ItemPage() {
+  const { itemId = 'new' } = useParams()
+  const isNew = itemId === 'new'
+  const item = useLoad(useCallback(() => (isNew ? Promise.resolve(null) : api<MenuItem>(`/menu-items/${itemId}`)), [isNew, itemId]))
+  const { options } = useMenuBusinesses()
+  const chosen = sessionStorage.getItem(MENU_BUSINESS_KEY) ?? ''
+  const businessId = item.data?.business_id ?? (options.some((o) => o.id === chosen) ? chosen : options[0]?.id ?? '')
+
+  const back = <Link to="/admin/menu" className="mb-2 inline-block text-sm underline">← Menu</Link>
+
+  if (!isNew && item.error) {
+    const notFound = item.error.toLowerCase().includes('not found')
+    return <>{back}{notFound ? <p className="text-slate-600">This item was not found. <Link className="underline" to="/admin/menu">Back to Menu</Link></p> : <Status loading={false} error={item.error} onRetry={item.reload} />}</>
+  }
+  if (!isNew && !item.data) return <>{back}<Status loading error={null} /></>
+  if (!businessId) return <>{back}<Status loading={false} error={null} empty /></>
+
+  return (
+    <>
+      {back}
+      {isNew ? <NewItem businessId={businessId} /> : <ExistingItem key={item.data!.id} item={item.data!} reload={item.reload} />}
+    </>
+  )
+}
+
+function useCategories(businessId: string) {
+  return useLoad(useCallback(() => apiPage<MenuCategory>('/menu-categories', { query: { business_id: businessId } }).then((r) => r.items), [businessId]))
+}
+
+function useGroups(businessId: string) {
+  return useLoad(useCallback(() => apiPage<ModifierGroup>('/modifier-groups', { query: { business_id: businessId } }).then((r) => r.items), [businessId]))
+}
+
+function useCanEdit(businessId: string) {
+  const { canBusiness } = useMenuBusinesses()
+  const forbidden = useMenuForbidden()
+  return canBusiness('menu.manage', businessId) && !forbidden
+}
+
+function DetailsFields({ value, onChange, categories, fields, readOnly }: { value: Details; onChange: (d: Details) => void; categories: MenuCategory[]; fields: Record<string, string[]>; readOnly: boolean }) {
+  if (readOnly) {
+    const rows: [string, string][] = [
+      ['Category', categories.find((c) => c.id === value.category_id)?.name ?? '—'],
+      ['SKU', value.sku || '—'],
+      ['Description', value.description || '—'],
+      ['Type', { food: 'Food', beverage: 'Beverage', other: 'Other' }[value.item_type]],
+      ['Sent to kitchen', value.is_kitchen_item ? 'Yes' : 'No'],
+      ['Sort order', value.sort_order],
+    ]
+    return <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[10rem_1fr]">{rows.map(([k, v]) => <div key={k} className="contents"><dt className="text-slate-500">{k}</dt><dd>{v}</dd></div>)}</dl>
+  }
+  const set = <K extends keyof Details>(key: K, v: Details[K]) => onChange({ ...value, [key]: v })
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field label="Name" error={fields.name}><Input value={value.name} onChange={(e) => set('name', e.target.value)} required maxLength={150} /></Field>
+      <Field label="Category" error={fields.category_id}>
+        <Select value={value.category_id} onChange={(e) => set('category_id', e.target.value)} required>
+          <option value="" disabled>Choose a category</option>
+          {categories.filter((c) => !c.archived_at || c.id === value.category_id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </Select>
+      </Field>
+      <Field label="SKU (optional)" error={fields.sku}><Input value={value.sku} onChange={(e) => set('sku', e.target.value)} maxLength={40} pattern="[A-Za-z0-9_\-]+" title="Letters, numbers, dashes and underscores" /></Field>
+      <Field label="Type" error={fields.item_type}>
+        <Select value={value.item_type} onChange={(e) => set('item_type', e.target.value as ItemType)}>
+          <option value="food">Food</option><option value="beverage">Beverage</option><option value="other">Other</option>
+        </Select>
+      </Field>
+      <div className="sm:col-span-2"><Field label="Description" error={fields.description}><Textarea value={value.description} onChange={(e) => set('description', e.target.value)} maxLength={1000} /></Field></div>
+      <Field label="Sort order" error={fields.sort_order}><Input type="number" min={0} max={9999} value={value.sort_order} onChange={(e) => set('sort_order', e.target.value)} /></Field>
+      <div className="flex items-end pb-2"><Toggle label="Sent to kitchen" checked={value.is_kitchen_item} onChange={(v) => set('is_kitchen_item', v)} /></div>
+    </div>
+  )
+}
+
+/** Ordered list of linked modifier groups with add / move / remove. */
+function GroupPicker({ linked, setLinked, groups, readOnly }: { linked: string[]; setLinked: (ids: string[]) => void; groups: ModifierGroup[]; readOnly: boolean }) {
+  const byId = new Map(groups.map((g) => [g.id, g]))
+  const available = groups.filter((g) => !g.archived_at && !linked.includes(g.id))
+  const move = (i: number, d: number) => {
+    const next = [...linked]
+    ;[next[i], next[i + d]] = [next[i + d], next[i]]
+    setLinked(next)
+  }
+  return (
+    <>
+      {!linked.length && <p className="text-sm text-slate-500">No modifier groups. Add one for choices like spice level or extras.</p>}
+      <ol className="space-y-2">
+        {linked.map((id, i) => {
+          const g = byId.get(id)
+          return (
+            <li key={id} className="flex flex-wrap items-center gap-2 rounded-md border border-slate-200 p-2 text-sm">
+              <span className="font-medium">{g?.name ?? 'Unknown group'}</span>
+              {g && <span className="text-slate-500">{ruleText(g)}</span>}
+              {!readOnly && (
+                <span className="ml-auto flex gap-1">
+                  <Button variant="secondary" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}>↑</Button>
+                  <Button variant="secondary" aria-label="Move down" disabled={i === linked.length - 1} onClick={() => move(i, 1)}>↓</Button>
+                  <Button variant="secondary" onClick={() => setLinked(linked.filter((x) => x !== id))}>Remove</Button>
+                </span>
+              )}
+            </li>
+          )
+        })}
+      </ol>
+      {!readOnly && !!available.length && (
+        <div className="mt-3 max-w-xs">
+          <Select aria-label="Add group" value="" onChange={(e) => e.target.value && setLinked([...linked, e.target.value])}>
+            <option value="">Add group…</option>
+            {available.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+          </Select>
+        </div>
+      )}
+    </>
+  )
+}
+
+function NewItem({ businessId }: { businessId: string }) {
+  const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const categories = useCategories(businessId)
+  const groups = useGroups(businessId)
+  const canEdit = useCanEdit(businessId)
+  const [details, setDetails] = useState(() => toDetails(undefined, params.get('category') ?? ''))
+  const [variants, setVariants] = useState([{ name: 'Regular', base_price: '', sort_order: '0' }])
+  const [linked, setLinked] = useState<string[]>([])
+  const { busy, error, fields, run } = useSubmit(markMenuForbidden)
+
+  if (!canEdit) return <><PageHeader title="New item" /><ReadOnlyNote /></>
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    let id = ''
+    const ok = await run(async () => {
+      const created = await api<MenuItem>('/menu-items', {
+        method: 'POST',
+        body: { ...detailsBody(details), business_id: businessId, variants: variants.map((v) => ({ ...v, sort_order: Number(v.sort_order) })), modifier_group_ids: linked },
+      })
+      id = created.id
+    })
+    if (ok) navigate(`/admin/menu/items/${id}`, { replace: true })
+  }
+
+  const setVariant = (i: number, patch: Partial<(typeof variants)[number]>) => setVariants(variants.map((v, j) => (j === i ? { ...v, ...patch } : v)))
+
+  return (
+    <form onSubmit={submit}>
+      <PageHeader title="New item" />
+      <FormError error={error} />
+      <Card title="Details">
+        <Status loading={categories.loading} error={categories.error} onRetry={categories.reload} />
+        <DetailsFields value={details} onChange={setDetails} categories={categories.data ?? []} fields={fields} readOnly={false} />
+      </Card>
+      <Card title="Sizes and prices">
+        <div className="space-y-2">
+          {variants.map((v, i) => (
+            <div key={i} className="grid grid-cols-[1fr_9rem_5rem_auto] items-start gap-2">
+              <Field label={i === 0 ? 'Name' : ''} error={fields[`variants.${i}.name`]}><Input aria-label="Size name" value={v.name} onChange={(e) => setVariant(i, { name: e.target.value })} required maxLength={60} /></Field>
+              <Field label={i === 0 ? 'Base price' : ''} error={fields[`variants.${i}.base_price`]}><MoneyInput aria-label="Base price" value={v.base_price} onChange={(e) => setVariant(i, { base_price: e.target.value })} required invalid={!!fields[`variants.${i}.base_price`]} /></Field>
+              <Field label={i === 0 ? 'Sort' : ''}><Input aria-label="Sort order" type="number" min={0} max={9999} value={v.sort_order} onChange={(e) => setVariant(i, { sort_order: e.target.value })} /></Field>
+              <div className={i === 0 ? 'pt-6' : ''}><Button variant="secondary" aria-label="Remove size" disabled={variants.length === 1} onClick={() => setVariants(variants.filter((_, j) => j !== i))}>✕</Button></div>
+            </div>
+          ))}
+        </div>
+        <Button variant="secondary" className="mt-3" onClick={() => setVariants([...variants, { name: '', base_price: '', sort_order: String(variants.length) }])}>Add size</Button>
+        <p className="mt-2 text-xs text-slate-500">A single-price item has one size called Regular.</p>
+      </Card>
+      <Card title="Modifier groups">
+        <GroupPicker linked={linked} setLinked={setLinked} groups={groups.data ?? []} readOnly={false} />
+      </Card>
+      <div className="flex justify-end"><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Create item'}</Button></div>
+    </form>
+  )
+}
+
+function ExistingItem({ item, reload }: { item: MenuItem; reload: () => void }) {
+  const categories = useCategories(item.business_id)
+  const groups = useGroups(item.business_id)
+  const canEdit = useCanEdit(item.business_id) && !item.archived_at
+  const canArchive = useCanEdit(item.business_id)
+  const [details, setDetails] = useState(() => toDetails(item))
+  const [linked, setLinked] = useState(() => (item.modifier_groups ?? []).map((g) => g.id))
+  const [confirming, setConfirming] = useState(false)
+  const [saved, setSaved] = useState<string | null>(null)
+  const detailsSubmit = useSubmit(markMenuForbidden)
+  const groupsSubmit = useSubmit(markMenuForbidden)
+  const archiveSubmit = useSubmit(markMenuForbidden)
+  // Groups the item links to, plus the business list, so archived linked groups still show a name.
+  const allGroups = [...(item.modifier_groups ?? []), ...(groups.data ?? []).filter((g) => !item.modifier_groups?.some((x) => x.id === g.id))]
+
+  const saveDetails = async (e: FormEvent) => {
+    e.preventDefault()
+    if (await detailsSubmit.run(() => api(`/menu-items/${item.id}`, { method: 'PATCH', body: detailsBody(details) }))) { setSaved('details'); reload() }
+  }
+  const saveGroups = async () => {
+    if (await groupsSubmit.run(() => api(`/menu-items/${item.id}/modifier-groups`, { method: 'PUT', body: { modifier_group_ids: linked } }))) { setSaved('groups'); reload() }
+  }
+  const archive = async () => {
+    if (await archiveSubmit.run(() => api(`/menu-items/${item.id}/archive`, { method: 'POST' }))) { setConfirming(false); reload() }
+  }
+  const restore = async () => {
+    if (await archiveSubmit.run(() => api(`/menu-items/${item.id}/restore`, { method: 'POST' }))) reload()
+  }
+
+  return (
+    <>
+      <PageHeader title={item.name}>
+        {item.archived_at && <Badge tone="grey">Archived</Badge>}
+        {canArchive && (item.archived_at
+          ? <Button variant="secondary" disabled={archiveSubmit.busy} onClick={() => void restore()}>Restore</Button>
+          : <Button variant="danger" onClick={() => { archiveSubmit.clear(); setConfirming(true) }}>Archive</Button>)}
+      </PageHeader>
+      {!useCanEdit(item.business_id) && <ReadOnlyNote />}
+      {!confirming && <FormError error={archiveSubmit.error} />}
+      <form onSubmit={saveDetails}>
+        <Card title="Details">
+          <FormError error={detailsSubmit.error} />
+          {saved === 'details' && !detailsSubmit.error && <p className="mb-3 text-sm text-emerald-700" role="status">Details saved.</p>}
+          <DetailsFields value={details} onChange={(d) => { setDetails(d); setSaved(null) }} categories={categories.data ?? []} fields={detailsSubmit.fields} readOnly={!canEdit} />
+          {canEdit && <div className="mt-4 flex justify-end"><Button type="submit" disabled={detailsSubmit.busy}>{detailsSubmit.busy ? 'Saving…' : 'Save details'}</Button></div>}
+        </Card>
+      </form>
+      <Card title="Sizes and prices">
+        <Variants item={item} canEdit={canEdit} reload={reload} />
+      </Card>
+      <Card title="Modifier groups">
+        <FormError error={groupsSubmit.error} />
+        {saved === 'groups' && !groupsSubmit.error && <p className="mb-3 text-sm text-emerald-700" role="status">Groups saved.</p>}
+        <GroupPicker linked={linked} setLinked={(ids) => { setLinked(ids); setSaved(null) }} groups={allGroups} readOnly={!canEdit} />
+        {canEdit && <div className="mt-4 flex justify-end"><Button disabled={groupsSubmit.busy} onClick={() => void saveGroups()}>{groupsSubmit.busy ? 'Saving…' : 'Save groups'}</Button></div>}
+      </Card>
+      <Card title="Tax by branch">
+        <p className="text-sm text-slate-600">Taxes are set per branch on the <Link className="underline" to="/admin/branch-menu">Branch menu</Link> page.</p>
+      </Card>
+      {confirming && (
+        <ConfirmModal title={`Archive ${item.name}`} danger confirmLabel="Archive" busy={archiveSubmit.busy} error={archiveSubmit.error}
+          body={`Archive ${item.name}? It is hidden from every branch menu.`} onConfirm={() => void archive()} onClose={() => setConfirming(false)} />
+      )}
+    </>
+  )
+}
+
+type Draft = { name: string; base_price: string; sort_order: string }
+
+function Variants({ item, canEdit, reload }: { item: MenuItem; canEdit: boolean; reload: () => void }) {
+  const [rows, setRows] = useState(item.variants)
+  const [editing, setEditing] = useState<string | 'new' | null>(null)
+  const [draft, setDraft] = useState<Draft>({ name: '', base_price: '', sort_order: '0' })
+  const [toggling, setToggling] = useState<string | null>(null)
+  const [toggleError, setToggleError] = useState<string | null>(null)
+  const { busy, error, fields, run } = useSubmit(markMenuForbidden)
+  const activeCount = rows.filter((v) => v.is_active).length
+
+  const toggle = async (v: ItemVariant, active: boolean) => {
+    setToggling(v.id)
+    setToggleError(null)
+    setRows(rows.map((r) => (r.id === v.id ? { ...r, is_active: active } : r)))
+    try {
+      await api(`/menu-items/${item.id}/variants/${v.id}`, { method: 'PATCH', body: { is_active: active } })
+    } catch (e) {
+      setRows((now) => now.map((r) => (r.id === v.id ? { ...r, is_active: !active } : r)))
+      if (e instanceof ApiError && e.status === 403) markMenuForbidden()
+      setToggleError(e instanceof ApiError && e.code === 'last_active_variant'
+        ? 'An item needs at least one active size. Add or turn on another size first.'
+        : e instanceof ApiError && e.status === 403 ? 'You do not have permission to do this.' : (e as Error).message)
+    } finally {
+      setToggling(null)
+    }
+  }
+
+  const startEdit = (v: ItemVariant | null) => {
+    setEditing(v?.id ?? 'new')
+    setDraft(v ? { name: v.name, base_price: v.base_price, sort_order: String(v.sort_order) } : { name: '', base_price: '', sort_order: String(rows.length) })
+  }
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    const body = { ...draft, sort_order: Number(draft.sort_order) }
+    const ok = await run(async () => {
+      if (editing === 'new') {
+        const created = await api<ItemVariant>(`/menu-items/${item.id}/variants`, { method: 'POST', body })
+        setRows((now) => [...now, created])
+      } else {
+        const updated = await api<ItemVariant>(`/menu-items/${item.id}/variants/${editing}`, { method: 'PATCH', body })
+        setRows((now) => now.map((r) => (r.id === updated.id ? updated : r)))
+      }
+    })
+    if (ok) { setEditing(null); reload() }
+  }
+
+  const editRow = (key: string) => (
+    <tr key={key} className="border-t border-slate-100 align-top">
+      <td className="p-2"><Input aria-label="Size name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} required maxLength={60} autoFocus />{fields.name && <span className="text-xs text-red-700">{fields.name[0]}</span>}</td>
+      <td className="p-2"><MoneyInput aria-label="Base price" value={draft.base_price} onChange={(e) => setDraft({ ...draft, base_price: e.target.value })} required invalid={!!fields.base_price} />{fields.base_price && <span className="text-xs text-red-700">{fields.base_price[0]}</span>}</td>
+      <td className="p-2"><Input aria-label="Sort order" type="number" min={0} max={9999} value={draft.sort_order} onChange={(e) => setDraft({ ...draft, sort_order: e.target.value })} /></td>
+      <td className="p-2" />
+      <td className="space-x-1 whitespace-nowrap p-2 text-right">
+        <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</Button>
+        <Button variant="secondary" onClick={() => setEditing(null)}>Cancel</Button>
+      </td>
+    </tr>
+  )
+
+  return (
+    <form onSubmit={save}>
+      <FormError error={error} />
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="text-slate-600">
+            <tr><th className="p-2">Name</th><th className="p-2 text-right">Base price</th><th className="p-2">Sort</th><th className="p-2">Active</th><th className="p-2"><span className="sr-only">Actions</span></th></tr>
+          </thead>
+          <tbody>
+            {rows.map((v) => editing === v.id ? editRow(v.id) : (
+              <tr key={v.id} className={`border-t border-slate-100 ${v.is_active ? '' : 'text-slate-400'}`}>
+                <td className="p-2">{v.name} {!v.is_active && <Badge tone="grey">Off</Badge>}</td>
+                <td className="p-2 text-right tabular-nums">{formatRs(v.base_price)}</td>
+                <td className="p-2">{v.sort_order}</td>
+                <td className="p-2">
+                  {canEdit ? (
+                    <span title={v.is_active && activeCount === 1 ? 'An item needs at least one active size' : undefined}>
+                      <Toggle label={`Active: ${item.name} ${v.name}`} srOnlyLabel checked={v.is_active} disabled={toggling === v.id || (v.is_active && activeCount === 1)} onChange={(on) => void toggle(v, on)} />
+                    </span>
+                  ) : <Badge tone={v.is_active ? 'green' : 'grey'}>{v.is_active ? 'Active' : 'Off'}</Badge>}
+                </td>
+                <td className="p-2 text-right">{canEdit && <Button variant="secondary" disabled={editing !== null} onClick={() => startEdit(v)}>Edit</Button>}</td>
+              </tr>
+            ))}
+            {editing === 'new' && editRow('new')}
+          </tbody>
+        </table>
+      </div>
+      {toggleError && <p className="mt-2 text-sm text-red-700" role="alert">{toggleError}</p>}
+      {canEdit && editing === null && <Button variant="secondary" className="mt-3" onClick={() => startEdit(null)}>Add size</Button>}
+      <p className="mt-2 text-xs text-slate-500">A single-price item has one size called Regular.</p>
+    </form>
+  )
+}

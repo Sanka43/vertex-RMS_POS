@@ -7,6 +7,7 @@ use App\Core\Http\ApiResponse;
 use App\Core\Licensing\Entitlements;
 use App\Core\Tenant\TenantManager;
 use App\Modules\Business\Branch;
+use App\Modules\Business\Business;
 use App\Modules\Users\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -64,7 +65,39 @@ class AuthController
             'permissions' => $access->grants($user)->pluck('permission_code')->unique()->sort()->values(),
             'branches' => Branch::query()->whereIn('id', $access->branchIds($user, 'branches.view'))->orderBy('name')
                 ->get(['id', 'business_id', 'name', 'branch_code', 'currency']),
+            'scopes' => $this->scopes($user, $access),
         ]);
+    }
+
+    /** Permission codes the M3 screens need, with where the user holds each one. */
+    private const SCOPED_CODES = ['menu.view', 'menu.manage', 'tables.view', 'tables.manage'];
+
+    /**
+     * business_ids: businesses where the grant is tenant- or business-scoped (tenant lists every business).
+     * branch_ids / branches: every branch the permission reaches, sorted by name.
+     */
+    private function scopes(User $user, Access $access): array
+    {
+        $grants = $access->grants($user);
+        $allBusinesses = null;
+        $scopes = [];
+
+        foreach (self::SCOPED_CODES as $code) {
+            $held = $grants->where('permission_code', $code);
+            $businessIds = $held->contains(fn ($g) => $g->business_id === null)
+                ? ($allBusinesses ??= Business::query()->orderBy('name')->pluck('id')->all())
+                : $held->whereNull('branch_id')->pluck('business_id')->unique()->values()->all();
+            $branches = $held->isEmpty() ? collect() : Branch::query()->whereIn('id', $access->branchIds($user, $code))
+                ->orderBy('name')->get(['id', 'business_id', 'name', 'branch_code']);
+
+            $scopes[$code] = [
+                'business_ids' => array_values($businessIds),
+                'branch_ids' => $branches->pluck('id')->values()->all(),
+                'branches' => $branches->values()->all(),
+            ];
+        }
+
+        return $scopes;
     }
 
     public function logout(Request $request): JsonResponse

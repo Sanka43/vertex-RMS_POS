@@ -4,6 +4,11 @@ import AuditLogPage from '../features/admin/AuditLogPage'
 import BranchesPage from '../features/admin/BranchesPage'
 import TaxPage from '../features/admin/TaxPage'
 import UsersPage from '../features/admin/UsersPage'
+import BranchMenuPage from '../features/menu/BranchMenuPage'
+import ItemPage from '../features/menu/ItemPage'
+import MenuPage from '../features/menu/MenuPage'
+import ModifiersPage from '../features/menu/ModifiersPage'
+import TablesPage from '../features/tables/TablesPage'
 import LoginPage from '../features/auth/LoginPage'
 import { AuthProvider, RequireAuth } from '../shared/auth'
 
@@ -28,6 +33,11 @@ export default function App() {
             <Route index element={<AdminHome />} />
             <Route path="branches" element={<Guard permission="branches.view"><BranchesPage /></Guard>} />
             <Route path="tax" element={<Guard permission="branches.view"><TaxPage /></Guard>} />
+            <Route path="menu" element={<Guard permission="menu.view"><MenuPage /></Guard>} />
+            <Route path="menu/items/:itemId" element={<Guard permission="menu.view"><ItemPage /></Guard>} />
+            <Route path="menu/modifiers" element={<Guard permission="menu.view"><ModifiersPage /></Guard>} />
+            <Route path="branch-menu" element={<Guard permission="menu.view"><BranchMenuPage /></Guard>} />
+            <Route path="tables" element={<Guard permission="tables.view"><TablesPage /></Guard>} />
             <Route path="users" element={<Guard permission="users.view"><UsersPage /></Guard>} />
             <Route path="audit" element={<Guard permission="audit.view"><AuditLogPage /></Guard>} />
           </Route>

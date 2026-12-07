@@ -7,6 +7,12 @@ use App\Core\Tenant\TenantManager;
 use App\Modules\Business\BranchController;
 use App\Modules\Business\BusinessController;
 use App\Modules\Business\TaxProfileController;
+use App\Modules\Menu\BranchMenuController;
+use App\Modules\Menu\MenuCategoryController;
+use App\Modules\Menu\MenuItemController;
+use App\Modules\Menu\ModifierGroupController;
+use App\Modules\Tables\FloorController;
+use App\Modules\Tables\TableController;
 use App\Modules\Users\AuditLogController;
 use App\Modules\Users\RoleController;
 use App\Modules\Users\UserController;
@@ -51,5 +57,57 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
         Route::get('/permissions', [RoleController::class, 'permissions'])->middleware('permission:roles.view');
 
         Route::get('/audit-logs', AuditLogController::class)->middleware('permission:audit.view');
+
+        // M3: business menu. No DELETE routes: archive/restore or is_active only (D3).
+        Route::middleware('permission:menu.view')->group(function () {
+            Route::get('/menu-categories', [MenuCategoryController::class, 'index']);
+            Route::get('/menu-items', [MenuItemController::class, 'index']);
+            Route::get('/menu-items/{item}', [MenuItemController::class, 'show'])->whereUuid('item');
+            Route::get('/modifier-groups', [ModifierGroupController::class, 'index']);
+            Route::get('/modifier-groups/{group}', [ModifierGroupController::class, 'show'])->whereUuid('group');
+            Route::get('/branches/{branch}/menu', [BranchMenuController::class, 'show'])->whereUuid('branch');
+        });
+
+        Route::middleware('permission:menu.manage')->group(function () {
+            Route::post('/menu-categories', [MenuCategoryController::class, 'store']);
+            Route::patch('/menu-categories/{category}', [MenuCategoryController::class, 'update'])->whereUuid('category');
+            Route::post('/menu-categories/{category}/archive', [MenuCategoryController::class, 'archive'])->whereUuid('category');
+            Route::post('/menu-categories/{category}/restore', [MenuCategoryController::class, 'restore'])->whereUuid('category');
+
+            Route::post('/menu-items', [MenuItemController::class, 'store']);
+            Route::patch('/menu-items/{item}', [MenuItemController::class, 'update'])->whereUuid('item');
+            Route::post('/menu-items/{item}/archive', [MenuItemController::class, 'archive'])->whereUuid('item');
+            Route::post('/menu-items/{item}/restore', [MenuItemController::class, 'restore'])->whereUuid('item');
+            Route::put('/menu-items/{item}/modifier-groups', [MenuItemController::class, 'modifierGroups'])->whereUuid('item');
+            Route::post('/menu-items/{item}/variants', [MenuItemController::class, 'storeVariant'])->whereUuid('item');
+            Route::patch('/menu-items/{item}/variants/{variant}', [MenuItemController::class, 'updateVariant'])->whereUuid(['item', 'variant']);
+
+            Route::post('/modifier-groups', [ModifierGroupController::class, 'store']);
+            Route::patch('/modifier-groups/{group}', [ModifierGroupController::class, 'update'])->whereUuid('group');
+            Route::post('/modifier-groups/{group}/archive', [ModifierGroupController::class, 'archive'])->whereUuid('group');
+            Route::post('/modifier-groups/{group}/restore', [ModifierGroupController::class, 'restore'])->whereUuid('group');
+            Route::post('/modifier-groups/{group}/options', [ModifierGroupController::class, 'storeOption'])->whereUuid('group');
+            Route::patch('/modifier-groups/{group}/options/{option}', [ModifierGroupController::class, 'updateOption'])->whereUuid(['group', 'option']);
+
+            Route::put('/branches/{branch}/menu-prices', [BranchMenuController::class, 'prices'])->whereUuid('branch');
+            Route::put('/branches/{branch}/menu-items/{item}/tax-profiles', [BranchMenuController::class, 'taxProfiles'])->whereUuid(['branch', 'item']);
+        });
+
+        // M3: floors and tables (branch data).
+        Route::get('/branches/{branch}/floors', [FloorController::class, 'index'])->middleware('permission:tables.view')->whereUuid('branch');
+        Route::get('/branches/{branch}/tables', [TableController::class, 'index'])->middleware('permission:tables.view')->whereUuid('branch');
+
+        Route::middleware('permission:tables.manage')->group(function () {
+            Route::post('/branches/{branch}/floors', [FloorController::class, 'store'])->whereUuid('branch');
+            Route::patch('/branches/{branch}/floors/{floor}', [FloorController::class, 'update'])->whereUuid(['branch', 'floor']);
+            Route::post('/branches/{branch}/floors/{floor}/archive', [FloorController::class, 'archive'])->whereUuid(['branch', 'floor']);
+            Route::post('/branches/{branch}/floors/{floor}/restore', [FloorController::class, 'restore'])->whereUuid(['branch', 'floor']);
+
+            Route::post('/branches/{branch}/tables', [TableController::class, 'store'])->whereUuid('branch');
+            Route::patch('/branches/{branch}/tables/{table}', [TableController::class, 'update'])->whereUuid(['branch', 'table']);
+            Route::patch('/branches/{branch}/tables/{table}/status', [TableController::class, 'status'])->whereUuid(['branch', 'table']);
+            Route::post('/branches/{branch}/tables/{table}/archive', [TableController::class, 'archive'])->whereUuid(['branch', 'table']);
+            Route::post('/branches/{branch}/tables/{table}/restore', [TableController::class, 'restore'])->whereUuid(['branch', 'table']);
+        });
     });
 });
