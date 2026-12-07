@@ -8,4 +8,6 @@ return [
     'default_country' => 'LK',
     'default_currency' => 'LKR',
     'default_timezone' => 'Asia/Colombo',
+    // Only used by rms:demo (local).
+    'demo_password' => env('DEMO_PASSWORD'),
 ];

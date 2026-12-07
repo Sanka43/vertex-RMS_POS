@@ -2,6 +2,7 @@
 
 namespace App\Core\Tenant;
 
+use App\Core\Authorization\PermissionCatalog;
 use App\Core\Licensing\SubscriptionService;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\Artisan;
@@ -15,9 +16,12 @@ use Throwable;
  */
 class TenantProvisioner
 {
+    /** History tables the application may add to but never rewrite. */
+    private const APPEND_ONLY = ['audit_logs', 'login_history'];
+
     private const STEPS = ['create_role', 'create_database', 'migrate', 'subscribe', 'activate'];
 
-    public function __construct(private SubscriptionService $subscriptions) {}
+    public function __construct(private SubscriptionService $subscriptions, private PermissionCatalog $permissions) {}
 
     public function register(string $name, ?string $slug = null, ?string $planCode = null): Tenant
     {
@@ -92,6 +96,11 @@ class TenantProvisioner
             $admin->statement("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {$role}");
             $admin->statement("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {$role}");
             $admin->statement("REVOKE INSERT, UPDATE, DELETE ON migrations FROM {$role}");
+            foreach (self::APPEND_ONLY as $table) {
+                $admin->statement("REVOKE UPDATE, DELETE ON {$table} FROM {$role}");
+            }
+
+            $this->permissions->sync($admin);
         });
     }
 

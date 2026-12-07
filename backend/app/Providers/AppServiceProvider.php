@@ -2,8 +2,14 @@
 
 namespace App\Providers;
 
+use App\Core\Authentication\PersonalAccessToken;
 use App\Core\Tenant\TenantManager;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Str;
+use Laravel\Sanctum\Sanctum;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -15,6 +21,21 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        //
+        Sanctum::usePersonalAccessTokenModel(PersonalAccessToken::class);
+
+        // A disabled account loses access immediately, not when its token expires.
+        Sanctum::authenticateAccessTokensUsing(
+            fn ($token, bool $isValid) => $isValid && $token->tokenable?->status === 'active'
+        );
+
+        RateLimiter::for('login', function (Request $request) {
+            $tenant = $request->header('X-Tenant', $request->getHost());
+
+            return [
+                Limit::perMinute(5)->by(implode('|', [$tenant, Str::lower((string) $request->input('email')), $request->ip()])),
+                // Caps email spraying from one address, whatever emails it tries.
+                Limit::perMinute(20)->by(implode('|', ['ip', $tenant, $request->ip()])),
+            ];
+        });
     }
 }

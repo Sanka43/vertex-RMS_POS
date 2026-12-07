@@ -1,0 +1,66 @@
+<?php
+
+namespace App\Core\Authorization;
+
+use Illuminate\Database\Connection;
+use Illuminate\Support\Str;
+
+/** Permissions and built-in roles. Synced into every tenant on provision and upgrade. */
+class PermissionCatalog
+{
+    /** module => [permission => description] */
+    public const PERMISSIONS = [
+        'foundation' => [
+            'business.view' => 'See businesses',
+            'business.manage' => 'Create and edit businesses',
+            'branches.view' => 'See branches',
+            'branches.manage' => 'Create and edit branches',
+            'tax.manage' => 'Change taxes and service charges',
+            'users.view' => 'See staff accounts',
+            'users.manage' => 'Create and edit staff accounts',
+            'roles.view' => 'See roles',
+            'roles.manage' => 'Create and edit roles',
+            'audit.view' => 'Read the audit log',
+        ],
+    ];
+
+    public const OWNER = 'Owner';
+
+    /** Built-in roles besides Owner, which always holds everything. */
+    public const ROLES = [
+        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view'],
+        'Cashier' => ['branches.view'],
+        'Kitchen' => ['branches.view'],
+    ];
+
+    public function sync(Connection $db): void
+    {
+        $db->transaction(function () use ($db) {
+            foreach (self::PERMISSIONS as $module => $permissions) {
+                foreach ($permissions as $code => $description) {
+                    if (! $db->table('permissions')->where('permission_code', $code)->exists()) {
+                        $db->table('permissions')->insert(['id' => (string) Str::uuid7(), 'module_code' => $module, 'permission_code' => $code, 'description' => $description, 'created_at' => now(), 'updated_at' => now()]);
+                    }
+                }
+            }
+
+            $ids = $db->table('permissions')->pluck('id', 'permission_code');
+            $roles = [self::OWNER => $ids->keys()->all()] + self::ROLES;
+
+            foreach ($roles as $name => $codes) {
+                $roleId = $db->table('roles')->where('name', $name)->value('id');
+
+                if (! $roleId) {
+                    $roleId = (string) Str::uuid7();
+                    $db->table('roles')->insert(['id' => $roleId, 'name' => $name, 'is_system' => true, 'created_at' => now(), 'updated_at' => now()]);
+                }
+
+                foreach ($codes as $code) {
+                    if (isset($ids[$code])) {
+                        $db->table('role_permissions')->insertOrIgnore(['role_id' => $roleId, 'permission_id' => $ids[$code]]);
+                    }
+                }
+            }
+        });
+    }
+}
