@@ -1,0 +1,118 @@
+<?php
+
+namespace App\Modules\Pos;
+
+use App\Modules\Users\User;
+
+/** JSON shapes from docs/m4-spec.md §5. */
+class Presenter
+{
+    /** @var array<string, array{id:string, name:string}|null> */
+    private array $users = [];
+
+    public function user(?string $id): ?array
+    {
+        if ($id === null) {
+            return null;
+        }
+        if (! array_key_exists($id, $this->users)) {
+            $u = User::query()->find($id, ['id', 'name']);
+            $this->users[$id] = $u ? ['id' => $u->id, 'name' => $u->name] : null;
+        }
+
+        return $this->users[$id];
+    }
+
+    public function orderRow(Order $order): array
+    {
+        return [
+            'id' => $order->id, 'branch_id' => $order->branch_id, 'order_number' => $order->order_number,
+            'business_date' => $order->business_date->format('Y-m-d'), 'order_type' => $order->order_type,
+            'table' => $order->table ? ['id' => $order->table->id, 'code' => $order->table->code] : null,
+            'guest_count' => $order->guest_count, 'customer_name' => $order->customer_name, 'customer_phone' => $order->customer_phone,
+            'note' => $order->note, 'status' => $order->status, 'version' => $order->version, 'currency_code' => $order->currency_code,
+            'subtotal' => $order->subtotal, 'discount_total' => $order->discount_total, 'service_charge_total' => $order->service_charge_total,
+            'tax_total' => $order->tax_total, 'grand_total' => $order->grand_total, 'paid_total' => $order->paid_total,
+            'refunded_total' => $order->refunded_total, 'totals_are_estimate' => $order->status === 'open',
+            'discount' => $order->discount_type === null ? null
+                : ['type' => $order->discount_type, 'value' => $order->discount_value, 'reason' => $order->discount_reason],
+            'opened_by' => $this->user($order->opened_by), 'opened_at' => $order->opened_at?->toIso8601String(),
+            'closed_at' => $order->closed_at?->toIso8601String(), 'cancelled_at' => $order->cancelled_at?->toIso8601String(),
+            'cancel_reason' => $order->cancel_reason,
+        ];
+    }
+
+    public function order(Order $order): array
+    {
+        $order->loadMissing(['table', 'lines.modifiers']);
+        $bill = $order->liveBill();
+
+        return $this->orderRow($order) + [
+            'lines' => $order->lines->map(fn (OrderLine $l) => $this->line($l))->all(),
+            'bill' => $bill ? $this->bill($bill) : null,
+            'payments' => $order->payments()->get()->map(fn (Payment $p) => $this->payment($p))->all(),
+            'refunds' => $order->refunds()->with('lines')->get()->map(fn (Refund $r) => $this->refund($r))->all(),
+        ];
+    }
+
+    public function line(OrderLine $l): array
+    {
+        return [
+            'id' => $l->id, 'item_variant_id' => $l->item_variant_id, 'item_name' => $l->item_name, 'variant_name' => $l->variant_name,
+            'sku' => $l->sku, 'quantity' => $l->quantity, 'unit_price' => $l->unit_price, 'modifiers_total' => $l->modifiers_total,
+            'modifiers' => $l->modifiers->map(fn ($m) => ['group_name' => $m->group_name, 'option_name' => $m->option_name,
+                'price_delta' => Money::str($m->price_delta), 'quantity' => (int) $m->quantity])->all(),
+            'line_subtotal' => $l->line_subtotal,
+            'discount' => $l->line_discount_type === null ? null
+                : ['type' => $l->line_discount_type, 'value' => $l->line_discount_value, 'reason' => $l->discount_reason],
+            'discount_amount' => $l->line_discount_amount, 'note' => $l->note, 'kitchen_status' => $l->kitchen_status,
+            'voided_at' => $l->voided_at?->toIso8601String(), 'void_reason' => $l->void_reason,
+            'voided_by' => $this->user($l->voided_by), 'added_by' => $this->user($l->added_by),
+        ];
+    }
+
+    public function bill(Bill $bill): array
+    {
+        return [
+            'id' => $bill->id, 'order_id' => $bill->order_id, 'bill_number' => $bill->bill_number, 'status' => $bill->status,
+            'subtotal' => $bill->subtotal, 'discount_total' => $bill->discount_total, 'service_charge_total' => $bill->service_charge_total,
+            'tax_total' => $bill->tax_total, 'tax_inclusive_total' => $bill->tax_inclusive_total, 'grand_total' => $bill->grand_total,
+            'paid_total' => $bill->paid_total, 'balance_due' => $bill->balance_due,
+            'lines' => $bill->lines()->get()->map(fn (BillLine $l) => [
+                'id' => $l->id, 'order_line_id' => $l->order_line_id, 'description' => $l->description,
+                'quantity' => Money::of($l->quantity)->toScale(3)->__toString(), 'unit_price' => Money::str($l->unit_price),
+                'discount_amount' => Money::str($l->discount_amount), 'net_amount' => Money::str($l->net_amount),
+                'service_charge_amount' => Money::str($l->service_charge_amount), 'tax_amount' => Money::str($l->tax_amount),
+                'total_amount' => Money::str($l->total_amount),
+            ])->all(),
+            'taxes' => $bill->taxes()->get()->map(fn (BillTax $t) => [
+                'tax_profile_id' => $t->tax_profile_id, 'tax_name' => $t->tax_name, 'tax_type' => $t->tax_type,
+                'rate' => Money::of($t->rate)->toScale(4)->__toString(), 'is_inclusive' => (bool) $t->is_inclusive,
+                'taxable_amount' => Money::str($t->taxable_amount), 'tax_amount' => Money::str($t->tax_amount),
+            ])->all(),
+            'issued_by' => $this->user($bill->issued_by), 'issued_at' => $bill->issued_at?->toIso8601String(),
+            'print_count' => $bill->print_count,
+            'voided_at' => $bill->voided_at?->toIso8601String(), 'void_reason' => $bill->void_reason,
+        ];
+    }
+
+    public function payment(Payment $p): array
+    {
+        return [
+            'id' => $p->id, 'bill_id' => $p->bill_id, 'method' => $p->method, 'amount' => $p->amount, 'tendered' => $p->tendered,
+            'change_due' => $p->change_due, 'reference' => $p->reference, 'status' => $p->status,
+            'received_by' => $this->user($p->received_by), 'received_at' => $p->received_at?->toIso8601String(),
+            'voided_at' => $p->voided_at?->toIso8601String(), 'void_reason' => $p->void_reason,
+        ];
+    }
+
+    public function refund(Refund $r): array
+    {
+        return [
+            'id' => $r->id, 'amount' => $r->amount, 'method' => $r->method, 'reference' => $r->reference, 'reason' => $r->reason,
+            'lines' => $r->lines->map(fn (RefundLine $l) => ['bill_line_id' => $l->bill_line_id,
+                'quantity' => Money::of($l->quantity)->toScale(3)->__toString(), 'amount' => Money::str($l->amount)])->all(),
+            'refunded_by' => $this->user($r->refunded_by), 'refunded_at' => $r->refunded_at?->toIso8601String(),
+        ];
+    }
+}

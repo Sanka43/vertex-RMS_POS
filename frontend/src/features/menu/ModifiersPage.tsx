@@ -17,7 +17,7 @@ export default function ModifiersPage() {
   const [page, setPage] = useState(1)
   const [editing, setEditing] = useState<string | 'new' | null>(null)
   const restoreSubmit = useSubmit(markMenuForbidden)
-  const archivedFlag = showArchived ? 1 : undefined
+  const archivedFlag = canManage && showArchived ? 1 : undefined
   const groups = useLoad(useCallback(
     () => (businessId ? apiPage<ModifierGroup>('/modifier-groups', { query: { business_id: businessId, include_archived: archivedFlag, page } }) : Promise.resolve(null)),
     [businessId, archivedFlag, page],
@@ -34,9 +34,11 @@ export default function ModifiersPage() {
         {canManage && <Button onClick={() => setEditing('new')}>Add group</Button>}
       </PageHeader>
       {!canManage && <ReadOnlyNote />}
+      {canManage && (
       <label className="mb-3 flex items-center gap-2 text-sm">
         <input type="checkbox" checked={showArchived} onChange={(e) => { setShowArchived(e.target.checked); setPage(1) }} /> Show archived
       </label>
+      )}
       <FormError error={restoreSubmit.error} />
       <Status loading={groups.loading && !groups.data} error={groups.error} empty={groups.data?.items.length === 0} onRetry={groups.reload} />
       {!!groups.data?.items.length && (

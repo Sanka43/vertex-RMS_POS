@@ -9,13 +9,13 @@ export function PageHeader({ title, children }: { title: string; children?: Reac
   )
 }
 
-export function Button({ variant = 'primary', className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' }) {
+export function Button({ variant = 'primary', size = 'md', className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger'; size?: 'md' | 'lg' }) {
   const styles = {
     primary: 'bg-slate-900 text-white hover:bg-slate-700',
     secondary: 'border border-slate-300 bg-white hover:bg-slate-100',
     danger: 'border border-red-300 bg-white text-red-700 hover:bg-red-50',
   }[variant]
-  return <button type="button" className={`rounded-md px-3 py-1.5 text-sm font-medium disabled:opacity-50 ${styles} ${className}`} {...props} />
+  return <button type="button" className={`rounded-md font-medium disabled:opacity-50 ${size === 'lg' ? 'px-4 py-3 text-base' : 'px-3 py-1.5 text-sm'} ${styles} ${className}`} {...props} />
 }
 
 export function Field({ label, error, children }: { label: string; error?: string[]; children: ReactNode }) {

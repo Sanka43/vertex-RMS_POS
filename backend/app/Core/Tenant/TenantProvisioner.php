@@ -17,7 +17,7 @@ use Throwable;
 class TenantProvisioner
 {
     /** History tables the application may add to but never rewrite. */
-    private const APPEND_ONLY = ['audit_logs', 'login_history'];
+    private const APPEND_ONLY = ['audit_logs', 'login_history', 'order_line_modifiers', 'order_status_history', 'bill_lines', 'bill_taxes', 'refunds', 'refund_lines'];
 
     private const STEPS = ['create_role', 'create_database', 'migrate', 'subscribe', 'activate'];
 

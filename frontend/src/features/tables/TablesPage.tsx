@@ -25,7 +25,7 @@ export default function TablesPage() {
   const [page, setPage] = useState(1)
   const [floorModal, setFloorModal] = useState<Floor | 'new' | null>(null)
   const [tableModal, setTableModal] = useState<DiningTable | 'new' | null>(null)
-  const archivedFlag = showArchived ? 1 : undefined
+  const archivedFlag = canManage && showArchived ? 1 : undefined
 
   const floors = useLoad(useCallback(() => (branchId ? apiPage<Floor>(`/branches/${branchId}/floors`, { query: { include_archived: archivedFlag } }).then((r) => r.items.toSorted((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name))) : Promise.resolve([] as Floor[])), [branchId, archivedFlag]))
   const floorList = floors.data ?? []
@@ -56,7 +56,9 @@ export default function TablesPage() {
             {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </Select></Field></div>
         )}
+        {canManage && (
         <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" checked={showArchived} onChange={(e) => { setShowArchived(e.target.checked); setPage(1) }} /> Show archived</label>
+        )}
       </div>
       <Status loading={floors.loading && !floors.data} error={floors.error} onRetry={floors.reload} />
       {floors.data && !floorList.length && (

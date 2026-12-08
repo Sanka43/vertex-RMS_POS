@@ -1,0 +1,642 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Link, useBlocker, useNavigate, useParams } from 'react-router-dom'
+import { api, ApiError } from '../../shared/api'
+import { formatRs } from '../../shared/format'
+import { useLoad } from '../../shared/hooks'
+import type { BranchMenu, BranchMenuItem, Discount, ModifierGroup, Order, OrderLine, PosFloor } from '../../shared/types'
+import { Badge, Button, ConfirmModal, Field, FormError, Input, Modal, MoneyInput, Notice, Status, Textarea } from '../../shared/ui'
+import PayModal from './PayModal'
+import { ReasonField } from './ReasonField'
+import { cents, fromCents, ORDER_STATUS, orderTypeText, posErrorText, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
+
+type TrayLine = {
+  tmp: string; item_variant_id: string; label: string; quantity: number; modifier_option_ids: string[]
+  modifierNames: string[]; note: string; unitCents: number
+}
+
+// Menu cached per branch for the session; "Refresh menu" bypasses it.
+const menuCache = new Map<string, BranchMenu>()
+
+const groupRule = (g: ModifierGroup) =>
+  g.min_select > 0 ? (g.min_select === g.max_select ? `Required, pick ${g.min_select}` : `Required, pick ${g.min_select}–${g.max_select}`) : `Optional, up to ${g.max_select}`
+
+const lineIsLive = (l: OrderLine) => !l.voided_at
+
+export default function OrderScreen() {
+  const { orderId = '' } = useParams()
+  const { branchId, q } = usePosBranch()
+  const can = useBranchCan(branchId)
+  const navigate = useNavigate()
+  const canManage = can('orders.manage')
+
+  const loaded = useLoad(useCallback(() => api<Order>(`/branches/${branchId}/orders/${orderId}`), [branchId, orderId]))
+  // Local copy: every write response that returns the order replaces it.
+  const [order, setOrder] = useState<Order | null>(null)
+  const [seen, setSeen] = useState(loaded.data)
+  if (loaded.data !== seen) { setSeen(loaded.data); setOrder(loaded.data) }
+  const reload = loaded.reload
+
+  const [menuAttempt, setMenuAttempt] = useState(0)
+  const menu = useLoad(useCallback(() => {
+    const hit = menuAttempt === 0 ? menuCache.get(branchId) : undefined
+    if (hit) return Promise.resolve(hit)
+    return api<BranchMenu>(`/branches/${branchId}/menu`, { query: { available_only: 1 } }).then((m) => { menuCache.set(branchId, m); return m })
+  }, [branchId, menuAttempt]))
+  const refreshMenu = () => setMenuAttempt((n) => n + 1)
+
+  const [tray, setTray] = useState<TrayLine[]>([])
+  const [banner, setBanner] = useState<string | null>(null)
+  const [sending, setSending] = useState(false)
+  const [tab, setTab] = useState<'menu' | 'order'>('menu')
+  const [picking, setPicking] = useState<BranchMenuItem | null>(null)
+  const [lineSheet, setLineSheet] = useState<OrderLine | null>(null)
+  const [modal, setModal] = useState<null | 'discount' | 'cancel' | 'reopen' | 'bill' | 'pay' | 'details' | { voidLine: OrderLine } | { lineDiscount: OrderLine }>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [showVoided, setShowVoided] = useState(false)
+  // After issuing a bill, open Pay once the reloaded order carries the bill.
+  const [payNext, setPayNext] = useState(false)
+  if (payNext && order?.bill && order.status === 'billed') { setPayNext(false); setModal('pay') }
+
+  const applyOrder = useCallback((res: unknown) => {
+    if (res && typeof res === 'object' && 'order_number' in res) setOrder(res as Order)
+    else reload()
+  }, [reload])
+
+  /** Handles errors from tray sends and direct taps: banner + reload where the brief asks for it. */
+  const showError = useCallback((e: unknown, item?: string) => {
+    if (!(e instanceof ApiError)) { setBanner('Something went wrong.'); return }
+    setBanner(posErrorText(e, { item }))
+    if (['order_version_conflict', 'order_not_open', 'line_already_voided'].includes(e.code)) reload()
+    if (e.code === 'item_unavailable') refreshMenu()
+  }, [reload])
+
+  // Sends the tray in one call. Keeps the tray on failure so nothing typed is lost.
+  const trayRef = useRef(tray)
+  useEffect(() => { trayRef.current = tray }, [tray])
+  const sendTray = useCallback(async (): Promise<boolean> => {
+    const lines = trayRef.current
+    if (!lines.length || !order) return true
+    setSending(true); setBanner(null)
+    try {
+      const res = await api<Order>(`/branches/${branchId}/orders/${order.id}/lines`, {
+        method: 'POST',
+        body: { version: order.version, lines: lines.map((l) => ({ item_variant_id: l.item_variant_id, quantity: l.quantity, modifier_option_ids: l.modifier_option_ids, note: l.note.trim() || null })) },
+      })
+      setTray((t) => t.filter((x) => !lines.includes(x)))
+      applyOrder(res)
+      return true
+    } catch (e) {
+      showError(e, lines.length === 1 ? lines[0].label : undefined)
+      return false
+    } finally {
+      setSending(false)
+    }
+  }, [order, branchId, applyOrder, showError])
+
+  // Auto-send 2 s after the last tap.
+  useEffect(() => {
+    if (!tray.length || sending || banner) return
+    const t = setTimeout(() => void sendTray(), 2000)
+    return () => clearTimeout(t)
+  }, [tray, sending, banner, sendTray])
+
+  // Leaving the page sends the tray first; if that fails, stay.
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => tray.length > 0 && currentLocation.pathname !== nextLocation.pathname)
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return
+    void sendTray().then((ok) => (ok ? blocker.proceed() : blocker.reset()))
+  }, [blocker, sendTray])
+  useEffect(() => {
+    if (!tray.length) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [tray.length])
+
+  const addToTray = (l: Omit<TrayLine, 'tmp'>) => { setBanner(null); setTray((t) => [...t, { ...l, tmp: crypto.randomUUID() }]) }
+
+  if (loaded.loading && !order) return <OrderSkeleton />
+  if (loaded.error || !order) {
+    const notFound = loaded.error && /not found/i.test(loaded.error)
+    return (
+      <div className="mx-auto max-w-lg py-10">
+        <Status loading={false} error={notFound ? 'This order was not found at this branch.' : loaded.error ?? 'Not found.'} onRetry={notFound ? undefined : reload} />
+        <Link to={`/pos${q}`} className="mt-4 inline-block underline">Back to tables</Link>
+      </div>
+    )
+  }
+
+  const isOpen = order.status === 'open'
+  const isBilled = order.status === 'billed'
+  if (!isOpen && !isBilled) {
+    return (
+      <div className="mx-auto max-w-lg py-10">
+        <Notice>This order is {ORDER_STATUS[order.status].label.toLowerCase()}.</Notice>
+        <Link to={`/pos/history/${order.id}${q}`} className="mt-4 inline-block underline">View order details</Link>
+      </div>
+    )
+  }
+
+  const editable = isOpen && canManage
+  const lines = order.lines ?? []
+  const live = lines.filter(lineIsLive)
+  const voided = lines.filter((l) => !lineIsLive(l))
+  const busy = loaded.loading || sending
+
+  return (
+    <div className="lg:grid lg:h-[calc(100vh-5rem)] lg:grid-cols-[1fr_24rem] lg:gap-4">
+      <div className="mb-3 flex gap-1 lg:hidden" role="tablist">
+        <button role="tab" aria-selected={tab === 'menu'} onClick={() => setTab('menu')} className={`flex-1 rounded-md py-3 text-sm font-medium ${tab === 'menu' ? 'bg-slate-900 text-white' : 'bg-white'}`}>Menu</button>
+        <button role="tab" aria-selected={tab === 'order'} onClick={() => setTab('order')} className={`flex-1 rounded-md py-3 text-sm font-medium ${tab === 'order' ? 'bg-slate-900 text-white' : 'bg-white'}`}>Order ({live.length + tray.length})</button>
+      </div>
+
+      <section className={`${tab === 'menu' ? '' : 'hidden'} min-h-0 lg:block lg:overflow-y-auto`}>
+        {editable ? (
+          <MenuPane menu={menu.data} loading={menu.loading} error={menu.error} onRetry={refreshMenu} onRefresh={refreshMenu}
+            onPick={(item) => {
+              const sizes = item.variants.filter((v) => v.is_available)
+              if (sizes.length === 1 && !item.modifier_groups.length) {
+                addToTray({ item_variant_id: sizes[0].id, label: sizes[0].name === 'Regular' ? item.name : `${item.name} (${sizes[0].name})`, quantity: 1, modifier_option_ids: [], modifierNames: [], note: '', unitCents: cents(sizes[0].price) })
+              } else setPicking(item)
+            }} />
+        ) : (
+          <Notice>{canManage ? 'Items can’t be changed while the bill is issued. Reopen the bill to change items.' : 'View only.'}</Notice>
+        )}
+      </section>
+
+      <aside className={`${tab === 'order' ? 'flex' : 'hidden'} min-h-0 flex-col rounded-lg border border-slate-200 bg-white lg:flex`}>
+        <div className="border-b border-slate-200 p-3">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-lg font-semibold">#<span className="font-mono">{order.order_number}</span></p>
+              <p className="text-sm text-slate-600">{orderTypeText(order)}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Badge tone={ORDER_STATUS[order.status].tone}>{ORDER_STATUS[order.status].label}</Badge>
+              <div className="relative">
+                <button aria-label="More actions" aria-expanded={menuOpen} className="rounded-md px-3 py-2 text-lg leading-none hover:bg-slate-100" onClick={() => setMenuOpen((o) => !o)}>⋯</button>
+                {menuOpen && (
+                  <div className="absolute right-0 z-10 mt-1 w-44 rounded-md border border-slate-200 bg-white py-1 text-sm shadow-lg" onClick={() => setMenuOpen(false)}>
+                    {editable && <button className="block w-full px-4 py-2.5 text-left hover:bg-slate-100" onClick={() => setModal('details')}>Edit details</button>}
+                    {can('orders.cancel') && <button className="block w-full px-4 py-2.5 text-left text-red-700 hover:bg-slate-100" onClick={() => setModal('cancel')}>Cancel order</button>}
+                    <button className="block w-full px-4 py-2.5 text-left hover:bg-slate-100" onClick={() => { reload(); refreshMenu() }}>Refresh</button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+          {order.note && <p className="mt-1 text-xs italic text-slate-500">{order.note}</p>}
+        </div>
+
+        {banner && (
+          <div role="alert" className="flex items-start justify-between gap-2 border-b border-red-200 bg-red-50 p-3 text-sm text-red-800">
+            <span>{banner}</span>
+            <button className="underline" onClick={() => setBanner(null)}>{tray.length ? 'Try again' : 'Dismiss'}</button>
+          </div>
+        )}
+
+        {tray.length > 0 && (
+          <div className="border-b border-amber-200 bg-amber-50 p-3">
+            <div className="mb-2 flex items-center justify-between text-sm font-medium text-amber-900">
+              <span>{tray.reduce((n, l) => n + l.quantity, 0)} new {tray.length === 1 && tray[0].quantity === 1 ? 'item' : 'items'}</span>
+              <Button size="lg" disabled={sending || busy} onClick={() => void sendTray()}>{sending ? 'Sending…' : 'Send'}</Button>
+            </div>
+            <ul className="space-y-1">
+              {tray.map((l) => (
+                <li key={l.tmp} className="flex items-start justify-between gap-2 rounded border border-dashed border-amber-400 bg-white px-2 py-1.5 text-sm">
+                  <span>{l.quantity} × {l.label}{l.modifierNames.length > 0 && <span className="block text-xs text-slate-500">{l.modifierNames.map((m) => `+ ${m}`).join(', ')}</span>}{l.note && <span className="block text-xs italic text-slate-500">{l.note}</span>}</span>
+                  <button aria-label={`Remove ${l.label}`} className="px-2 text-slate-500 hover:text-slate-900" onClick={() => setTray((t) => t.filter((x) => x.tmp !== l.tmp))}>×</button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <ul className="min-h-24 flex-1 divide-y divide-slate-100 overflow-y-auto">
+          {!live.length && !tray.length && <li className="p-6 text-center text-sm text-slate-500">No items yet.{editable && ' Tap an item on the menu to add it.'}</li>}
+          {live.map((l) => <LineRow key={l.id} line={l} onTap={editable ? () => setLineSheet(l) : undefined} />)}
+          {showVoided && voided.map((l) => <LineRow key={l.id} line={l} />)}
+        </ul>
+        {voided.length > 0 && (
+          <button className="border-t border-slate-100 px-3 py-2 text-left text-xs text-slate-500 underline" onClick={() => setShowVoided((s) => !s)}>
+            {showVoided ? 'Hide voided' : `Show voided (${voided.length})`}
+          </button>
+        )}
+
+        <div className="border-t border-slate-200 p-3">
+          <Totals order={order} onEditDiscount={editable && can('pos.discount') ? () => setModal('discount') : undefined} />
+          <div className="mt-3 grid gap-2">
+            {isOpen && canManage && (
+              <>
+                {can('pos.discount') && <Button variant="secondary" size="lg" disabled={busy} onClick={() => setModal('discount')}>Order discount</Button>}
+                <Button size="lg" disabled={busy || (!live.length && !tray.length)}
+                  onClick={() => void sendTray().then((ok) => ok && setModal('bill'))}>Issue bill</Button>
+              </>
+            )}
+            {isBilled && (
+              <>
+                {can('payments.take') && <Button size="lg" disabled={busy} onClick={() => setModal('pay')}>Pay</Button>}
+                {order.bill && <Button variant="secondary" size="lg" onClick={() => window.open(`/pos/receipt/${order.bill!.id}${q}`, '_blank')}>Print bill</Button>}
+                {can('orders.cancel') && <Button variant="secondary" size="lg" disabled={busy} onClick={() => setModal('reopen')}>Reopen</Button>}
+              </>
+            )}
+          </div>
+        </div>
+      </aside>
+
+      {picking && <AddItemModal item={picking} onClose={() => setPicking(null)} onAdd={(l) => { addToTray(l); setPicking(null) }} />}
+
+      {lineSheet && (
+        <Modal title={`${Number(lineSheet.quantity)} × ${lineSheet.item_name}`} onClose={() => setLineSheet(null)}>
+          <div className="grid gap-2">
+            <Button size="lg" variant="secondary" onClick={() => {
+              const l = lineSheet
+              addToTray({ item_variant_id: l.item_variant_id, label: l.variant_name === 'Regular' ? l.item_name : `${l.item_name} (${l.variant_name})`, quantity: 1, modifier_option_ids: [], modifierNames: l.modifiers.map((m) => m.option_name), note: l.note ?? '', unitCents: cents(l.unit_price) + cents(l.modifiers_total) })
+              setLineSheet(null)
+            }} disabled={lineSheet.modifiers.length > 0}>Add again</Button>
+            {lineSheet.modifiers.length > 0 && <p className="-mt-1 text-xs text-slate-500">Items with choices: add them again from the menu.</p>}
+            {can('pos.discount') && <Button size="lg" variant="secondary" onClick={() => { setModal({ lineDiscount: lineSheet }); setLineSheet(null) }}>Discount</Button>}
+            <Button size="lg" variant="danger" onClick={() => { setModal({ voidLine: lineSheet }); setLineSheet(null) }}>Void line</Button>
+          </div>
+        </Modal>
+      )}
+
+      {modal && typeof modal === 'object' && 'voidLine' in modal && (
+        <ReasonModal title="Void line" confirmLabel="Void line" danger chips={['Customer changed mind', 'Wrong item', 'Kitchen issue']}
+          body={<p className="text-sm">{Number(modal.voidLine.quantity)} × {modal.voidLine.item_name} ({modal.voidLine.variant_name}) · {formatRs(modal.voidLine.line_subtotal)}</p>}
+          forbidden="Only a manager can void this line now." onClose={() => setModal(null)} onConflict={reload}
+          send={(reason) => api<Order>(`/branches/${branchId}/orders/${order.id}/lines/${modal.voidLine.id}/void`, { method: 'POST', body: { version: order.version, reason } })}
+          onDone={(res) => { applyOrder(res); setModal(null) }} />
+      )}
+      {modal === 'cancel' && (
+        <ReasonModal title="Cancel order" confirmLabel="Cancel order" danger chips={['Walked out', 'Customer left', 'Opened by mistake']}
+          body={<p className="text-sm">Cancel order #{order.order_number}? {order.table ? 'The table will be freed. ' : ''}This can’t be undone.</p>}
+          onClose={() => setModal(null)} onConflict={reload}
+          send={(reason) => api<Order>(`/branches/${branchId}/orders/${order.id}/cancel`, { method: 'POST', body: { version: order.version, reason } })}
+          onDone={() => { setTray([]); navigate(`/pos${q}`) }} />
+      )}
+      {modal === 'reopen' && (
+        <ReasonModal title="Reopen bill" confirmLabel="Reopen bill" chips={['Added an item', 'Wrong item billed']}
+          body={<p className="text-sm">Reopen the bill? It will be voided and the order can be changed again.</p>}
+          onClose={() => setModal(null)} onConflict={reload}
+          send={(reason) => api<Order>(`/branches/${branchId}/orders/${order.id}/reopen`, { method: 'POST', body: { version: order.version, reason } })}
+          onDone={(res) => { applyOrder(res); setModal(null) }} />
+      )}
+      {modal === 'discount' && (
+        <DiscountModal title="Order discount" current={order.discount} baseCents={cents(order.subtotal)} canApprove={can('pos.discount.approve')}
+          onClose={() => setModal(null)} onConflict={reload}
+          send={(body) => api<Order>(`/branches/${branchId}/orders/${order.id}/discount`, { method: 'PUT', body: { version: order.version, ...body } })}
+          onDone={(res) => { applyOrder(res); setModal(null) }} />
+      )}
+      {modal && typeof modal === 'object' && 'lineDiscount' in modal && (
+        <DiscountModal title={`Discount · ${modal.lineDiscount.item_name}`} current={modal.lineDiscount.discount} baseCents={cents(modal.lineDiscount.line_subtotal)}
+          canApprove={can('pos.discount.approve')} onClose={() => setModal(null)} onConflict={reload}
+          send={(body) => api<Order>(`/branches/${branchId}/orders/${order.id}/lines/${modal.lineDiscount.id}/discount`, { method: 'PUT', body: { version: order.version, ...body } })}
+          onDone={(res) => { applyOrder(res); setModal(null) }} />
+      )}
+      {modal === 'details' && <DetailsModal branchId={branchId} order={order} onClose={() => setModal(null)} onConflict={reload} onDone={(res) => { applyOrder(res); setModal(null) }} />}
+      {modal === 'bill' && (
+        <IssueBillModal branchId={branchId} order={order} onClose={() => setModal(null)} onConflict={reload}
+          onDone={() => { setModal(null); setPayNext(can('payments.take')); reload() }} />
+      )}
+      {modal === 'pay' && order.bill && (
+        <PayModal branchId={branchId} order={order} canVoid={can('pos.payment.void')}
+          onClose={() => { setModal(null); reload() }} onPaid={() => navigate(`/pos${q}`)} />
+      )}
+    </div>
+  )
+}
+
+function OrderSkeleton() {
+  return (
+    <div className="lg:grid lg:grid-cols-[1fr_24rem] lg:gap-4" aria-busy="true" role="status" aria-label="Loading order">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">{Array.from({ length: 9 }, (_, i) => <div key={i} className="h-20 animate-pulse rounded-lg bg-slate-200" />)}</div>
+      <div className="mt-4 space-y-3 rounded-lg border border-slate-200 bg-white p-3 lg:mt-0">{Array.from({ length: 6 }, (_, i) => <div key={i} className="h-6 animate-pulse rounded bg-slate-200" />)}</div>
+    </div>
+  )
+}
+
+function LineRow({ line, onTap }: { line: OrderLine; onTap?: () => void }) {
+  const voided = !!line.voided_at
+  const body = (
+    <>
+      <span className="min-w-0">
+        <span className={voided ? 'text-slate-400 line-through' : ''}>{Number(line.quantity)} × {line.item_name}{line.variant_name !== 'Regular' && ` (${line.variant_name})`}</span>
+        {line.modifiers.length > 0 && <span className="block text-xs text-slate-500">{line.modifiers.map((m) => `+ ${m.option_name}`).join(', ')}</span>}
+        {line.note && <span className="block text-xs italic text-slate-500">{line.note}</span>}
+        {voided && <span className="block text-xs text-slate-500">Voided: {line.void_reason}</span>}
+      </span>
+      <span className="shrink-0 text-right tabular-nums">
+        <span className={voided ? 'text-slate-400 line-through' : ''}>{formatRs(line.line_subtotal)}</span>
+        {cents(line.discount_amount) > 0 && <span className="block text-xs text-amber-700">− {formatRs(line.discount_amount)}{line.discount?.type === 'percent' && ` (${Number(line.discount.value)}%)`}</span>}
+      </span>
+    </>
+  )
+  return (
+    <li>
+      {onTap ? <button className="flex w-full items-start justify-between gap-3 px-3 py-3 text-left text-sm hover:bg-slate-50" onClick={onTap}>{body}</button>
+        : <div className="flex items-start justify-between gap-3 px-3 py-3 text-sm">{body}</div>}
+    </li>
+  )
+}
+
+function Totals({ order, onEditDiscount }: { order: Order; onEditDiscount?: () => void }) {
+  const row = (label: ReactNode, value: string, extra?: ReactNode) => (
+    <div className="flex justify-between gap-2"><dt>{label}{extra}</dt><dd className="tabular-nums">{value}</dd></div>
+  )
+  return (
+    <div>
+      <dl className="space-y-1 text-sm">
+        {row('Subtotal', formatRs(order.subtotal))}
+        {cents(order.discount_total) > 0 && row(<>Discount{order.discount?.reason && ` (${order.discount.reason})`}</>, `− ${formatRs(order.discount_total)}`,
+          onEditDiscount && <button className="ml-2 text-xs underline" onClick={onEditDiscount}>edit</button>)}
+        {cents(order.service_charge_total) > 0 && row('Service charge', formatRs(order.service_charge_total))}
+        {cents(order.tax_total) > 0 && row('Tax', formatRs(order.tax_total))}
+        <div className="flex justify-between gap-2 pt-1 text-xl font-semibold"><dt>Total</dt><dd className="tabular-nums">{formatRs(order.grand_total)}</dd></div>
+        {cents(order.paid_total) > 0 && row('Paid', formatRs(order.paid_total))}
+      </dl>
+      {order.totals_are_estimate && <p className="mt-1 text-xs text-slate-500">Tax and service charge are estimates until the bill is issued.</p>}
+    </div>
+  )
+}
+
+function MenuPane({ menu, loading, error, onRetry, onRefresh, onPick }: {
+  menu: BranchMenu | null; loading: boolean; error: string | null; onRetry: () => void; onRefresh: () => void; onPick: (item: BranchMenuItem) => void
+}) {
+  const [categoryId, setCategoryId] = useState('')
+  const [search, setSearch] = useState('')
+  const categories = useMemo(() => (menu?.categories ?? [])
+    .map((c) => ({ ...c, items: c.items.filter((i) => i.variants.some((v) => v.is_available)) }))
+    .filter((c) => c.items.length), [menu])
+
+  if (!menu) return <Status loading={loading} error={error} onRetry={onRetry} />
+  if (!categories.length) return <p className="rounded-md border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">No items are available at this branch. Check the Branch menu.</p>
+
+  const term = search.trim().toLowerCase()
+  const items = categories
+    .filter((c) => term || !categoryId || c.id === categoryId)
+    .flatMap((c) => c.items)
+    .filter((i) => !term || i.name.toLowerCase().includes(term))
+
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className="flex max-w-full gap-1 overflow-x-auto">
+          {[{ id: '', name: 'All' }, ...categories].map((c) => (
+            <button key={c.id} onClick={() => setCategoryId(c.id)} aria-pressed={categoryId === c.id}
+              className={`whitespace-nowrap rounded-full px-4 py-2.5 text-sm ${categoryId === c.id ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 hover:bg-slate-100'}`}>{c.name}</button>
+          ))}
+        </div>
+        <div className="ml-auto flex items-center gap-2">
+          <div className="w-48"><Input type="search" aria-label="Search menu" placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
+          <Button variant="secondary" onClick={onRefresh} disabled={loading}>{loading ? 'Loading…' : 'Refresh menu'}</Button>
+        </div>
+      </div>
+      {!items.length ? <p className="p-6 text-center text-sm text-slate-500">No items match “{search}”.</p> : (
+        <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
+          {items.map((item) => {
+            const prices = item.variants.filter((v) => v.is_available).map((v) => cents(v.price))
+            const low = Math.min(...prices)
+            return (
+              <li key={item.id}>
+                <button onClick={() => onPick(item)} className="flex min-h-20 w-full flex-col justify-between rounded-lg border border-slate-200 bg-white p-3 text-left hover:bg-slate-50">
+                  <span className="line-clamp-2 font-medium">{item.name}</span>
+                  <span className="text-sm tabular-nums text-slate-600">{prices.length > 1 ? 'from ' : ''}{formatRs(fromCents(low))}</span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function AddItemModal({ item, onClose, onAdd }: { item: BranchMenuItem; onClose: () => void; onAdd: (l: Omit<TrayLine, 'tmp'>) => void }) {
+  const sizes = item.variants.filter((v) => v.is_available)
+  const groups = item.modifier_groups.map((g) => ({ ...g, options: g.options.filter((o) => o.is_active !== false) }))
+  const [variantId, setVariantId] = useState(sizes[0]?.id ?? '')
+  const [picked, setPicked] = useState<Record<string, string[]>>({})
+  const [qty, setQty] = useState(1)
+  const [note, setNote] = useState('')
+  const [tried, setTried] = useState(false)
+
+  const variant = sizes.find((v) => v.id === variantId)
+  const toggle = (g: ModifierGroup, optionId: string) => setPicked((p) => {
+    const cur = p[g.id] ?? []
+    if (cur.includes(optionId)) return { ...p, [g.id]: cur.filter((x) => x !== optionId) }
+    if (g.max_select === 1) return { ...p, [g.id]: [optionId] }
+    if (cur.length >= g.max_select) return p
+    return { ...p, [g.id]: [...cur, optionId] }
+  })
+  const unmet = groups.filter((g) => (picked[g.id]?.length ?? 0) < g.min_select)
+  const optionIds = groups.flatMap((g) => picked[g.id] ?? [])
+  const options = groups.flatMap((g) => g.options).filter((o) => optionIds.includes(o.id))
+  const unitCents = cents(variant?.price) + options.reduce((n, o) => n + cents(o.price_delta), 0)
+
+  const add = () => {
+    setTried(true)
+    if (!variant || unmet.length) return
+    onAdd({
+      item_variant_id: variant.id, label: variant.name === 'Regular' && sizes.length === 1 ? item.name : `${item.name} (${variant.name})`,
+      quantity: qty, modifier_option_ids: optionIds, modifierNames: options.map((o) => o.name), note, unitCents,
+    })
+  }
+
+  return (
+    <Modal title={item.name} onClose={onClose} wide>
+      <div className="max-h-[65vh] space-y-5 overflow-y-auto pr-1">
+        {sizes.length > 1 && (
+          <fieldset>
+            <legend className="mb-2 text-sm font-medium">Size</legend>
+            <div className="flex flex-wrap gap-2">
+              {sizes.map((v) => (
+                <button key={v.id} aria-pressed={v.id === variantId} onClick={() => setVariantId(v.id)}
+                  className={`rounded-md border px-4 py-3 text-sm ${v.id === variantId ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white hover:bg-slate-50'}`}>
+                  {v.name} · {formatRs(v.price)}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        )}
+        {groups.map((g) => {
+          const bad = tried && unmet.includes(g)
+          return (
+            <fieldset key={g.id}>
+              <legend className={`mb-1 text-sm font-medium ${bad ? 'text-red-700' : ''}`}>{g.name} <span className="font-normal text-slate-500">· {groupRule(g)}</span></legend>
+              {bad && <p className="mb-1 text-xs text-red-700">Pick {g.min_select}</p>}
+              <div className="flex flex-wrap gap-2">
+                {g.options.map((o) => {
+                  const on = picked[g.id]?.includes(o.id) ?? false
+                  return (
+                    <button key={o.id} aria-pressed={on} onClick={() => toggle(g, o.id)}
+                      className={`rounded-md border px-4 py-3 text-sm ${on ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white hover:bg-slate-50'}`}>
+                      {o.name} <span className={on ? 'text-slate-300' : 'text-slate-500'}>{cents(o.price_delta) ? `+ ${formatRs(o.price_delta)}` : 'Free'}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </fieldset>
+          )
+        })}
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-medium">Quantity</span>
+          <Button variant="secondary" size="lg" aria-label="Less" onClick={() => setQty((n) => Math.max(1, n - 1))}>−</Button>
+          <input aria-label="Quantity" inputMode="numeric" className="w-16 rounded-md border border-slate-300 py-2.5 text-center" value={qty}
+            onChange={(e) => setQty(Math.min(999, Math.max(1, Number(e.target.value.replace(/\D/g, '')) || 1)))} />
+          <Button variant="secondary" size="lg" aria-label="More" onClick={() => setQty((n) => Math.min(999, n + 1))}>+</Button>
+        </div>
+        <Field label="Note (optional)"><Textarea rows={2} maxLength={255} placeholder="e.g. no onion" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+      </div>
+      <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-200 pt-4">
+        <span className="text-sm tabular-nums">{qty} × {formatRs(fromCents(unitCents))} = <strong>{formatRs(fromCents(unitCents * qty))}</strong></span>
+        <Button size="lg" onClick={add} disabled={tried && unmet.length > 0}>Add to order</Button>
+      </div>
+    </Modal>
+  )
+}
+
+function ReasonModal({ title, body, chips, confirmLabel, danger = false, forbidden, send, onDone, onClose, onConflict }: {
+  title: string; body: ReactNode; chips: string[]; confirmLabel: string; danger?: boolean; forbidden?: string
+  send: (reason: string) => Promise<unknown>; onDone: (res: unknown) => void; onClose: () => void; onConflict: () => void
+}) {
+  const [reason, setReason] = useState('')
+  const { busy, error, fields, code, run } = usePosSubmit()
+  useEffect(() => { if (code === 'order_version_conflict') onConflict() }, [code, onConflict])
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    let res: unknown
+    if (await run(async () => { res = await send(reason.trim()) }, { forbidden })) onDone(res)
+  }
+  return (
+    <Modal title={title} onClose={onClose}>
+      <form onSubmit={(e) => void submit(e)} className="space-y-4">
+        {body}
+        <ReasonField value={reason} onChange={setReason} chips={chips} error={fields.reason} />
+        <FormError error={error} />
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" size="lg" onClick={onClose}>Back</Button>
+          <Button type="submit" size="lg" variant={danger ? 'danger' : 'primary'} disabled={busy || reason.trim().length < 3}>{busy ? 'Saving…' : confirmLabel}</Button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+function DiscountModal({ title, current, baseCents, canApprove, send, onDone, onClose, onConflict }: {
+  title: string; current: Discount; baseCents: number; canApprove: boolean
+  send: (body: { type: 'percent' | 'fixed' | null; value?: string; reason?: string }) => Promise<unknown>
+  onDone: (res: unknown) => void; onClose: () => void; onConflict: () => void
+}) {
+  const [type, setType] = useState<'percent' | 'fixed'>(current?.type ?? 'percent')
+  const [value, setValue] = useState(current ? String(Number(current.value)) : '')
+  const [reason, setReason] = useState(current?.reason ?? '')
+  const { busy, error, fields, code, run } = usePosSubmit()
+  useEffect(() => { if (code === 'order_version_conflict') onConflict() }, [code, onConflict])
+  const forbidden = 'Discounts above 10% need a manager.'
+
+  const preview = type === 'percent' ? Math.round((baseCents * Math.min(100, Number(value) || 0)) / 100) : Math.min(baseCents, cents(value))
+  const overLimit = !canApprove && preview > baseCents * 0.1
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    let res: unknown
+    if (await run(async () => { res = await send({ type, value: String(Number(value)), reason: reason.trim() }) }, { forbidden })) onDone(res)
+  }
+  const remove = async () => {
+    let res: unknown
+    if (await run(async () => { res = await send({ type: null }) }, { forbidden })) onDone(res)
+  }
+
+  return (
+    <Modal title={title} onClose={onClose}>
+      <form onSubmit={(e) => void save(e)} className="space-y-4">
+        <div className="flex gap-1" role="group" aria-label="Discount type">
+          {(['percent', 'fixed'] as const).map((t) => (
+            <button type="button" key={t} aria-pressed={type === t} onClick={() => setType(t)}
+              className={`flex-1 rounded-md border px-4 py-3 text-sm ${type === t ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white'}`}>{t === 'percent' ? '%' : 'Rs'}</button>
+          ))}
+        </div>
+        <Field label={type === 'percent' ? 'Percent (0–100)' : 'Amount'} error={fields.value}>
+          {type === 'percent'
+            ? <Input inputMode="decimal" required pattern={String.raw`\d{1,3}(\.\d{1,2})?`} value={value} onChange={(e) => setValue(e.target.value)} />
+            : <MoneyInput required value={value} onChange={(e) => setValue(e.target.value)} />}
+        </Field>
+        <ReasonField value={reason} onChange={setReason} chips={['Regular guest', 'Staff meal', 'Complaint']} error={fields.reason} />
+        <div className="text-sm">
+          <p>Discount: <strong className="tabular-nums">− {formatRs(fromCents(preview))}</strong></p>
+          {overLimit && <p className="mt-1 text-amber-700">Above 10% needs a manager.</p>}
+        </div>
+        <FormError error={error} />
+        <div className="flex flex-wrap justify-end gap-2">
+          {current && <Button variant="secondary" size="lg" disabled={busy} onClick={() => void remove()}>Remove discount</Button>}
+          <Button variant="secondary" size="lg" onClick={onClose}>Back</Button>
+          <Button type="submit" size="lg" disabled={busy || !value || reason.trim().length < 3}>{busy ? 'Saving…' : 'Save discount'}</Button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+function DetailsModal({ branchId, order, onDone, onClose, onConflict }: { branchId: string; order: Order; onDone: (res: unknown) => void; onClose: () => void; onConflict: () => void }) {
+  const dineIn = order.order_type === 'dine_in'
+  const tables = useLoad(useCallback(() => (dineIn ? api<PosFloor[]>(`/branches/${branchId}/pos/tables`) : Promise.resolve([] as PosFloor[])), [branchId, dineIn]))
+  const [tableId, setTableId] = useState(order.table?.id ?? '')
+  const [guests, setGuests] = useState(order.guest_count ? String(order.guest_count) : '')
+  const [name, setName] = useState(order.customer_name ?? '')
+  const [phone, setPhone] = useState(order.customer_phone ?? '')
+  const [note, setNote] = useState(order.note ?? '')
+  const { busy, error, fields, code, run } = usePosSubmit()
+  useEffect(() => { if (code === 'order_version_conflict' || code === 'table_unavailable') { onConflict(); tables.reload() } }, [code, onConflict, tables])
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    const body: Record<string, unknown> = { version: order.version, note: note.trim() || null, customer_name: name.trim() || null, customer_phone: phone.trim() || null }
+    if (dineIn) { body.table_id = tableId; body.guest_count = guests ? Number(guests) : null }
+    let res: unknown
+    if (await run(async () => { res = await api<Order>(`/branches/${branchId}/orders/${order.id}`, { method: 'PATCH', body }) })) onDone(res)
+  }
+
+  return (
+    <Modal title="Edit details" onClose={onClose}>
+      <form onSubmit={(e) => void submit(e)} className="space-y-4">
+        {dineIn && (
+          <>
+            <Field label="Table" error={fields.table_id}>
+              <select className="w-full rounded-md border border-slate-300 bg-white px-3 py-2.5 text-sm" value={tableId} onChange={(e) => setTableId(e.target.value)}>
+                {order.table && <option value={order.table.id}>{order.table.code} (current)</option>}
+                {(tables.data ?? []).map((f) => (
+                  <optgroup key={f.id} label={f.name}>
+                    {f.tables.filter((t) => t.status === 'available' && t.id !== order.table?.id).map((t) => <option key={t.id} value={t.id}>{t.code} · {t.seats} seats</option>)}
+                  </optgroup>
+                ))}
+              </select>
+            </Field>
+            <Field label="Guests" error={fields.guest_count}><Input type="number" min={1} max={99} value={guests} onChange={(e) => setGuests(e.target.value)} /></Field>
+          </>
+        )}
+        <Field label="Customer name" error={fields.customer_name}><Input maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="Phone" error={fields.customer_phone}><Input maxLength={20} inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
+        <Field label="Note" error={fields.note}><Textarea rows={2} maxLength={255} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+        <FormError error={error} />
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" size="lg" onClick={onClose}>Cancel</Button>
+          <Button type="submit" size="lg" disabled={busy}>{busy ? 'Saving…' : 'Save'}</Button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+function IssueBillModal({ branchId, order, onDone, onClose, onConflict }: { branchId: string; order: Order; onDone: () => void; onClose: () => void; onConflict: () => void }) {
+  const { busy, error, code, run } = usePosSubmit()
+  useEffect(() => { if (code === 'order_version_conflict') onConflict() }, [code, onConflict])
+  const issue = async () => {
+    if (await run(() => api(`/branches/${branchId}/orders/${order.id}/bill`, { method: 'POST', body: { version: order.version } }))) onDone()
+  }
+  return (
+    <ConfirmModal title="Issue bill" confirmLabel="Issue bill" busy={busy} error={error}
+      body={`Issue bill for ${formatRs(order.grand_total)}${order.totals_are_estimate ? ' (estimate)' : ''}? Items can't be changed after this unless a manager reopens it.`}
+      onConfirm={() => void issue()} onClose={onClose} />
+  )
+}

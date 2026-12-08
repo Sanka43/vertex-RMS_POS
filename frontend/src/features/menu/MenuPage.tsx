@@ -29,7 +29,7 @@ export default function MenuPage() {
     return () => clearTimeout(timer)
   }, [searchText])
 
-  const archivedFlag = showArchived ? 1 : undefined
+  const archivedFlag = canManage && showArchived ? 1 : undefined
   const categories = useLoad(useCallback(
     () => (businessId ? apiPage<MenuCategory>('/menu-categories', { query: { business_id: businessId, include_archived: archivedFlag, per_page: 100 } }) : Promise.resolve(null)),
     [businessId, archivedFlag],
@@ -117,9 +117,11 @@ export default function MenuPage() {
                 </li>
               ))}
             </ul>
+            {canManage && (
             <label className="mt-2 flex items-center gap-2 text-sm">
               <input type="checkbox" checked={showArchived} onChange={(e) => { setShowArchived(e.target.checked); setPage(1) }} /> Show archived
             </label>
+            )}
           </div>
           <div className="min-w-0">
             <div className="mb-3 max-w-sm"><Input type="search" aria-label="Search items" placeholder="Search items" value={searchText} onChange={(e) => setSearchText(e.target.value)} /></div>

@@ -9,6 +9,7 @@ const links = [
   { to: '/admin/tables', label: 'Floors & tables', permission: 'tables.view' },
   { to: '/admin/users', label: 'Staff', permission: 'users.view' },
   { to: '/admin/audit', label: 'Audit log', permission: 'audit.view' },
+  { to: '/admin/orders', label: 'Orders', permission: 'orders.view' },
 ]
 
 export default function AdminLayout() {

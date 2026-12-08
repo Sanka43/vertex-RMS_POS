@@ -91,3 +91,68 @@ export type DiningTable = {
   id: string; branch_id: string; floor_id: string; floor_name: string; code: string; seats: number
   status: TableStatus; sort_order: number; archived_at: string | null
 }
+
+// ---- M4: POS (docs/m4-spec.md §5). Money is always a string from the server.
+export type UserRef = { id: string; name: string }
+export type OrderType = 'dine_in' | 'takeaway'
+export type OrderStatus = 'open' | 'billed' | 'paid' | 'partially_refunded' | 'refunded' | 'cancelled'
+export type Discount = { type: 'percent' | 'fixed'; value: string; reason: string | null } | null
+
+export type OrderLineModifier = { group_name: string; option_name: string; price_delta: string; quantity: number }
+
+export type OrderLine = {
+  id: string; item_variant_id: string; item_name: string; variant_name: string; sku: string | null
+  quantity: string; unit_price: string; modifiers_total: string; modifiers: OrderLineModifier[]
+  line_subtotal: string; discount: Discount; discount_amount: string; note: string | null; kitchen_status?: string
+  voided_at: string | null; void_reason: string | null; added_by: UserRef | null; added_at?: string; created_at?: string
+}
+
+export type BillLine = {
+  id: string; order_line_id: string; description: string; quantity: string; unit_price: string; discount_amount: string
+  net_amount: string; service_charge_amount: string; tax_amount: string; total_amount: string; refunded_quantity?: number | string
+}
+
+export type BillTax = { tax_profile_id: string; tax_name: string; tax_type: string; rate: string; is_inclusive: boolean; taxable_amount: string; tax_amount: string }
+
+export type Bill = {
+  id: string; order_id: string; bill_number: string; status: 'issued' | 'paid' | 'void'
+  subtotal: string; discount_total: string; service_charge_total: string; tax_total: string; tax_inclusive_total: string
+  grand_total: string; paid_total: string; balance_due: string; lines?: BillLine[]; taxes?: BillTax[]
+  issued_by: UserRef | null; issued_at: string; print_count: number
+}
+
+export type Payment = {
+  id: string; method: 'cash' | 'card'; amount: string; tendered: string | null; change_due: string | null; reference: string | null
+  status: string; received_by: UserRef | null; received_at: string; void_reason?: string | null; bill_id?: string
+}
+
+export type Refund = {
+  id: string; amount: string; method: 'cash' | 'card'; reference: string | null; reason: string
+  lines: { bill_line_id: string; quantity: number | string; amount?: string; description?: string }[]
+  refunded_by: UserRef | null; refunded_at: string
+}
+
+export type Order = {
+  id: string; branch_id: string; order_number: string; business_date: string; order_type: OrderType
+  table: { id: string; code: string } | null; guest_count: number | null; customer_name: string | null; customer_phone: string | null
+  note: string | null; status: OrderStatus; version: number; currency_code: string
+  subtotal: string; discount_total: string; service_charge_total: string; tax_total: string; grand_total: string
+  paid_total: string; refunded_total: string; discount: Discount; totals_are_estimate?: boolean
+  lines?: OrderLine[]; bill?: Bill | null; payments?: Payment[]; refunds?: Refund[]
+  opened_by: UserRef | null; opened_at: string; closed_at: string | null; cancelled_at: string | null; cancel_reason: string | null
+}
+
+export type Receipt = {
+  business: { name: string; registration_no: string | null; tax_no: string | null }
+  branch: { name: string; address: string | null; phone: string | null }
+  bill: { bill_number: string; order_number: string; order_type: OrderType; table_code: string | null; issued_at: string; cashier: string | null; print_count: number; is_copy: boolean; status?: string; balance_due?: string }
+  lines: { description: string; quantity: string; unit_price: string; total: string }[]
+  totals: { subtotal: string; discount_total: string; service_charge_total: string; tax_total: string; tax_inclusive_total: string; grand_total: string; paid_total?: string; balance_due?: string }
+  taxes: { name: string; amount: string }[]
+  payments: { method: 'cash' | 'card'; amount: string; reference?: string | null; tendered?: string | null; change_due?: string | null }[]
+  refunds: { method: string; amount: string }[]
+  currency_code: string; footer: string | null
+}
+
+export type PosTable = { id: string; code: string; seats: number; status: TableStatus; open_order: { id: string; order_number: string; grand_total: string; opened_at: string } | null }
+export type PosFloor = { id: string; name: string; tables: PosTable[] }

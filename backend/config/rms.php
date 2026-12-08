@@ -8,6 +8,16 @@ return [
     'default_country' => 'LK',
     'default_currency' => 'LKR',
     'default_timezone' => 'Asia/Colombo',
+    'tax' => [
+        // D7: service charge is part of the tax base. Default only; an accountant must confirm.
+        'service_charge_taxable' => (bool) env('RMS_SERVICE_CHARGE_TAXABLE', true),
+    ],
+    'pos' => [
+        // D8: discounts above this percent of the subtotal need pos.discount.approve.
+        'discount_approval_percent' => 10,
+        // §3: voiding another user's line older than this needs orders.cancel.
+        'line_void_grace_minutes' => 5,
+    ],
     // Only used by rms:demo (local).
     'demo_password' => env('DEMO_PASSWORD'),
 ];

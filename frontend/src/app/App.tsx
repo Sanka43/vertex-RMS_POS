@@ -9,6 +9,12 @@ import ItemPage from '../features/menu/ItemPage'
 import MenuPage from '../features/menu/MenuPage'
 import ModifiersPage from '../features/menu/ModifiersPage'
 import TablesPage from '../features/tables/TablesPage'
+import PosLayout from '../features/pos/PosLayout'
+import PosHome from '../features/pos/PosHome'
+import OrderScreen from '../features/pos/OrderScreen'
+import OrdersPage from '../features/pos/OrdersPage'
+import OrderDetailPage from '../features/pos/OrderDetailPage'
+import ReceiptPage from '../features/pos/ReceiptPage'
 import LoginPage from '../features/auth/LoginPage'
 import { AuthProvider, RequireAuth } from '../shared/auth'
 
@@ -39,9 +45,17 @@ export default function App() {
             <Route path="branch-menu" element={<Guard permission="menu.view"><BranchMenuPage /></Guard>} />
             <Route path="tables" element={<Guard permission="tables.view"><TablesPage /></Guard>} />
             <Route path="users" element={<Guard permission="users.view"><UsersPage /></Guard>} />
+            <Route path="orders" element={<Guard permission="orders.view"><OrdersPage /></Guard>} />
+            <Route path="orders/:orderId" element={<Guard permission="orders.view"><OrderDetailPage /></Guard>} />
             <Route path="audit" element={<Guard permission="audit.view"><AuditLogPage /></Guard>} />
           </Route>
-          <Route path="/pos/*" element={<RequireAuth><NotBuilt name="Point of Sale" /></RequireAuth>} />
+          <Route path="/pos/receipt/:billId" element={<RequireAuth><Guard permission="orders.view"><ReceiptPage /></Guard></RequireAuth>} />
+          <Route path="/pos" element={<RequireAuth><Guard permission="orders.view"><PosLayout /></Guard></RequireAuth>}>
+            <Route index element={<PosHome />} />
+            <Route path="orders" element={<OrdersPage />} />
+            <Route path="orders/:orderId" element={<OrderScreen />} />
+            <Route path="history/:orderId" element={<OrderDetailPage />} />
+          </Route>
           <Route path="/kds/*" element={<RequireAuth><NotBuilt name="Kitchen Display" /></RequireAuth>} />
           <Route path="/platform/*" element={<NotBuilt name="Platform" />} />
           <Route path="*" element={<NotBuilt name="Page not found" />} />

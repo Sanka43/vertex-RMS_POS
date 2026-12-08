@@ -1,0 +1,325 @@
+<?php
+
+namespace App\Modules\Pos;
+
+use App\Core\Audit\Audit;
+use App\Core\Authorization\Access;
+use App\Core\Http\RuleViolation;
+use App\Modules\Business\Branch;
+use App\Modules\Business\TaxProfile;
+use App\Modules\Menu\BranchMenuPrice;
+use App\Modules\Menu\ItemVariant;
+use App\Modules\Menu\ModifierOption;
+use App\Modules\Tables\DiningTable;
+use App\Modules\Users\User;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Connection;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+
+/** Shared order work: locking, numbering, line snapshots, totals, tables, history. Call inside a tenant transaction. */
+class PosService
+{
+    public function __construct(private Access $access, private TaxCalculator $calculator) {}
+
+    public static function db(): Connection
+    {
+        return DB::connection('tenant');
+    }
+
+    public function businessDate(Branch $branch): string
+    {
+        return Carbon::now($branch->timezone ?: config('rms.default_timezone'))->toDateString();
+    }
+
+    /** D5: next number from the (branch, day) sequence row; the upsert holds the row lock until commit. */
+    public function nextNumber(Branch $branch, string $date, string $column): int
+    {
+        $isOrder = $column === 'last_order_number';
+        $row = self::db()->selectOne(
+            'INSERT INTO branch_order_sequences (branch_id, business_date, last_order_number, last_bill_number) VALUES (?, ?, ?, ?)
+             ON CONFLICT (branch_id, business_date) DO UPDATE SET '.$column.' = branch_order_sequences.'.$column.' + 1
+             RETURNING '.$column.' AS n',
+            [$branch->id, $date, $isOrder ? 1 : 0, $isOrder ? 0 : 1]
+        );
+
+        return (int) $row->n;
+    }
+
+    public static function formatNumber(string $date, int $n, string $prefix = ''): string
+    {
+        return $prefix.str_replace('-', '', $date).'-'.str_pad((string) $n, 4, '0', STR_PAD_LEFT);
+    }
+
+    /** D15: lock the order (through the branch, so another branch's id is a 404) and check the client's version. */
+    public function lockOrder(Branch $branch, string $orderId, ?int $version): Order
+    {
+        $order = Order::query()->where('branch_id', $branch->id)->lockForUpdate()->findOrFail($orderId);
+
+        if ($version !== null && $version !== $order->version) {
+            throw new RuleViolation('order_version_conflict', 'This order was changed by someone else. Reload and try again.', 409);
+        }
+
+        return $order;
+    }
+
+    public function requireStatus(Order $order, array $statuses, string $code, string $message): void
+    {
+        if (! in_array($order->status, $statuses, true)) {
+            throw new RuleViolation($code, $message);
+        }
+    }
+
+    public function history(Order $order, ?string $from, string $to, ?string $reason = null): void
+    {
+        self::db()->table('order_status_history')->insert([
+            'id' => (string) Str::uuid7(), 'order_id' => $order->id, 'from_status' => $from,
+            'to_status' => $to, 'reason' => $reason, 'changed_by' => auth()->id(), 'changed_at' => now(),
+        ]);
+    }
+
+    /** Change status, record history and audit. Caller saves other fields on the same model first or after. */
+    public function transition(Order $order, string $to, ?string $reason = null): void
+    {
+        $from = $order->status;
+        $order->status = $to;
+        $this->history($order, $from, $to, $reason);
+    }
+
+    /** Save the order with version+1 and an audit row of what changed. */
+    public function saveOrder(Order $order, string $action = 'updated'): void
+    {
+        $order->version = $order->version + 1;
+        $dirty = $order->getDirty();
+        $old = array_intersect_key($order->getRawOriginal(), $dirty);
+        $order->save();
+        Audit::record($action, $order, $old, $dirty, $order->branch_id);
+    }
+
+    // ---- Tables (D13) ----
+
+    /** Lock and check a table for a new dine-in order. Ids from another branch are a validation error (§4). */
+    public function claimTable(Branch $branch, string $tableId, string $field = 'table_id'): DiningTable
+    {
+        $table = DiningTable::query()->where('branch_id', $branch->id)->lockForUpdate()->find($tableId);
+
+        if (! $table) {
+            throw ValidationException::withMessages([$field => 'The selected table is invalid.']);
+        }
+        $busy = Order::query()->where('table_id', $table->id)->whereIn('status', ['open', 'billed'])->exists();
+        if ($table->archived_at !== null || $table->status !== 'available' || $busy) {
+            throw new RuleViolation('table_unavailable', "Table {$table->code} is not available.");
+        }
+        $this->setTableStatus($table, 'occupied');
+
+        return $table;
+    }
+
+    public function releaseTable(?string $tableId): void
+    {
+        if ($tableId === null) {
+            return;
+        }
+        $table = DiningTable::query()->lockForUpdate()->find($tableId);
+        if ($table && $table->status === 'occupied') {
+            $this->setTableStatus($table, 'available');
+        }
+    }
+
+    private function setTableStatus(DiningTable $table, string $status): void
+    {
+        $table->status = $status;
+        Audit::saveWithTrail($table, $table->branch_id);
+    }
+
+    // ---- Lines (D4) ----
+
+    /**
+     * Validate and snapshot new lines. Rule errors: item_unavailable, modifier_selection_invalid.
+     *
+     * @return list<OrderLine>
+     */
+    public function addLines(Branch $branch, Order $order, array $inputs, string $prefix = 'lines'): array
+    {
+        $variantIds = array_values(array_unique(array_column($inputs, 'item_variant_id')));
+        $variants = ItemVariant::query()->whereIn('id', $variantIds)
+            ->whereHas('item', fn ($q) => $q->where('business_id', $branch->business_id))
+            ->with(['item.category', 'item.modifierGroups.options'])->get()->keyBy('id');
+        $overrides = BranchMenuPrice::query()->where('branch_id', $branch->id)->whereIn('item_variant_id', $variantIds)->get()->keyBy('item_variant_id');
+        $taxLinks = self::db()->table('menu_item_tax_profiles')->where('branch_id', $branch->id)
+            ->whereIn('menu_item_id', $variants->pluck('menu_item_id')->unique()->all())
+            ->orderBy('tax_profile_id')->get()->groupBy('menu_item_id');
+
+        $optionIds = collect($inputs)->pluck('modifier_option_ids')->flatten()->filter()->unique()->values()->all();
+        $knownOptions = ModifierOption::query()->whereIn('id', $optionIds)
+            ->whereHas('group', fn ($q) => $q->where('business_id', $branch->business_id))->pluck('id')->flip();
+
+        $errors = [];
+        foreach ($inputs as $i => $input) {
+            if (! $variants->has($input['item_variant_id'])) {
+                $errors["{$prefix}.{$i}.item_variant_id"] = 'The selected item variant is invalid.';
+            }
+            $seen = [];
+            foreach ($input['modifier_option_ids'] ?? [] as $j => $id) {
+                if (isset($seen[$id])) {
+                    $errors["{$prefix}.{$i}.modifier_option_ids.{$j}"] = 'This modifier option is chosen twice.';
+                }
+                $seen[$id] = true;
+                if (! $knownOptions->has($id)) {
+                    $errors["{$prefix}.{$i}.modifier_option_ids.{$j}"] = 'The selected modifier option is invalid.';
+                }
+            }
+        }
+        if ($errors) {
+            throw ValidationException::withMessages($errors);
+        }
+
+        $created = [];
+        foreach ($inputs as $input) {
+            $variant = $variants->get($input['item_variant_id']);
+            $item = $variant->item;
+            $override = $overrides->get($variant->id);
+
+            if ($item->archived_at !== null || $item->category?->archived_at !== null || ! $variant->is_active || ($override && ! $override->is_available)) {
+                throw new RuleViolation('item_unavailable', "{$item->name} ({$variant->name}) is not available at this branch.");
+            }
+
+            $chosen = $this->chooseModifiers($item, $input['modifier_option_ids'] ?? []);
+            $unit = Money::of($override?->price ?? $variant->base_price);
+            $modsTotal = Money::sum(array_map(fn ($m) => $m['option']->price_delta, $chosen));
+            $qty = (int) $input['quantity'];
+            $lineSubtotal = $unit->plus($modsTotal)->multipliedBy($qty);
+            self::guardAmount($lineSubtotal, "{$item->name} × {$qty}");
+
+            $line = $order->lines()->create([
+                'menu_item_id' => $item->id, 'item_variant_id' => $variant->id,
+                'item_name' => $item->name, 'variant_name' => $variant->name, 'sku' => $item->sku,
+                'quantity' => $qty, 'unit_price' => Money::str($unit), 'modifiers_total' => Money::str($modsTotal),
+                'line_subtotal' => Money::str($lineSubtotal),
+                'tax_profile_ids' => $taxLinks->get($item->id, collect())->pluck('tax_profile_id')->values()->all(),
+                'note' => $input['note'] ?? null, 'added_by' => auth()->id(),
+            ]);
+            foreach ($chosen as $m) {
+                $line->modifiers()->create(['modifier_option_id' => $m['option']->id, 'group_name' => $m['group']->name,
+                    'option_name' => $m['option']->name, 'price_delta' => $m['option']->price_delta, 'quantity' => 1]);
+            }
+            Audit::record('line_added', $line, null, $line->attributesToArray() + ['modifier_option_ids' => array_values($input['modifier_option_ids'] ?? [])], $branch->id);
+            $created[] = $line;
+        }
+
+        return $created;
+    }
+
+    /** M3 D9: every linked live group within min..max; options must be active and linked to the item. */
+    private function chooseModifiers($item, array $optionIds): array
+    {
+        $chosen = [];
+        $byGroup = [];
+        $groups = $item->modifierGroups->whereNull('archived_at');
+
+        foreach ($optionIds as $id) {
+            $group = $groups->first(fn ($g) => $g->options->contains('id', $id));
+            $option = $group?->options->firstWhere('id', $id);
+            if (! $option || ! $option->is_active) {
+                throw new RuleViolation('modifier_selection_invalid', "A chosen option is not offered on {$item->name}.");
+            }
+            $chosen[] = ['group' => $group, 'option' => $option];
+            $byGroup[$group->id] = ($byGroup[$group->id] ?? 0) + 1;
+        }
+        foreach ($groups as $group) {
+            $n = $byGroup[$group->id] ?? 0;
+            if ($n < $group->min_select || $n > $group->max_select) {
+                throw new RuleViolation('modifier_selection_invalid', "{$group->name}: choose {$group->min_select} to {$group->max_select}.");
+            }
+        }
+
+        return $chosen;
+    }
+
+    // ---- Totals ----
+
+    /** Money columns are numeric(12,2): refuse anything bigger with a 422 instead of a database overflow (500). */
+    public static function guardAmount(BigDecimal $amount, string $what): void
+    {
+        if ($amount->isGreaterThan(Money::MAX)) {
+            throw new RuleViolation('amount_too_large', "{$what} is more than the largest amount the system can hold.");
+        }
+    }
+
+    /** Active tax profiles of the branch, by id. */
+    public function profiles(Branch $branch): array
+    {
+        return TaxProfile::query()->where('branch_id', $branch->id)->where('is_active', true)->get()->keyBy('id')->all();
+    }
+
+    public function calculate(Branch $branch, Order $order): array
+    {
+        $lines = $order->lines()->whereNull('voided_at')->get()->keyBy('id');
+        $result = $this->calculator->calculate(
+            $lines->map(fn (OrderLine $l) => ['gross' => $l->line_subtotal, 'line_discount' => $l->line_discount_amount,
+                'tax_profile_ids' => $l->tax_profile_ids ?? []])->all(),
+            $this->profiles($branch),
+            $order->order_type,
+            ['type' => $order->discount_type, 'value' => $order->discount_value],
+        );
+        $result['models'] = $lines;
+
+        return $result;
+    }
+
+    /** Estimate totals on an open order (§5.1). */
+    public function refreshTotals(Branch $branch, Order $order): array
+    {
+        $result = $this->calculate($branch, $order);
+        foreach (['subtotal', 'discount_total', 'service_charge_total', 'tax_total', 'grand_total'] as $k) {
+            self::guardAmount(Money::of($result['totals'][$k]), 'The order total');
+            $order->{$k} = (string) $result['totals'][$k];
+        }
+
+        return $result;
+    }
+
+    // ---- Permission helpers ----
+
+    public function authorize(User $user, string $code, Branch $branch): void
+    {
+        $this->access->authorizeBranch($user, $code, $branch);
+    }
+
+    public function allows(User $user, string $code, Branch $branch): bool
+    {
+        return $this->access->allows($user, $code, $branch->business_id, $branch->id);
+    }
+
+    /** D8: above the limit needs pos.discount.approve (403), not a rule code. */
+    public function authorizeDiscount(User $user, Branch $branch, BigDecimal $amount, BigDecimal $base): void
+    {
+        if ($base->isZero()) {
+            return;
+        }
+        $limit = Money::of(config('rms.pos.discount_approval_percent', 10));
+        $percent = $amount->multipliedBy(100)->dividedBy($base, 4, RoundingMode::HalfUp);
+        if ($percent->isGreaterThan($limit) && ! $this->allows($user, 'pos.discount.approve', $branch)) {
+            throw new AuthorizationException('Discounts above '.$limit.'% need approval.');
+        }
+    }
+
+    /**
+     * D8 on the whole order: line discounts + order discount together, as a percent of the subtotal.
+     * Raising that above the limit (by stacking discounts or voiding lines under a fixed discount) needs pos.discount.approve.
+     */
+    public function guardOrderDiscount(User $user, Branch $branch, array $before, array $after): void
+    {
+        $percent = fn (array $t) => Money::of($t['subtotal'])->isZero() ? BigDecimal::zero()
+            : Money::of($t['discount_total'])->multipliedBy(100)->dividedBy(Money::of($t['subtotal']), 4, RoundingMode::HalfUp);
+        $limit = Money::of(config('rms.pos.discount_approval_percent', 10));
+        $new = $percent($after);
+        if ($new->isGreaterThan($limit) && $new->isGreaterThan($percent($before)) && ! $this->allows($user, 'pos.discount.approve', $branch)) {
+            throw new AuthorizationException('Discounts above '.$limit.'% of the order need approval.');
+        }
+    }
+}

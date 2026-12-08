@@ -30,15 +30,26 @@ class PermissionCatalog
             'tables.view' => 'See floors and tables',
             'tables.manage' => 'Edit floors and tables and set table status',
         ],
+        'pos' => [
+            'orders.view' => 'See orders and bills of the branch',
+            'orders.manage' => 'Create orders, add/void lines, issue bills, move table',
+            'orders.cancel' => 'Cancel orders and reopen bills',
+            'pos.discount' => 'Discounts up to the approval limit',
+            'pos.discount.approve' => 'Discounts above the limit',
+            'payments.take' => 'Take payments',
+            'pos.payment.void' => 'Void a payment before the bill is paid',
+            'pos.refund' => 'Refund paid orders',
+            'receipts.reprint' => 'Reprint a receipt after the first print',
+        ],
     ];
 
     public const OWNER = 'Owner';
 
     /** Built-in roles besides Owner, which always holds everything. */
     public const ROLES = [
-        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view', 'menu.view', 'menu.manage', 'tables.view', 'tables.manage'],
-        'Cashier' => ['branches.view', 'menu.view', 'tables.view'],
-        'Kitchen' => ['branches.view', 'menu.view'],
+        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view', 'menu.view', 'menu.manage', 'tables.view', 'tables.manage', 'orders.view', 'orders.manage', 'orders.cancel', 'pos.discount', 'pos.discount.approve', 'payments.take', 'pos.payment.void', 'pos.refund', 'receipts.reprint'],
+        'Cashier' => ['branches.view', 'menu.view', 'tables.view', 'orders.view', 'orders.manage', 'pos.discount', 'payments.take'],
+        'Kitchen' => ['branches.view', 'menu.view', 'orders.view'],
     ];
 
     public function sync(Connection $db): void

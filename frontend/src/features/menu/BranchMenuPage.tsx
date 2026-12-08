@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useBlocker } from 'react-router-dom'
 import { api } from '../../shared/api'
 import { formatRs } from '../../shared/format'
 import { useLoad, useSubmit } from '../../shared/hooks'
 import type { BranchMenu, BranchMenuItem, TaxProfile } from '../../shared/types'
-import { Badge, Button, Field, FormError, Input, Modal, MoneyInput, Notice, PageHeader, Select, Status, Toggle } from '../../shared/ui'
+import { Badge, Button, ConfirmModal, Field, FormError, Input, Modal, MoneyInput, Notice, PageHeader, Select, Status, Toggle } from '../../shared/ui'
 import { useAuth } from '../../shared/use-auth'
 
 type Change = { price: string; is_available: boolean }
@@ -37,6 +37,9 @@ export default function BranchMenuPage() {
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
+
+  // In-app navigation away with unsaved edits asks first (reload/close is covered by beforeunload).
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty > 0 && currentLocation.pathname !== nextLocation.pathname)
 
   useEffect(() => {
     if (!done) return
@@ -94,6 +97,11 @@ export default function BranchMenuPage() {
     .map((c) => ({ ...c, items: c.items.filter((i) => (!term || i.name.toLowerCase().includes(term)) && (!unavailableOnly || i.variants.some((v) => !(changes[v.id]?.is_available ?? v.is_available)))) }))
     .filter((c) => c.items.length)
 
+  const leaveModal = blocker.state === 'blocked' && (
+    <ConfirmModal title="Leave without saving?" body={`You have ${dirty} unsaved price ${dirty === 1 ? 'change' : 'changes'} for ${branch?.name ?? 'this branch'}. They will be lost.`}
+      confirmLabel="Discard changes" danger onConfirm={() => blocker.proceed()} onClose={() => blocker.reset()} />
+  )
+
   return (
     <>
       <PageHeader title="Branch menu">
@@ -101,6 +109,7 @@ export default function BranchMenuPage() {
         {editing && <Button variant="secondary" onClick={cancel}>Cancel</Button>}
         {editing && <Button disabled={!dirty || busy} onClick={() => void save()}>{busy ? 'Saving…' : `Save changes (${dirty})`}</Button>}
       </PageHeader>
+      {leaveModal}
       {branches.length === 1 && <p className="-mt-4 mb-4 text-sm text-slate-500">{branch?.name}</p>}
       {canManage && <p className="-mt-2 mb-4 text-xs text-slate-500">Names, sizes and base prices are shared by all branches and set on the <Link className="underline" to="/admin/menu">Menu</Link> page.</p>}
       {done && <Notice tone="success">Prices updated</Notice>}
