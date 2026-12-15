@@ -1,0 +1,201 @@
+<?php
+
+namespace App\Modules\Kitchen;
+
+use App\Core\Audit\Audit;
+use App\Core\Http\RuleViolation;
+use App\Core\Tenant\TenantManager;
+use App\Modules\Business\Branch;
+use App\Modules\Pos\Order;
+use App\Modules\Pos\OrderLine;
+use App\Modules\Pos\PosService;
+use App\Modules\Users\User;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Throwable;
+
+/** Send to kitchen, bump/recall, cancel, and the realtime hints (docs/m5-spec.md). Call inside a tenant transaction. */
+class KitchenService
+{
+    public function __construct(private PosService $pos, private TenantManager $tenants, private KitchenPresenter $present) {}
+
+    /** D1/D18: the DB trigger creates it; this is the safety net. */
+    public function defaultStation(Branch $branch): KitchenStation
+    {
+        return KitchenStation::query()->where('branch_id', $branch->id)->where('is_default', true)->first()
+            ?? KitchenStation::create(['business_id' => $branch->business_id, 'branch_id' => $branch->id, 'name' => 'Kitchen',
+                'station_code' => 'MAIN', 'is_default' => true, 'sort_order' => 0]);
+    }
+
+    /**
+     * D3: send every pending, non-voided line. One ticket per station, one shared ticket number per batch.
+     * Non-kitchen items go straight to `served` (D2). Returns null when nothing was pending.
+     *
+     * @return array{send_batch_id:?string, ticket_number:?int, tickets:Collection, lines:Collection}|null
+     */
+    public function send(Branch $branch, Order $order, User $user, string $priority = 'normal'): ?array
+    {
+        $lines = OrderLine::query()->where('order_id', $order->id)->whereNull('voided_at')->where('kitchen_status', 'pending')
+            ->with('modifiers')->orderBy('created_at')->orderBy('id')->lockForUpdate()->get();
+        if ($lines->isEmpty()) {
+            return null;
+        }
+
+        $kitchen = DB::connection('tenant')->table('menu_items')->whereIn('id', $lines->pluck('menu_item_id')->unique())
+            ->pluck('is_kitchen_item', 'id');
+        $routes = DB::connection('tenant')->table('kitchen_station_menu_items as r')
+            ->join('kitchen_stations as s', 's.id', '=', 'r.station_id')
+            ->where('r.branch_id', $branch->id)->whereNull('s.archived_at')->pluck('r.station_id', 'r.menu_item_id');
+        $default = $this->defaultStation($branch);
+        $now = now();
+
+        [$toKitchen, $notKitchen] = $lines->partition(fn (OrderLine $l) => (bool) ($kitchen[$l->menu_item_id] ?? true));
+        foreach ($notKitchen as $line) {
+            $line->forceFill(['kitchen_status' => 'served', 'kitchen_updated_at' => $now])->save();
+        }
+
+        $batch = (string) Str::uuid7();
+        $tickets = collect();
+        $number = null;
+        if ($toKitchen->isNotEmpty()) {
+            $date = $this->pos->businessDate($branch); // D4: the day it reaches the kitchen, branch timezone
+            $number = $this->pos->nextNumber($branch, $date, 'last_ticket_number');
+            $stations = KitchenStation::query()->whereIn('id', $toKitchen->map(fn ($l) => $routes[$l->menu_item_id] ?? $default->id)->unique())->get()->keyBy('id');
+            $order->loadMissing('table');
+
+            foreach ($toKitchen->groupBy(fn ($l) => $routes[$l->menu_item_id] ?? $default->id) as $stationId => $group) {
+                $ticket = KitchenTicket::create([
+                    'business_id' => $order->business_id, 'branch_id' => $branch->id, 'order_id' => $order->id, 'station_id' => $stationId,
+                    'send_batch_id' => $batch, 'ticket_number' => $number, 'business_date' => $date,
+                    'status' => 'new', 'priority' => $priority, 'order_number' => $order->order_number, 'order_type' => $order->order_type,
+                    'table_code' => $order->table?->code, 'note' => $order->note, 'sent_by' => $user->id, 'received_at' => $now,
+                ]);
+                foreach ($group as $line) {
+                    KitchenTicketItem::create([
+                        'ticket_id' => $ticket->id, 'order_id' => $order->id, 'order_line_id' => $line->id,
+                        'item_name' => mb_substr($line->item_name, 0, 120), 'variant_name' => $line->variant_name ? mb_substr($line->variant_name, 0, 60) : null,
+                        'quantity' => $line->quantity, 'line_note' => $line->note, 'status' => 'pending',
+                        'modifiers' => $line->modifiers->map(fn ($m) => ['group_name' => $m->group_name, 'option_name' => $m->option_name])->values()->all(),
+                    ]);
+                    $line->forceFill(['kitchen_status' => 'sent', 'kitchen_updated_at' => $now])->save();
+                }
+                $this->event($ticket, null, 'sent', null, 'new', $user);
+                $ticket->setRelation('station', $stations[$stationId]);
+                $tickets->push($ticket);
+            }
+            foreach ($tickets as $ticket) {
+                $this->broadcast($branch, 'kitchen.ticket.created', fn () => $this->present->ticket($ticket->refresh()->load('items', 'station')));
+            }
+        }
+
+        Audit::record('sent_to_kitchen', $order, null, ['send_batch_id' => $batch, 'ticket_number' => $number,
+            'ticket_ids' => $tickets->pluck('id')->all(), 'served_line_ids' => $notKitchen->pluck('id')->values()->all()], $branch->id);
+
+        return ['send_batch_id' => $tickets->isEmpty() ? null : $batch, 'ticket_number' => $number, 'tickets' => $tickets, 'lines' => $lines];
+    }
+
+    /** D8: cancel the kitchen items of these order lines, except those already served. */
+    public function cancelLines(Branch $branch, Collection $lineIds, User $user): void
+    {
+        $items = KitchenTicketItem::query()->whereIn('order_line_id', $lineIds)->whereNotIn('status', ['served', 'cancelled'])->get();
+        foreach ($items->groupBy('ticket_id') as $ticketId => $group) {
+            $ticket = KitchenTicket::query()->lockForUpdate()->findOrFail($ticketId);
+            foreach ($group as $item) {
+                $this->move($branch, $ticket, $item->refresh(), 'cancelled', 'cancelled', $user);
+            }
+            $this->sync($branch, $ticket);
+        }
+    }
+
+    /** Move one item to $to: item, order line, event, broadcast. The caller locks the ticket and calls sync(). */
+    public function move(Branch $branch, KitchenTicket $ticket, KitchenTicketItem $item, string $to, string $eventType, User $user): void
+    {
+        $from = $item->status;
+        $now = now();
+        $item->status = $to;
+        if (isset(KitchenTicketItem::STAMP[$to])) {
+            $item->{KitchenTicketItem::STAMP[$to]} = $now;
+        }
+        if ($eventType === 'recalled' && isset(KitchenTicketItem::STAMP[$from])) {
+            $item->{KitchenTicketItem::STAMP[$from]} = null;
+        }
+        $item->save();
+
+        $lineStatus = KitchenTicketItem::LINE_STATUS[$to];
+        OrderLine::query()->whereKey($item->order_line_id)->update(['kitchen_status' => $lineStatus, 'kitchen_updated_at' => $now]);
+        $this->event($ticket, $item, $eventType, $from, $to, $user);
+
+        $payload = ['id' => $item->id, 'ticket_id' => $ticket->id, 'station_id' => $ticket->station_id, 'order_id' => $item->order_id,
+            'order_line_id' => $item->order_line_id, 'status' => $to, 'line_kitchen_status' => $lineStatus,
+            'updated_at' => $item->updated_at->toIso8601String()];
+        $this->broadcast($branch, 'kitchen.item.updated', fn () => $payload);
+    }
+
+    /** D6: store the derived ticket status, always touch updated_at (polling, D12), hint if status changed. */
+    public function sync(Branch $branch, KitchenTicket $ticket, bool $priorityChanged = false): void
+    {
+        $statuses = $ticket->items()->pluck('status')->reject(fn ($s) => $s === 'cancelled');
+        $status = match (true) {
+            $statuses->isEmpty() => 'cancelled',
+            $statuses->every(fn ($s) => $s === 'pending') => 'new',
+            $statuses->every(fn ($s) => $s === 'served') => 'completed',
+            $statuses->every(fn ($s) => in_array($s, ['ready', 'served'], true)) => 'ready',
+            default => 'in_progress',
+        };
+        $changed = $status !== $ticket->status;
+        $ticket->status = $status;
+        $ticket->completed_at = $status === 'completed' ? ($ticket->completed_at ?? now()) : null;
+        $ticket->updated_at = now();
+        $ticket->save();
+
+        if ($changed || $priorityChanged) {
+            $payload = ['id' => $ticket->id, 'station_id' => $ticket->station_id, 'status' => $ticket->status, 'priority' => $ticket->priority,
+                'completed_at' => $ticket->completed_at?->toIso8601String(), 'updated_at' => $ticket->updated_at->toIso8601String()];
+            $this->broadcast($branch, 'kitchen.ticket.updated', fn () => $payload);
+        }
+    }
+
+    /** D5: one step forward or back, with the D15 from_status check and the recall window. */
+    public function step(Branch $branch, KitchenTicket $ticket, KitchenTicketItem $item, int $dir, User $user): void
+    {
+        $at = array_search($item->status, KitchenTicketItem::FLOW, true);
+        $to = $at === false ? null : (KitchenTicketItem::FLOW[$at + $dir] ?? null);
+        if ($to === null) {
+            throw new RuleViolation('invalid_kitchen_transition', $item->status === 'cancelled'
+                ? 'This item was cancelled.' : ($dir > 0 ? 'This item is already served.' : 'This item has not been started.'));
+        }
+        if ($dir < 0 && $item->updated_at->lt(now()->subMinutes((int) config('rms.kds.recall_minutes', 30)))) {
+            throw new RuleViolation('recall_window_expired', 'This item can no longer be recalled.');
+        }
+        $this->move($branch, $ticket, $item, $to, $dir > 0 ? 'bumped' : 'recalled', $user);
+    }
+
+    public function event(KitchenTicket $ticket, ?KitchenTicketItem $item, string $type, ?string $from, ?string $to, User $user): void
+    {
+        DB::connection('tenant')->table('kitchen_ticket_events')->insert([
+            'id' => (string) Str::uuid7(), 'ticket_id' => $ticket->id, 'ticket_item_id' => $item?->id, 'event_type' => $type,
+            'from_status' => $from, 'to_status' => $to, 'user_id' => $user->id, 'created_at' => now(),
+        ]);
+    }
+
+    /**
+     * D11: hint clients only after the transaction commits (a rollback sends nothing). The payload is built
+     * at commit time; a Reverb outage is logged and never fails the request that already committed.
+     */
+    public function broadcast(Branch $branch, string $name, \Closure $payload): void
+    {
+        $tenantId = $this->tenants->current()?->id;
+        if ($tenantId === null) {
+            return;
+        }
+        DB::connection('tenant')->afterCommit(function () use ($tenantId, $branch, $name, $payload) {
+            try {
+                event(new KitchenEvent($name, $tenantId, $branch->id, $payload()));
+            } catch (Throwable $e) {
+                Log::warning('Kitchen broadcast failed', ['event' => $name, 'error' => $e->getMessage()]);
+            }
+        });
+    }
+}

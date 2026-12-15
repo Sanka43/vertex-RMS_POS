@@ -79,6 +79,7 @@ class MenuScope
         'modifier_groups' => ['name'],
         'modifier_options' => ['name'],
         'floors' => ['name'],
+        'kitchen_stations' => ['name'],
     ];
 
     /** Validation rule: no other row in the scope has this value, ignoring case. */

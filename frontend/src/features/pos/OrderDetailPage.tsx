@@ -6,7 +6,7 @@ import { useLoad } from '../../shared/hooks'
 import type { BillLine, Order } from '../../shared/types'
 import { Badge, Button, Card, Field, FormError, Input, Modal, MoneyInput, Notice, PageHeader, Status } from '../../shared/ui'
 import { ReasonField } from './ReasonField'
-import { cents, fromCents, newKey, ORDER_STATUS, orderTypeText, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
+import { cents, orderGoneMessage, fromCents, newKey, ORDER_STATUS, orderTypeText, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
 
 const row = (label: string, value: string, strong = false) => (
   <div className={`flex justify-between gap-2 ${strong ? 'font-semibold' : ''}`}><dt>{label}</dt><dd className="tabular-nums">{value}</dd></div>
@@ -23,7 +23,8 @@ export default function OrderDetailPage() {
 
   const back = admin ? `/admin/orders${q}` : `/pos/orders${q}`
   const o = load.data
-  if (!o) return <div><Link to={back} className="text-sm underline">← Orders</Link><Status loading={load.loading} error={load.error} onRetry={load.reload} /></div>
+  const gone = orderGoneMessage(load.status)
+  if (!o) return <div><Link to={back} className="text-sm underline">← Orders</Link><Status loading={load.loading} error={gone ?? load.error} onRetry={gone ? undefined : load.reload} /></div>
 
   const bill = o.bill
   const refundable = can('pos.refund') && (o.status === 'paid' || o.status === 'partially_refunded')

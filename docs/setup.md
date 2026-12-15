@@ -28,3 +28,11 @@ Tests: `php artisan test` in `backend`. They use `rms_control_test` and `rms_tes
 
 If Composer reports SSL certificate errors behind antivirus HTTPS scanning, point `curl.cainfo` and
 `openssl.cafile` in `php.ini` at a PEM export of the Windows root certificates. Do not disable verification.
+
+## Realtime (Reverb, M5 kitchen display)
+
+In `backend/.env`, set `BROADCAST_CONNECTION=reverb` and fill `REVERB_APP_ID`, `REVERB_APP_KEY` and `REVERB_APP_SECRET` (any random strings). Leave `REVERB_HOST=127.0.0.1`, `REVERB_PORT=8080` and `REVERB_SCHEME=http`. Then start the server:
+
+    php artisan reverb:start --host=127.0.0.1 --port=8080
+
+Clients (Echo with the `reverb` broadcaster) connect to `ws://127.0.0.1:8080` with `REVERB_APP_KEY`. They authorize private channels at `http://localhost:8000/api/v1/broadcasting/auth` with `Authorization: Bearer <token>` and `X-Tenant: <slug>`. The channel is `private-tenant.{tenantId}.branch.{branchId}.kitchen`. Broadcasts go out directly, so no queue worker is needed. If Reverb is not running, the API still works and the display falls back to polling. Tests set `BROADCAST_CONNECTION=null` and use fakes.

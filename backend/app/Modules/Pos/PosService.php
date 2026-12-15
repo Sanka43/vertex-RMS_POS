@@ -37,14 +37,20 @@ class PosService
     }
 
     /** D5: next number from the (branch, day) sequence row; the upsert holds the row lock until commit. */
+    public const SEQUENCES = ['last_order_number', 'last_bill_number', 'last_ticket_number'];
+
     public function nextNumber(Branch $branch, string $date, string $column): int
     {
-        $isOrder = $column === 'last_order_number';
+        if (! in_array($column, self::SEQUENCES, true)) {
+            throw new \InvalidArgumentException("Unknown sequence {$column}.");
+        }
+        $columns = implode(', ', self::SEQUENCES);
+        $starts = array_map(fn ($c) => $c === $column ? 1 : 0, self::SEQUENCES);
         $row = self::db()->selectOne(
-            'INSERT INTO branch_order_sequences (branch_id, business_date, last_order_number, last_bill_number) VALUES (?, ?, ?, ?)
-             ON CONFLICT (branch_id, business_date) DO UPDATE SET '.$column.' = branch_order_sequences.'.$column.' + 1
-             RETURNING '.$column.' AS n',
-            [$branch->id, $date, $isOrder ? 1 : 0, $isOrder ? 0 : 1]
+            "INSERT INTO branch_order_sequences (branch_id, business_date, {$columns}) VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT (branch_id, business_date) DO UPDATE SET {$column} = branch_order_sequences.{$column} + 1
+             RETURNING {$column} AS n",
+            [$branch->id, $date, ...$starts]
         );
 
         return (int) $row->n;

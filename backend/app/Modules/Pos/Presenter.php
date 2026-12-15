@@ -3,6 +3,8 @@
 namespace App\Modules\Pos;
 
 use App\Modules\Users\User;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /** JSON shapes from docs/m4-spec.md §5. */
 class Presenter
@@ -46,16 +48,19 @@ class Presenter
     {
         $order->loadMissing(['table', 'lines.modifiers']);
         $bill = $order->liveBill();
+        // M5 D13: one query for the station of every sent line.
+        $stations = DB::connection('tenant')->table('kitchen_ticket_items as i')->join('kitchen_tickets as t', 't.id', '=', 'i.ticket_id')
+            ->join('kitchen_stations as s', 's.id', '=', 't.station_id')->where('i.order_id', $order->id)->pluck('s.name', 'i.order_line_id');
 
         return $this->orderRow($order) + [
-            'lines' => $order->lines->map(fn (OrderLine $l) => $this->line($l))->all(),
+            'lines' => $order->lines->map(fn (OrderLine $l) => $this->line($l, $stations[$l->id] ?? null))->all(),
             'bill' => $bill ? $this->bill($bill) : null,
             'payments' => $order->payments()->get()->map(fn (Payment $p) => $this->payment($p))->all(),
             'refunds' => $order->refunds()->with('lines')->get()->map(fn (Refund $r) => $this->refund($r))->all(),
         ];
     }
 
-    public function line(OrderLine $l): array
+    public function line(OrderLine $l, ?string $stationName = null): array
     {
         return [
             'id' => $l->id, 'item_variant_id' => $l->item_variant_id, 'item_name' => $l->item_name, 'variant_name' => $l->variant_name,
@@ -66,6 +71,7 @@ class Presenter
             'discount' => $l->line_discount_type === null ? null
                 : ['type' => $l->line_discount_type, 'value' => $l->line_discount_value, 'reason' => $l->discount_reason],
             'discount_amount' => $l->line_discount_amount, 'note' => $l->note, 'kitchen_status' => $l->kitchen_status,
+            'station_name' => $stationName, 'kitchen_updated_at' => $l->kitchen_updated_at ? Carbon::parse($l->kitchen_updated_at)->toIso8601String() : null,
             'voided_at' => $l->voided_at?->toIso8601String(), 'void_reason' => $l->void_reason,
             'voided_by' => $this->user($l->voided_by), 'added_by' => $this->user($l->added_by),
         ];
@@ -73,12 +79,17 @@ class Presenter
 
     public function bill(Bill $bill): array
     {
+        $refunded = RefundLine::query()->where('bill_id', $bill->id)
+            ->groupBy('bill_line_id')->selectRaw('bill_line_id, SUM(quantity) AS qty')
+            ->pluck('qty', 'bill_line_id');
+
         return [
             'id' => $bill->id, 'order_id' => $bill->order_id, 'bill_number' => $bill->bill_number, 'status' => $bill->status,
             'subtotal' => $bill->subtotal, 'discount_total' => $bill->discount_total, 'service_charge_total' => $bill->service_charge_total,
             'tax_total' => $bill->tax_total, 'tax_inclusive_total' => $bill->tax_inclusive_total, 'grand_total' => $bill->grand_total,
             'paid_total' => $bill->paid_total, 'balance_due' => $bill->balance_due,
             'lines' => $bill->lines()->get()->map(fn (BillLine $l) => [
+                'refunded_quantity' => Money::of($refunded[$l->id] ?? '0')->toScale(3)->__toString(),
                 'id' => $l->id, 'order_line_id' => $l->order_line_id, 'description' => $l->description,
                 'quantity' => Money::of($l->quantity)->toScale(3)->__toString(), 'unit_price' => Money::str($l->unit_price),
                 'discount_amount' => Money::str($l->discount_amount), 'net_amount' => Money::str($l->net_amount),

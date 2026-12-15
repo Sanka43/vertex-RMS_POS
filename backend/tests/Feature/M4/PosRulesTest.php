@@ -237,3 +237,17 @@ it('purges idempotency keys older than 24 hours', function () {
     $this->artisan('rms:idempotency:purge')->assertSuccessful();
     expect($count())->toBe(0);
 });
+
+it('reports refunded_quantity per bill line after partial refunds', function () {
+    [$o, $bill] = paidOrder($this);
+    $u = "{$this->b}/orders/{$o['id']}/refunds";
+    $tea = $bill['lines'][1];
+    expect($tea['refunded_quantity'])->toBe('0.000');
+    foreach ([1, 1] as $q) {
+        ($this->req)('manager', 'POST', $u, ['method' => 'cash', 'reason' => 'Spilled', 'lines' => [['bill_line_id' => $tea['id'], 'quantity' => $q]]])->assertCreated();
+    }
+    $lines = collect(($this->req)('cashier', 'GET', "{$this->b}/bills/{$bill['id']}")->assertOk()->json('data.lines'))->keyBy('id');
+    expect($lines[$tea['id']]['refunded_quantity'])->toBe('2.000')->and($lines[$bill['lines'][0]['id']]['refunded_quantity'])->toBe('0.000');
+    $orderLines = collect(($this->req)('cashier', 'GET', "{$this->b}/orders/{$o['id']}")->assertOk()->json('data.bill.lines'))->keyBy('id');
+    expect($orderLines[$tea['id']]['refunded_quantity'])->toBe('2.000');
+});

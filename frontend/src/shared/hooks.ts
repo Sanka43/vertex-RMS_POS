@@ -5,6 +5,7 @@ import { isRuleCode, ruleMessage } from './rules'
 export function useLoad<T>(load: () => Promise<T>) {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [status, setStatus] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
 
   const [attempt, setAttempt] = useState(0)
@@ -15,20 +16,21 @@ export function useLoad<T>(load: () => Promise<T>) {
     setPrevKey({ load, attempt })
     setLoading(true)
     setError(null)
+    setStatus(null)
   }
 
   useEffect(() => {
     let live = true
     load()
       .then((value) => { if (live) setData(value) })
-      .catch((e: Error) => { if (live) setError(e.message) })
+      .catch((e: Error & { status?: number }) => { if (live) { setError(e.message); setStatus(e.status ?? null) } })
       .finally(() => { if (live) setLoading(false) })
     return () => { live = false }
   }, [load, attempt])
 
   const reload = useCallback(() => setAttempt((n) => n + 1), [])
 
-  return { data, error, loading, reload }
+  return { data, error, status, loading, reload }
 }
 
 /** Tracks a form submit: busy flag, a general error and per-field validation errors. */

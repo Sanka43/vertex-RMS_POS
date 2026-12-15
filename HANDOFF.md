@@ -16,10 +16,10 @@
 |---|---|---|
 | M0 | Skeleton (Laravel 13 + React/Vite/Tailwind) | ✅ Commit `00d158c` |
 | M1 | Control plane, tenant provisioning, licensing | ✅ Commit `00d158c` |
-| M2 | Login, users, roles, business, branches, tax, audit | 🟡 භාගයක්, **commit කරලා නැහැ** |
-| M3 | Menu, floors/tables | ⬜ |
-| M4 | POS, orders, bills, payments, refunds, receipts | ⬜ |
-| M5 | Kitchen Display (Reverb) | ⬜ |
+| M2 | Login, users, roles, business, branches, tax, audit | ✅ Commit `0abf5ab`, `6b09f6c` |
+| M3 | Menu, floors/tables | ✅ Commit `a1aa8fd` |
+| M4 | POS, orders, bills, payments, refunds, receipts | ✅ Commit `c1fd9e6` |
+| M5 | Kitchen Display (Reverb) | ✅ Tests 108/108 pass (2026-12-16) |
 | M6 | Offline POS (PWA, sync, cash only) | ⬜ |
 | M7 | Basic inventory + sale එකෙන් stock අඩුවීම | ⬜ |
 | M8 | Customers, reports, dashboard, platform admin UI | ⬜ |

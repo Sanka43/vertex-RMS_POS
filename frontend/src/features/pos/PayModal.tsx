@@ -9,8 +9,8 @@ import { cents, fromCents, newKey, usePosBranch, usePosSubmit } from './posShare
 type Row = { tmp: string; method: 'cash' | 'card'; amountC: number; tenderedC: number | null; reference: string }
 type PayResponse = { bill: Bill; payments: Payment[]; order_status: string }
 
-export default function PayModal({ branchId, order, canVoid, onClose, onPaid }: {
-  branchId: string; order: Order; canVoid: boolean; onClose: () => void; onPaid: () => void
+export default function PayModal({ branchId, order, canVoid, onClose, onTaken, onPaid }: {
+  branchId: string; order: Order; canVoid: boolean; onClose: () => void; onTaken?: () => void; onPaid: () => void
 }) {
   const { q } = usePosBranch()
   const [bill, setBill] = useState<Bill>(order.bill!)
@@ -61,6 +61,7 @@ export default function PayModal({ branchId, order, canVoid, onClose, onPaid }: 
     })
     if (!ok || !res) return
     setKey(newKey())
+    onTaken?.()
     const change = res.payments.reduce((n, p) => n + cents(p.change_due), 0)
     if (res.order_status === 'paid' || res.bill.status === 'paid') { setDone({ changeC: change }); return }
     setBill(res.bill); setTaken((t) => [...t, ...res!.payments]); setRows([]); setVersion((v) => v + 1)

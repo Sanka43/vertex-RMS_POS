@@ -103,3 +103,10 @@ export function rowError(fields: FieldErrors, key: string, i: number) {
   const hit = Object.entries(fields).find(([k]) => k.startsWith(`${key}.${i}.`))
   return hit?.[1][0]
 }
+
+/** Plain message for an order that can't be opened: 404/403 are final, no retry. */
+export function orderGoneMessage(status: number | null): string | null {
+  if (status === 404) return 'This order was not found at this branch.'
+  if (status === 403) return 'You don’t have access to this order.'
+  return null
+}

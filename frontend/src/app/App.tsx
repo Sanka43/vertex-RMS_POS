@@ -15,6 +15,10 @@ import OrderScreen from '../features/pos/OrderScreen'
 import OrdersPage from '../features/pos/OrdersPage'
 import OrderDetailPage from '../features/pos/OrderDetailPage'
 import ReceiptPage from '../features/pos/ReceiptPage'
+import StationPicker from '../features/kds/StationPicker'
+import TicketBoard from '../features/kds/TicketBoard'
+import StationsPage from '../features/kds/StationsPage'
+import RoutingPage from '../features/kds/RoutingPage'
 import LoginPage from '../features/auth/LoginPage'
 import { AuthProvider, RequireAuth } from '../shared/auth'
 
@@ -47,6 +51,8 @@ export default function App() {
             <Route path="users" element={<Guard permission="users.view"><UsersPage /></Guard>} />
             <Route path="orders" element={<Guard permission="orders.view"><OrdersPage /></Guard>} />
             <Route path="orders/:orderId" element={<Guard permission="orders.view"><OrderDetailPage /></Guard>} />
+            <Route path="kitchen/stations" element={<Guard permission="kds.stations.manage"><StationsPage /></Guard>} />
+            <Route path="kitchen/routing" element={<Guard permission="kds.stations.manage"><RoutingPage /></Guard>} />
             <Route path="audit" element={<Guard permission="audit.view"><AuditLogPage /></Guard>} />
           </Route>
           <Route path="/pos/receipt/:billId" element={<RequireAuth><Guard permission="orders.view"><ReceiptPage /></Guard></RequireAuth>} />
@@ -56,7 +62,8 @@ export default function App() {
             <Route path="orders/:orderId" element={<OrderScreen />} />
             <Route path="history/:orderId" element={<OrderDetailPage />} />
           </Route>
-          <Route path="/kds/*" element={<RequireAuth><NotBuilt name="Kitchen Display" /></RequireAuth>} />
+          <Route path="/kds" element={<RequireAuth><Guard permission="kds.view"><StationPicker /></Guard></RequireAuth>} />
+          <Route path="/kds/:stationId" element={<RequireAuth><Guard permission="kds.view"><TicketBoard /></Guard></RequireAuth>} />
           <Route path="/platform/*" element={<NotBuilt name="Platform" />} />
           <Route path="*" element={<NotBuilt name="Page not found" />} />
         </Routes>

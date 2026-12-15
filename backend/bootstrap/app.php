@@ -23,6 +23,8 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
+    // M5: POST /api/v1/broadcasting/auth, tenant first (X-Tenant), then the Sanctum token.
+    ->withBroadcasting(__DIR__.'/../routes/channels.php', ['prefix' => 'api/v1', 'middleware' => ['api', 'tenant', 'auth:sanctum']])
     ->withCommands([__DIR__.'/../app/Core/Console'])
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->api(prepend: [AssignRequestId::class]);

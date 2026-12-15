@@ -11,6 +11,8 @@ it('returns per-permission scopes on /me', function () {
 
     // Owner: tenant-wide, so every business and branch, with id, name and code.
     $owner = $me('owner');
+    expect($owner->json('data.tenant.id'))->toBe($this->tenant->id);
+    expect($owner->json('data.tenant.id'))->toMatch('/^[0-9a-f-]{36}$/i');
     expect(array_keys($owner->json('data.scopes')))->toBe($codes);
     $owner->assertJsonStructure(['data' => ['user', 'tenant', 'modules', 'permissions', 'branches',
         'scopes' => ['menu.manage' => ['business_ids', 'branch_ids', 'branches' => [['id', 'business_id', 'name', 'branch_code']]]]]]);

@@ -18,6 +18,12 @@ return [
         // §3: voiding another user's line older than this needs orders.cancel.
         'line_void_grace_minutes' => 5,
     ],
+    // M5 kitchen display (docs/m5-spec.md D5, D17).
+    'kds' => [
+        'recall_minutes' => 30,
+        'warn_minutes' => 10,
+        'late_minutes' => 20,
+    ],
     // Only used by rms:demo (local).
     'demo_password' => env('DEMO_PASSWORD'),
 ];

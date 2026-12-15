@@ -26,6 +26,13 @@ const MESSAGES: Record<string, string> = {
   refund_exceeds_paid: "The refund is more than what's left to refund.",
   refund_quantity_exceeded: "You're refunding more of an item than was billed or is left.",
   bill_void: "This bill was voided and can't be printed.",
+  nothing_to_send: 'Everything is already in the kitchen.',
+  order_not_sendable: "This order is closed, so it can't be sent to the kitchen.",
+  invalid_kitchen_transition: "That item can't move that way any more.",
+  recall_window_expired: 'Too late to recall. Items can be recalled for 30 minutes.',
+  default_station_required: 'Every branch needs a default station. Make another station default first.',
+  station_archived: 'That station is archived. Restore it first.',
+  kitchen_status_conflict: 'Already changed on another screen. Showing the latest.',
   max_select_exceeds_options: 'Max choices is more than the number of active options. Lower max choices or add options.',
 }
 

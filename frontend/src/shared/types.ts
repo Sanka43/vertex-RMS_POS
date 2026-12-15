@@ -43,7 +43,7 @@ export type AuditEntry = {
 
 export type Me = {
   user: { id: string; name: string; email: string }
-  tenant: { name: string; slug: string }
+  tenant: { id?: string; name: string; slug: string }
   modules: unknown
   permissions: string[]
   branches: Branch[]
@@ -103,7 +103,7 @@ export type OrderLineModifier = { group_name: string; option_name: string; price
 export type OrderLine = {
   id: string; item_variant_id: string; item_name: string; variant_name: string; sku: string | null
   quantity: string; unit_price: string; modifiers_total: string; modifiers: OrderLineModifier[]
-  line_subtotal: string; discount: Discount; discount_amount: string; note: string | null; kitchen_status?: string
+  line_subtotal: string; discount: Discount; discount_amount: string; note: string | null; kitchen_status?: string; station_name?: string | null; kitchen_updated_at?: string | null
   voided_at: string | null; void_reason: string | null; added_by: UserRef | null; added_at?: string; created_at?: string
 }
 
@@ -156,3 +156,33 @@ export type Receipt = {
 
 export type PosTable = { id: string; code: string; seats: number; status: TableStatus; open_order: { id: string; order_number: string; grand_total: string; opened_at: string } | null }
 export type PosFloor = { id: string; name: string; tables: PosTable[] }
+
+// M5 kitchen display (docs/m5-spec.md §5.1–5.3)
+export type KitchenSettings = { warn_minutes: number; late_minutes: number; recall_minutes: number }
+export type KitchenStation = {
+  id: string; branch_id: string; name: string; station_code: string; is_default: boolean; sort_order: number
+  item_count: number; active_ticket_count: number; archived_at: string | null; settings: KitchenSettings
+  created_at: string; updated_at: string
+}
+export type KitchenRoute = { menu_item_id: string; item_name: string; station_id: string; station_name: string }
+export type KitchenRoutes = { default_station_id: string; routes: KitchenRoute[] }
+export type KitchenItemStatus = 'pending' | 'preparing' | 'ready' | 'served' | 'cancelled'
+export type KitchenTicketStatus = 'new' | 'in_progress' | 'ready' | 'completed' | 'cancelled'
+export type KitchenTicketItem = {
+  id: string; order_line_id: string; item_name: string; variant_name: string; quantity: string
+  modifiers: { group_name: string; option_name: string }[]; line_note: string | null; status: KitchenItemStatus
+  started_at: string | null; ready_at: string | null; served_at: string | null; cancelled_at: string | null
+  updated_at?: string
+}
+export type KitchenTicket = {
+  id: string; branch_id: string; station_id: string; station_name: string; ticket_number: number; send_batch_id: string
+  order_id: string; order_number: string; order_type: string; table_code: string | null; note: string | null
+  customer_name?: string | null
+  status: KitchenTicketStatus; priority: 'normal' | 'rush'; received_at: string; completed_at: string | null
+  sent_by: UserRef | null; items: KitchenTicketItem[]; updated_at: string
+}
+export type SendResult = {
+  send_batch_id: string | null; ticket_number: number | null; order_version: number
+  tickets: { id: string; station_id: string; station_name: string; item_count: number }[]
+  lines: { id: string; kitchen_status: string; station_name: string | null }[]
+}

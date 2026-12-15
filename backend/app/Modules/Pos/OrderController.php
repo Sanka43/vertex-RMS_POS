@@ -6,6 +6,7 @@ use App\Core\Audit\Audit;
 use App\Core\Http\ApiResponse;
 use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
+use App\Modules\Kitchen\KitchenService;
 use App\Modules\Tables\DiningTable;
 use App\Modules\Tables\Floor;
 use Brick\Math\BigDecimal;
@@ -17,7 +18,7 @@ use Illuminate\Validation\ValidationException;
 /** Orders and their lines (docs/m4-spec.md §5.1). */
 class OrderController
 {
-    public function __construct(private PosService $pos, private Presenter $present, private Idempotency $idempotency) {}
+    public function __construct(private PosService $pos, private Presenter $present, private Idempotency $idempotency, private KitchenService $kitchen) {}
 
     public static function lineRules(string $prefix = 'lines'): array
     {
@@ -182,6 +183,7 @@ class OrderController
             $row->fill(['voided_at' => now(), 'voided_by' => $user->id, 'void_reason' => $data['reason']]);
             Audit::record('line_voided', $row, null, ['void_reason' => $data['reason']], $branch->id);
             $row->save();
+            $this->kitchen->cancelLines($branch, collect([$row->id]), $user); // M5 D8
             $this->pos->guardOrderDiscount($user, $branch, $before, $this->pos->refreshTotals($branch, $model)['totals']);
             $this->pos->saveOrder($model);
 
@@ -288,6 +290,7 @@ class OrderController
                 BillController::voidBill($bill, $request->user()->id, $data['reason']);
             }
             $this->pos->transition($model, 'cancelled', $data['reason']);
+            $this->kitchen->cancelLines($branch, $model->lines()->pluck('id'), $request->user()); // M5 D8
             $model->fill(['cancelled_at' => now(), 'cancelled_by' => $request->user()->id, 'cancel_reason' => $data['reason']]);
             $this->pos->releaseTable($model->table_id);
             $this->pos->saveOrder($model, 'cancelled');

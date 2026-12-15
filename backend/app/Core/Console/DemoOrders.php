@@ -15,7 +15,8 @@ use Illuminate\Http\Request;
 use RuntimeException;
 
 /**
- * Local-only: a paid dine-in order and an open takeaway order on the demo tenant's MAIN branch, for the POS click-through.
+ * Local-only: a paid dine-in order, an open takeaway order and a takeaway sent to the kitchen (one live KDS ticket)
+ * on the demo tenant's MAIN branch, for the POS and KDS click-through.
  * Goes through the real API (as the demo cashier) so totals, taxes, audit and table status are what the app produces.
  * Idempotent: each order is recognised by its note and created only once.
  */
@@ -28,6 +29,8 @@ class DemoOrders extends Command
     private const PAID = 'Demo: paid dine-in';
 
     private const OPEN = 'Demo: open takeaway';
+
+    private const KDS = 'Demo: sent to kitchen';
 
     public function handle(TenantManager $tenants): int
     {
@@ -52,11 +55,11 @@ class DemoOrders extends Command
             $have = fn (string $note) => Order::query()->where('branch_id', $main->id)->where('note', $note)->whereNot('status', 'cancelled')->exists();
 
             return [
-                'branch' => $main->id, 'kottu' => $variant('KOT-CHK'), 'tea' => $variant('BEV-TEA'),
+                'branch' => $main->id, 'kottu' => $variant('KOT-CHK'), 'tea' => $variant('BEV-TEA'), 'lime' => $variant('BEV-LIME'),
                 'mods' => ItemVariant::query()->find($variant('KOT-CHK'))?->item?->modifierGroups
                     ->flatMap(fn ($g) => $g->options->where('is_active', true)->take($g->min_select))->pluck('id')->all() ?? [],
                 'table' => DiningTable::query()->where('branch_id', $main->id)->whereNull('archived_at')->where('status', 'available')->orderBy('code')->value('id'),
-                'paid' => $have(self::PAID), 'open' => $have(self::OPEN),
+                'paid' => $have(self::PAID), 'open' => $have(self::OPEN), 'kds' => $have(self::KDS),
                 'token' => $cashier->createToken('demo-orders')->plainTextToken,
                 'tokenUser' => $cashier,
             ];
@@ -85,6 +88,15 @@ class DemoOrders extends Command
             } else {
                 $o = $call('POST', '/orders', ['order_type' => 'takeaway', 'customer_name' => 'Sunil', 'note' => self::OPEN, 'lines' => [$kottu, ['item_variant_id' => $ctx['tea'], 'quantity' => 1]]]);
                 $this->info("Created {$o['order_number']} (open takeaway).");
+            }
+
+            if ($ctx['kds']) {
+                $this->line('Kitchen demo order already present.');
+            } else {
+                $o = $call('POST', '/orders', ['order_type' => 'takeaway', 'customer_name' => 'Kamala', 'note' => self::KDS,
+                    'lines' => [$kottu + ['note' => 'Less spicy'], ['item_variant_id' => $ctx['lime'], 'quantity' => 1], ['item_variant_id' => $ctx['tea'], 'quantity' => 1]]]);
+                $sent = $call('POST', "/orders/{$o['id']}/send", ['version' => $o['version'], 'priority' => 'rush']);
+                $this->info("Created {$o['order_number']} and sent it to the kitchen (ticket #{$sent['ticket_number']}, ".count($sent['tickets']).' station ticket(s)).');
             }
         } finally {
             $tenants->run($tenant, fn () => $ctx['tokenUser']->tokens()->where('name', 'demo-orders')->delete());

@@ -387,3 +387,5 @@ Where the build settles something the sections above leave open, or differs from
 | N7 | The receipt adds `bill.status`. An inclusive tax is named with `(incl.)`, e.g. `VAT 18% (incl.)`. Receipt line `total` = unit price × qty, before discounts. |
 | N8 | A refund that works out to 0.00 returns `refund_exceeds_paid`. A request that sends both `lines` and `amount` returns `validation_failed`. |
 | N9 | Payments also take the order `version` (as in the §5.3 example) and return 409 on mismatch. Payment void and refunds take no version; they lock the order row instead. |
+
+**N10 — `refunded_quantity` on bill lines.** Every bill line in order and bill responses carries `refunded_quantity` (sum of `refund_lines.quantity` for that line, decimal string scale 3, `"0.000"` when none). It is loaded with one grouped query per bill (no N+1). Amount-only refunds don't change it.

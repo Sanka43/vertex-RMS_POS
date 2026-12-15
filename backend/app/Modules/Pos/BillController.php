@@ -6,6 +6,7 @@ use App\Core\Audit\Audit;
 use App\Core\Http\ApiResponse;
 use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
+use App\Modules\Kitchen\KitchenService;
 use Brick\Math\BigDecimal;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -13,7 +14,7 @@ use Illuminate\Http\Request;
 /** Bills (docs/m4-spec.md §5.2). */
 class BillController
 {
-    public function __construct(private PosService $pos, private Presenter $present) {}
+    public function __construct(private PosService $pos, private Presenter $present, private KitchenService $kitchen) {}
 
     /** Void a bill in place; the row is frozen from then on. */
     public static function voidBill(Bill $bill, string $userId, string $reason): void
@@ -39,6 +40,8 @@ class BillController
             if ($model->status !== 'open' || $result['models']->isEmpty()) {
                 throw new RuleViolation('order_not_billable', 'Only an open order with at least one line can be billed.');
             }
+            // M5 D3: lines still waiting for the kitchen are sent with the bill.
+            $this->kitchen->send($branch, $model, $request->user());
             $t = $result['totals'];
             $date = $this->pos->businessDate($branch);
 

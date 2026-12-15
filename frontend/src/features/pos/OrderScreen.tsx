@@ -3,11 +3,13 @@ import { Link, useBlocker, useNavigate, useParams } from 'react-router-dom'
 import { api, ApiError } from '../../shared/api'
 import { formatRs } from '../../shared/format'
 import { useLoad } from '../../shared/hooks'
-import type { BranchMenu, BranchMenuItem, Discount, ModifierGroup, Order, OrderLine, PosFloor } from '../../shared/types'
+import { useKitchenChannel } from '../../shared/realtime'
+import type { BranchMenu, BranchMenuItem, Discount, KitchenTicket, ModifierGroup, Order, OrderLine, PosFloor, SendResult } from '../../shared/types'
+import ConnectionPill from '../kds/ConnectionPill'
 import { Badge, Button, ConfirmModal, Field, FormError, Input, Modal, MoneyInput, Notice, Status, Textarea } from '../../shared/ui'
 import PayModal from './PayModal'
 import { ReasonField } from './ReasonField'
-import { cents, fromCents, ORDER_STATUS, orderTypeText, posErrorText, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
+import { cents, newKey, orderGoneMessage, fromCents, ORDER_STATUS, orderTypeText, posErrorText, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
 
 type TrayLine = {
   tmp: string; item_variant_id: string; label: string; quantity: number; modifier_option_ids: string[]
@@ -35,6 +37,26 @@ export default function OrderScreen() {
   const [seen, setSeen] = useState(loaded.data)
   if (loaded.data !== seen) { setSeen(loaded.data); setOrder(loaded.data) }
   const reload = loaded.reload
+  const canSend = can('kds.send')
+  const pendingCount = (order?.lines ?? []).filter((l) => lineIsLive(l) && l.kitchen_status === 'pending').length
+  const pendingRef = useRef(pendingCount)
+  useEffect(() => { pendingRef.current = pendingCount }, [pendingCount])
+  const [kitchenNote, setKitchenNote] = useState<string | null>(null)
+  const [kSending, setKSending] = useState(false)
+  const [rushMenu, setRushMenu] = useState(false)
+  const [leaveAsk, setLeaveAsk] = useState(false)
+
+  // Kitchen status chips follow the branch kitchen channel (or 5 s polling when it is down).
+  const kitchen = useKitchenChannel(can('kds.view') ? branchId : '', {
+    onEvent: (name, p) => {
+      if (p.order_id !== orderId) return
+      if (name !== 'kitchen.item.updated') { reload(); return }
+      setOrder((o) => o && { ...o, lines: o.lines?.map((l) => l.id === p.order_line_id
+        ? { ...l, kitchen_status: String(p.line_kitchen_status), kitchen_updated_at: String(p.updated_at ?? '') } : l) })
+    },
+    onPoll: (tickets: KitchenTicket[]) => { if (tickets.some((t) => t.order_id === orderId)) reload() },
+    onResync: reload,
+  })
 
   const [menuAttempt, setMenuAttempt] = useState(0)
   const menu = useLoad(useCallback(() => {
@@ -70,6 +92,25 @@ export default function OrderScreen() {
     if (e.code === 'item_unavailable') refreshMenu()
   }, [reload])
 
+  const sendKitchen = useCallback(async (priority: 'normal' | 'rush'): Promise<boolean> => {
+    if (!order) return false
+    setKSending(true); setBanner(null); setKitchenNote(null)
+    try {
+      const res = await api<SendResult>(`/branches/${branchId}/orders/${order.id}/send`, { method: 'POST', body: { version: order.version, priority }, headers: { 'Idempotency-Key': newKey() } })
+      setKitchenNote(res.tickets.length
+        ? `Ticket #${res.ticket_number ?? ''} sent: ${res.tickets.map((t) => `${t.station_name} (${t.item_count})`).join(', ')}`
+        : 'Sent. None of these items go to the kitchen.')
+      reload()
+      return true
+    } catch (e) {
+      if (e instanceof ApiError && ['order_version_conflict', 'nothing_to_send', 'order_not_sendable'].includes(e.code)) reload()
+      setBanner(e instanceof ApiError ? posErrorText(e) : 'Something went wrong.')
+      return false
+    } finally {
+      setKSending(false)
+    }
+  }, [order, branchId, reload])
+
   // Sends the tray in one call. Keeps the tray on failure so nothing typed is lost.
   const trayRef = useRef(tray)
   useEffect(() => { trayRef.current = tray }, [tray])
@@ -101,11 +142,21 @@ export default function OrderScreen() {
   }, [tray, sending, banner, sendTray])
 
   // Leaving the page sends the tray first; if that fails, stay.
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => tray.length > 0 && currentLocation.pathname !== nextLocation.pathname)
+  // With kds.send, unsent kitchen lines ask "Send now / Leave unsent" after the tray is saved.
+  const blocker = useBlocker(({ currentLocation, nextLocation }) =>
+    (tray.length > 0 || (canSend && pendingCount > 0)) && currentLocation.pathname !== nextLocation.pathname)
+  const blockedRef = useRef(false)
   useEffect(() => {
-    if (blocker.state !== 'blocked') return
-    void sendTray().then((ok) => (ok ? blocker.proceed() : blocker.reset()))
-  }, [blocker, sendTray])
+    if (blocker.state !== 'blocked') { blockedRef.current = false; return }
+    if (blockedRef.current) return
+    blockedRef.current = true
+    const hadTray = trayRef.current.length > 0
+    void sendTray().then((ok) => {
+      if (!ok) blocker.reset()
+      else if (canSend && (hadTray || pendingRef.current > 0)) setLeaveAsk(true)
+      else blocker.proceed()
+    })
+  }, [blocker, sendTray, canSend])
   useEffect(() => {
     if (!tray.length) return
     const warn = (e: BeforeUnloadEvent) => e.preventDefault()
@@ -117,10 +168,10 @@ export default function OrderScreen() {
 
   if (loaded.loading && !order) return <OrderSkeleton />
   if (loaded.error || !order) {
-    const notFound = loaded.error && /not found/i.test(loaded.error)
+    const gone = orderGoneMessage(loaded.status)
     return (
       <div className="mx-auto max-w-lg py-10">
-        <Status loading={false} error={notFound ? 'This order was not found at this branch.' : loaded.error ?? 'Not found.'} onRetry={notFound ? undefined : reload} />
+        <Status loading={false} error={gone ?? loaded.error ?? 'Not found.'} onRetry={gone ? undefined : reload} />
         <Link to={`/pos${q}`} className="mt-4 inline-block underline">Back to tables</Link>
       </div>
     )
@@ -172,6 +223,7 @@ export default function OrderScreen() {
               <p className="text-sm text-slate-600">{orderTypeText(order)}</p>
             </div>
             <div className="flex items-center gap-2">
+              {can('kds.view') && <ConnectionPill small mode={kitchen.mode} denied={kitchen.denied} lastUpdate={kitchen.lastUpdate} />}
               <Badge tone={ORDER_STATUS[order.status].tone}>{ORDER_STATUS[order.status].label}</Badge>
               <div className="relative">
                 <button aria-label="More actions" aria-expanded={menuOpen} className="rounded-md px-3 py-2 text-lg leading-none hover:bg-slate-100" onClick={() => setMenuOpen((o) => !o)}>⋯</button>
@@ -188,6 +240,12 @@ export default function OrderScreen() {
           {order.note && <p className="mt-1 text-xs italic text-slate-500">{order.note}</p>}
         </div>
 
+        {kitchenNote && (
+          <div role="status" className="flex items-start justify-between gap-2 border-b border-green-200 bg-green-50 p-3 text-sm text-green-800">
+            <span>{kitchenNote}</span>
+            <button className="underline" onClick={() => setKitchenNote(null)}>Dismiss</button>
+          </div>
+        )}
         {banner && (
           <div role="alert" className="flex items-start justify-between gap-2 border-b border-red-200 bg-red-50 p-3 text-sm text-red-800">
             <span>{banner}</span>
@@ -226,6 +284,19 @@ export default function OrderScreen() {
         <div className="border-t border-slate-200 p-3">
           <Totals order={order} onEditDiscount={editable && can('pos.discount') ? () => setModal('discount') : undefined} />
           <div className="mt-3 grid gap-2">
+            {(isOpen || isBilled) && canSend && (
+              <div className="relative flex gap-1">
+                <Button size="lg" className="flex-1" disabled={busy || kSending || pendingCount === 0} onClick={() => void sendKitchen('normal')}>
+                  {kSending ? 'Sending…' : pendingCount === 0 ? 'All sent' : `Send to kitchen (${pendingCount})`}
+                </Button>
+                <Button size="lg" variant="secondary" aria-label="More send options" aria-expanded={rushMenu} disabled={busy || kSending || pendingCount === 0} onClick={() => setRushMenu((o) => !o)}>▾</Button>
+                {rushMenu && (
+                  <div className="absolute bottom-full right-0 z-10 mb-1 w-44 rounded-md border border-slate-200 bg-white py-1 text-sm shadow-lg">
+                    <button className="block w-full px-4 py-2.5 text-left font-medium text-red-700 hover:bg-slate-100" onClick={() => { setRushMenu(false); void sendKitchen('rush') }}>Send as rush</button>
+                  </div>
+                )}
+              </div>
+            )}
             {isOpen && canManage && (
               <>
                 {can('pos.discount') && <Button variant="secondary" size="lg" disabled={busy} onClick={() => setModal('discount')}>Order discount</Button>}
@@ -263,7 +334,15 @@ export default function OrderScreen() {
 
       {modal && typeof modal === 'object' && 'voidLine' in modal && (
         <ReasonModal title="Void line" confirmLabel="Void line" danger chips={['Customer changed mind', 'Wrong item', 'Kitchen issue']}
-          body={<p className="text-sm">{Number(modal.voidLine.quantity)} × {modal.voidLine.item_name} ({modal.voidLine.variant_name}) · {formatRs(modal.voidLine.line_subtotal)}</p>}
+          body={<>
+            <p className="text-sm">{Number(modal.voidLine.quantity)} × {modal.voidLine.item_name} ({modal.voidLine.variant_name}) · {formatRs(modal.voidLine.line_subtotal)}</p>
+            {modal.voidLine.kitchen_status && ['sent', 'preparing', 'ready'].includes(modal.voidLine.kitchen_status) && (
+              <p className="mt-2 text-sm text-amber-800">{modal.voidLine.station_name ?? 'The kitchen'} has this item. It will show as cancelled on their screen.</p>
+            )}
+            {modal.voidLine.kitchen_status === 'served' && modal.voidLine.station_name && (
+              <p className="mt-2 text-sm text-amber-800">Already served. The kitchen record stays served; the bill line will be voided.</p>
+            )}
+          </>}
           forbidden="Only a manager can void this line now." onClose={() => setModal(null)} onConflict={reload}
           send={(reason) => api<Order>(`/branches/${branchId}/orders/${order.id}/lines/${modal.voidLine.id}/void`, { method: 'POST', body: { version: order.version, reason } })}
           onDone={(res) => { applyOrder(res); setModal(null) }} />
@@ -296,12 +375,21 @@ export default function OrderScreen() {
       )}
       {modal === 'details' && <DetailsModal branchId={branchId} order={order} onClose={() => setModal(null)} onConflict={reload} onDone={(res) => { applyOrder(res); setModal(null) }} />}
       {modal === 'bill' && (
-        <IssueBillModal branchId={branchId} order={order} onClose={() => setModal(null)} onConflict={reload}
+        <IssueBillModal branchId={branchId} order={order} pending={pendingCount} onClose={() => setModal(null)} onConflict={reload}
           onDone={() => { setModal(null); setPayNext(can('payments.take')); reload() }} />
+      )}
+      {leaveAsk && (
+        <Modal title="Items not sent" onClose={() => { setLeaveAsk(false); blocker.reset?.() }}>
+          <p className="text-sm">{pendingCount} {pendingCount === 1 ? 'item' : 'items'} not sent to the kitchen.</p>
+          <div className="mt-4 grid gap-2">
+            <Button size="lg" disabled={kSending} onClick={() => void sendKitchen('normal').then((ok) => { setLeaveAsk(false); if (ok) blocker.proceed?.(); else blocker.reset?.() })}>Send now</Button>
+            <Button size="lg" variant="secondary" disabled={kSending} onClick={() => { setLeaveAsk(false); blocker.proceed?.() }}>Leave unsent</Button>
+          </div>
+        </Modal>
       )}
       {modal === 'pay' && order.bill && (
         <PayModal branchId={branchId} order={order} canVoid={can('pos.payment.void')}
-          onClose={() => { setModal(null); reload() }} onPaid={() => navigate(`/pos${q}`)} />
+          onClose={() => { setModal(null); reload() }} onTaken={reload} onPaid={() => navigate(`/pos${q}`)} />
       )}
     </div>
   )
@@ -324,6 +412,7 @@ function LineRow({ line, onTap }: { line: OrderLine; onTap?: () => void }) {
         <span className={voided ? 'text-slate-400 line-through' : ''}>{Number(line.quantity)} × {line.item_name}{line.variant_name !== 'Regular' && ` (${line.variant_name})`}</span>
         {line.modifiers.length > 0 && <span className="block text-xs text-slate-500">{line.modifiers.map((m) => `+ ${m.option_name}`).join(', ')}</span>}
         {line.note && <span className="block text-xs italic text-slate-500">{line.note}</span>}
+        <KitchenChip line={line} />
         {voided && <span className="block text-xs text-slate-500">Voided: {line.void_reason}</span>}
       </span>
       <span className="shrink-0 text-right tabular-nums">
@@ -338,6 +427,25 @@ function LineRow({ line, onTap }: { line: OrderLine; onTap?: () => void }) {
         : <div className="flex items-start justify-between gap-3 px-3 py-3 text-sm">{body}</div>}
     </li>
   )
+}
+
+const KITCHEN_CHIP: Record<string, [string, string]> = {
+  pending: ['Not sent', 'border border-slate-300 text-slate-600'],
+  sent: ['Sent', 'bg-blue-100 text-blue-800'],
+  preparing: ['Cooking', 'bg-amber-100 text-amber-800'],
+  ready: ['Ready', 'bg-green-100 font-bold text-green-800'],
+  served: ['Served', 'bg-slate-100 text-slate-500'],
+  cancelled: ['Cancelled', 'bg-red-100 text-red-700'],
+}
+
+function KitchenChip({ line }: { line: OrderLine }) {
+  const s = line.kitchen_status
+  const chip = s ? KITCHEN_CHIP[s] : undefined
+  // Non-kitchen items have no station once sent: show nothing.
+  if (!chip || (s !== 'pending' && !line.station_name) || (line.voided_at && s !== 'cancelled')) return null
+  const label = s === 'sent' ? `Sent · ${line.station_name}` : chip[0]
+  const at = line.kitchen_updated_at ? new Date(line.kitchen_updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null
+  return <span title={at ? `Updated ${at}` : undefined} className={`mt-1 inline-block rounded px-1.5 py-0.5 text-[11px] leading-none ${chip[1]}`}>{label}</span>
 }
 
 function Totals({ order, onEditDiscount }: { order: Order; onEditDiscount?: () => void }) {
@@ -628,7 +736,7 @@ function DetailsModal({ branchId, order, onDone, onClose, onConflict }: { branch
   )
 }
 
-function IssueBillModal({ branchId, order, onDone, onClose, onConflict }: { branchId: string; order: Order; onDone: () => void; onClose: () => void; onConflict: () => void }) {
+function IssueBillModal({ branchId, order, pending, onDone, onClose, onConflict }: { branchId: string; order: Order; pending: number; onDone: () => void; onClose: () => void; onConflict: () => void }) {
   const { busy, error, code, run } = usePosSubmit()
   useEffect(() => { if (code === 'order_version_conflict') onConflict() }, [code, onConflict])
   const issue = async () => {
@@ -636,7 +744,7 @@ function IssueBillModal({ branchId, order, onDone, onClose, onConflict }: { bran
   }
   return (
     <ConfirmModal title="Issue bill" confirmLabel="Issue bill" busy={busy} error={error}
-      body={`Issue bill for ${formatRs(order.grand_total)}${order.totals_are_estimate ? ' (estimate)' : ''}? Items can't be changed after this unless a manager reopens it.`}
+      body={`Issue bill for ${formatRs(order.grand_total)}${order.totals_are_estimate ? ' (estimate)' : ''}? Items can't be changed after this unless a manager reopens it.${pending > 0 ? ` ${pending} ${pending === 1 ? "item hasn't" : "items haven't"} gone to the kitchen. They will be sent now.` : ''}`}
       onConfirm={() => void issue()} onClose={onClose} />
   )
 }

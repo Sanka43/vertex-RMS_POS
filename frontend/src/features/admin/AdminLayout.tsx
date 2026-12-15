@@ -10,11 +10,15 @@ const links = [
   { to: '/admin/users', label: 'Staff', permission: 'users.view' },
   { to: '/admin/audit', label: 'Audit log', permission: 'audit.view' },
   { to: '/admin/orders', label: 'Orders', permission: 'orders.view' },
+  { to: '/admin/kitchen/stations', label: 'Kitchen stations', permission: 'kds.stations.manage' },
+  { to: '/admin/kitchen/routing', label: 'Kitchen routing', permission: 'kds.stations.manage' },
 ]
 
 export default function AdminLayout() {
   const { me, can, logout } = useAuth()
   const visible = links.filter((l) => can(l.permission))
+  // Kitchen logins (kitchen display, nothing to sell or manage) land on /kds (m5-ui §1).
+  if (me && can('kds.view') && !can('kds.send') && !can('orders.manage') && !can('menu.manage') && !can('users.view')) return <Navigate to="/kds" replace />
 
   return (
     <div className="flex min-h-screen flex-col md:flex-row">

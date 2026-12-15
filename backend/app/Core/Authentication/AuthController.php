@@ -60,7 +60,7 @@ class AuthController
 
         return ApiResponse::ok([
             'user' => $user->only(['id', 'name', 'email']),
-            'tenant' => ['name' => $tenants->current()->name, 'slug' => $tenants->current()->slug],
+            'tenant' => ['id' => $tenants->current()->id, 'name' => $tenants->current()->name, 'slug' => $tenants->current()->slug],
             'modules' => $entitlements->for($tenants->current()),
             'permissions' => $access->grants($user)->pluck('permission_code')->unique()->sort()->values(),
             'branches' => Branch::query()->whereIn('id', $access->branchIds($user, 'branches.view'))->orderBy('name')

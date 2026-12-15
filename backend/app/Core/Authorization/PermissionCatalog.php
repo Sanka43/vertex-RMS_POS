@@ -41,15 +41,21 @@ class PermissionCatalog
             'pos.refund' => 'Refund paid orders',
             'receipts.reprint' => 'Reprint a receipt after the first print',
         ],
+        'kds' => [
+            'kds.view' => 'See kitchen tickets and stations',
+            'kds.update' => 'Bump, recall and rush tickets',
+            'kds.stations.manage' => 'Create and edit stations and routing',
+            'kds.send' => 'Send order lines to the kitchen (POS)',
+        ],
     ];
 
     public const OWNER = 'Owner';
 
     /** Built-in roles besides Owner, which always holds everything. */
     public const ROLES = [
-        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view', 'menu.view', 'menu.manage', 'tables.view', 'tables.manage', 'orders.view', 'orders.manage', 'orders.cancel', 'pos.discount', 'pos.discount.approve', 'payments.take', 'pos.payment.void', 'pos.refund', 'receipts.reprint'],
-        'Cashier' => ['branches.view', 'menu.view', 'tables.view', 'orders.view', 'orders.manage', 'pos.discount', 'payments.take'],
-        'Kitchen' => ['branches.view', 'menu.view', 'orders.view'],
+        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view', 'menu.view', 'menu.manage', 'tables.view', 'tables.manage', 'orders.view', 'orders.manage', 'orders.cancel', 'pos.discount', 'pos.discount.approve', 'payments.take', 'pos.payment.void', 'pos.refund', 'receipts.reprint', 'kds.view', 'kds.update', 'kds.stations.manage', 'kds.send'],
+        'Cashier' => ['branches.view', 'menu.view', 'tables.view', 'orders.view', 'orders.manage', 'pos.discount', 'payments.take', 'kds.view', 'kds.send'],
+        'Kitchen' => ['branches.view', 'menu.view', 'orders.view', 'kds.view', 'kds.update'],
     ];
 
     public function sync(Connection $db): void
