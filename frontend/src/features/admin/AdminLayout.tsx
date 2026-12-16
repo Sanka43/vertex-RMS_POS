@@ -8,6 +8,7 @@ const links = [
   { to: '/admin/branch-menu', label: 'Branch menu', permission: 'menu.view' },
   { to: '/admin/tables', label: 'Floors & tables', permission: 'tables.view' },
   { to: '/admin/users', label: 'Staff', permission: 'users.view' },
+  { to: '/admin/sync-conflicts', label: 'Offline conflicts', permission: 'sync.conflicts.manage' },
   { to: '/admin/audit', label: 'Audit log', permission: 'audit.view' },
   { to: '/admin/orders', label: 'Orders', permission: 'orders.view' },
   { to: '/admin/kitchen/stations', label: 'Kitchen stations', permission: 'kds.stations.manage' },

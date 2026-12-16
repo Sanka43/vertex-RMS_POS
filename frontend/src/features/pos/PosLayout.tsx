@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { Select } from '../../shared/ui'
 import { useAuth } from '../../shared/use-auth'
 import { BRANCH_KEY, usePosBranch } from './posShared'
+import { useOfflineSync } from './offline/useOfflineSync'
 
 const ADMIN_PERMS = ['branches.view', 'menu.view', 'tables.view', 'users.view', 'audit.view']
 
@@ -10,6 +11,7 @@ export default function PosLayout() {
   const { me, can, logout } = useAuth()
   const { branchId, branches, q } = usePosBranch()
   const navigate = useNavigate()
+  const sync = useOfflineSync()
 
   useEffect(() => { if (branchId) localStorage.setItem(BRANCH_KEY, branchId) }, [branchId])
 
@@ -31,14 +33,21 @@ export default function PosLayout() {
         <nav aria-label="POS" className="mx-auto flex gap-1">
           <NavLink end to={`/pos${q}`} className={pill}>Tables</NavLink>
           <NavLink to={`/pos/orders${q}`} className={pill}>Orders</NavLink>
+          <NavLink to={`/pos/offline${q}`} className={pill}>Offline sale</NavLink>
         </nav>
         <div className="flex items-center gap-3 text-sm">
+          <span role="status" aria-live="polite" className="flex items-center gap-2">
+            <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${sync.online ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>{sync.online ? 'Online' : 'Offline'}</span>
+            {sync.pending > 0 && <span className="text-xs text-slate-600">{sync.syncing ? 'Syncing' : `${sync.pending} pending`}</span>}
+            {sync.problems.length > 0 && <span className="text-xs font-medium text-red-700" title={sync.problems.map((e) => `${e.event_type}: ${e.error_code ?? e.status}${e.message ? ` — ${e.message}` : ""}`).join('\n')}>{sync.problems.length} need review</span>}
+          </span>
           <span className="hidden truncate text-slate-600 md:inline">{me?.user.name}</span>
           {ADMIN_PERMS.some(can) && <Link to="/admin" className="underline">Admin</Link>}
           <button className="underline" onClick={() => void logout()}>Sign out</button>
         </div>
       </header>
       <main className="flex-1 p-3 sm:p-4">
+        {!sync.online && <p className="mb-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">You are offline. Use Offline sale for takeaway cash sales; they sync when the connection returns. Card payments and refunds need a connection.</p>}
         {branchId ? <Outlet /> : <p className="text-slate-500">Your account has no branch with access to orders.</p>}
       </main>
     </div>

@@ -18,6 +18,7 @@ use App\Modules\Pos\OrderController;
 use App\Modules\Pos\PaymentController;
 use App\Modules\Pos\ReceiptController;
 use App\Modules\Pos\RefundController;
+use App\Modules\Sync\SyncController;
 use App\Modules\Tables\FloorController;
 use App\Modules\Tables\TableController;
 use App\Modules\Users\AuditLogController;
@@ -138,6 +139,14 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
         Route::post('/branches/{branch}/orders/{order}/refunds', [RefundController::class, 'store'])->middleware('permission:pos.refund')->whereUuid($o);
         Route::get('/branches/{branch}/bills/{bill}/receipt', [ReceiptController::class, 'show'])->middleware('permission:orders.view')->whereUuid(['branch', 'bill']);
         Route::post('/branches/{branch}/bills/{bill}/receipt/printed', [ReceiptController::class, 'printed'])->middleware('permission:orders.view')->whereUuid(['branch', 'bill']);
+
+        // M6 offline sync (docs/m6-spec.md). Device and branch scope are checked in SyncController.
+        Route::post('/sync/devices', [SyncController::class, 'register'])->middleware('permission:pos.offline');
+        Route::delete('/sync/devices/{device}', [SyncController::class, 'revoke'])->middleware('permission:pos.offline')->whereUuid('device');
+        Route::get('/sync/pull', [SyncController::class, 'pull'])->middleware('permission:pos.offline');
+        Route::post('/sync/push', [SyncController::class, 'push'])->middleware('permission:pos.offline');
+        Route::get('/sync/conflicts', [SyncController::class, 'conflicts'])->middleware('permission:sync.conflicts.manage');
+        Route::post('/sync/conflicts/{conflict}/resolve', [SyncController::class, 'resolve'])->middleware('permission:sync.conflicts.manage')->whereUuid('conflict');
         // M5 kitchen display (docs/m5-spec.md section 5). Branch scope is checked in the controllers; no DELETE routes.
         $b = 'branch';
         Route::post('/branches/{branch}/orders/{order}/send', [TicketController::class, 'send'])->middleware('permission:kds.send')->whereUuid($o);

@@ -40,6 +40,8 @@ class PermissionCatalog
             'pos.payment.void' => 'Void a payment before the bill is paid',
             'pos.refund' => 'Refund paid orders',
             'receipts.reprint' => 'Reprint a receipt after the first print',
+            'pos.offline' => 'Use the POS offline and sync offline sales',
+            'sync.conflicts.manage' => 'Review and resolve offline sync conflicts',
         ],
         'kds' => [
             'kds.view' => 'See kitchen tickets and stations',
@@ -53,8 +55,8 @@ class PermissionCatalog
 
     /** Built-in roles besides Owner, which always holds everything. */
     public const ROLES = [
-        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view', 'menu.view', 'menu.manage', 'tables.view', 'tables.manage', 'orders.view', 'orders.manage', 'orders.cancel', 'pos.discount', 'pos.discount.approve', 'payments.take', 'pos.payment.void', 'pos.refund', 'receipts.reprint', 'kds.view', 'kds.update', 'kds.stations.manage', 'kds.send'],
-        'Cashier' => ['branches.view', 'menu.view', 'tables.view', 'orders.view', 'orders.manage', 'pos.discount', 'payments.take', 'kds.view', 'kds.send'],
+        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view', 'menu.view', 'menu.manage', 'tables.view', 'tables.manage', 'orders.view', 'orders.manage', 'orders.cancel', 'pos.discount', 'pos.discount.approve', 'payments.take', 'pos.payment.void', 'pos.refund', 'receipts.reprint', 'kds.view', 'kds.update', 'kds.stations.manage', 'kds.send', 'pos.offline', 'sync.conflicts.manage'],
+        'Cashier' => ['branches.view', 'menu.view', 'tables.view', 'orders.view', 'orders.manage', 'pos.discount', 'payments.take', 'kds.view', 'kds.send', 'pos.offline'],
         'Kitchen' => ['branches.view', 'menu.view', 'orders.view', 'kds.view', 'kds.update'],
     ];
 

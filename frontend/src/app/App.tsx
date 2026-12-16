@@ -1,26 +1,29 @@
+import { lazy, Suspense } from 'react'
 import { Link, Navigate, Route, Routes } from 'react-router-dom'
 import AdminLayout, { AdminHome, Guard } from '../features/admin/AdminLayout'
-import AuditLogPage from '../features/admin/AuditLogPage'
-import BranchesPage from '../features/admin/BranchesPage'
-import TaxPage from '../features/admin/TaxPage'
-import UsersPage from '../features/admin/UsersPage'
-import BranchMenuPage from '../features/menu/BranchMenuPage'
-import ItemPage from '../features/menu/ItemPage'
-import MenuPage from '../features/menu/MenuPage'
-import ModifiersPage from '../features/menu/ModifiersPage'
-import TablesPage from '../features/tables/TablesPage'
-import PosLayout from '../features/pos/PosLayout'
-import PosHome from '../features/pos/PosHome'
-import OrderScreen from '../features/pos/OrderScreen'
-import OrdersPage from '../features/pos/OrdersPage'
-import OrderDetailPage from '../features/pos/OrderDetailPage'
-import ReceiptPage from '../features/pos/ReceiptPage'
-import StationPicker from '../features/kds/StationPicker'
-import TicketBoard from '../features/kds/TicketBoard'
-import StationsPage from '../features/kds/StationsPage'
-import RoutingPage from '../features/kds/RoutingPage'
-import LoginPage from '../features/auth/LoginPage'
+const AuditLogPage = lazy(() => import('../features/admin/AuditLogPage'))
+const BranchesPage = lazy(() => import('../features/admin/BranchesPage'))
+const TaxPage = lazy(() => import('../features/admin/TaxPage'))
+const UsersPage = lazy(() => import('../features/admin/UsersPage'))
+const BranchMenuPage = lazy(() => import('../features/menu/BranchMenuPage'))
+const ItemPage = lazy(() => import('../features/menu/ItemPage'))
+const MenuPage = lazy(() => import('../features/menu/MenuPage'))
+const ModifiersPage = lazy(() => import('../features/menu/ModifiersPage'))
+const TablesPage = lazy(() => import('../features/tables/TablesPage'))
+const PosLayout = lazy(() => import('../features/pos/PosLayout'))
+const PosHome = lazy(() => import('../features/pos/PosHome'))
+const OrderScreen = lazy(() => import('../features/pos/OrderScreen'))
+const OrdersPage = lazy(() => import('../features/pos/OrdersPage'))
+const OrderDetailPage = lazy(() => import('../features/pos/OrderDetailPage'))
+const ReceiptPage = lazy(() => import('../features/pos/ReceiptPage'))
+const StationPicker = lazy(() => import('../features/kds/StationPicker'))
+const TicketBoard = lazy(() => import('../features/kds/TicketBoard'))
+const StationsPage = lazy(() => import('../features/kds/StationsPage'))
+const RoutingPage = lazy(() => import('../features/kds/RoutingPage'))
+const LoginPage = lazy(() => import('../features/auth/LoginPage'))
 import { AuthProvider, RequireAuth } from '../shared/auth'
+const ConflictsPage = lazy(() => import('../features/admin/ConflictsPage'))
+const OfflineSale = lazy(() => import('../features/pos/offline/OfflineSale'))
 
 function NotBuilt({ name }: { name: string }) {
   return (
@@ -36,6 +39,7 @@ export default function App() {
   return (
     <AuthProvider>
       <div className="min-h-screen bg-slate-50 text-slate-900">
+        <Suspense fallback={<p className="p-8 text-sm text-slate-500" role="status">Loading…</p>}>
         <Routes>
           <Route path="/" element={<Navigate to="/admin" replace />} />
           <Route path="/login" element={<LoginPage />} />
@@ -53,6 +57,7 @@ export default function App() {
             <Route path="orders/:orderId" element={<Guard permission="orders.view"><OrderDetailPage /></Guard>} />
             <Route path="kitchen/stations" element={<Guard permission="kds.stations.manage"><StationsPage /></Guard>} />
             <Route path="kitchen/routing" element={<Guard permission="kds.stations.manage"><RoutingPage /></Guard>} />
+            <Route path="sync-conflicts" element={<Guard permission="sync.conflicts.manage"><ConflictsPage /></Guard>} />
             <Route path="audit" element={<Guard permission="audit.view"><AuditLogPage /></Guard>} />
           </Route>
           <Route path="/pos/receipt/:billId" element={<RequireAuth><Guard permission="orders.view"><ReceiptPage /></Guard></RequireAuth>} />
@@ -60,6 +65,7 @@ export default function App() {
             <Route index element={<PosHome />} />
             <Route path="orders" element={<OrdersPage />} />
             <Route path="orders/:orderId" element={<OrderScreen />} />
+            <Route path="offline" element={<OfflineSale />} />
             <Route path="history/:orderId" element={<OrderDetailPage />} />
           </Route>
           <Route path="/kds" element={<RequireAuth><Guard permission="kds.view"><StationPicker /></Guard></RequireAuth>} />
@@ -67,6 +73,7 @@ export default function App() {
           <Route path="/platform/*" element={<NotBuilt name="Platform" />} />
           <Route path="*" element={<NotBuilt name="Page not found" />} />
         </Routes>
+        </Suspense>
       </div>
     </AuthProvider>
   )

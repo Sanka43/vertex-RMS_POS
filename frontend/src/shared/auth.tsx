@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
-import { api, readSession, setUnauthorizedHandler, writeSession } from './api'
+import { api, ApiError, readSession, setUnauthorizedHandler, writeSession } from './api'
 import { AuthContext, type AuthState } from './auth-context'
 import type { Me } from './types'
 import { useAuth } from './use-auth'
+
+const ME_KEY = 'rms.me'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null)
@@ -12,12 +14,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const clear = useCallback(() => {
     writeSession(null)
+    localStorage.removeItem(ME_KEY)
     setMe(null)
   }, [])
 
   const loadMe = useCallback(async () => {
     try {
-      setMe(await api<Me>('/auth/me'))
+      const m = await api<Me>('/auth/me')
+      localStorage.setItem(ME_KEY, JSON.stringify(m))
+      setMe(m)
     } catch (e) {
       if (readSession()) setError((e as Error).message)
     } finally {
@@ -29,8 +34,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUnauthorizedHandler(clear)
     if (readSession()) {
       api<Me>('/auth/me')
-        .then(setMe)
-        .catch((e: Error) => { if (readSession()) setError(e.message) })
+        .then((m) => { localStorage.setItem(ME_KEY, JSON.stringify(m)); setMe(m) })
+        .catch((e: Error) => {
+          // Offline (m6-spec): keep working with the last account loaded on this device.
+          const cached = localStorage.getItem(ME_KEY)
+          if (e instanceof ApiError && e.code === 'network_error' && cached) setMe(JSON.parse(cached) as Me)
+          else if (readSession()) setError(e.message)
+        })
         .finally(() => setLoading(false))
     }
     return () => setUnauthorizedHandler(null)

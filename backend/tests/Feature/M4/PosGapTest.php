@@ -50,20 +50,22 @@ it('returns 422 amount_too_large instead of a 500 when qty × price overflows nu
 it('restarts order numbers at the branch-timezone midnight, not UTC (spec 6.4)', function () {
     ($this->in)(fn () => $this->main->update(['timezone' => 'Asia/Colombo']));
     $mk = fn () => ($this->req)('cashier', 'POST', "{$this->b}/orders", ['order_type' => 'takeaway'])->assertCreated()->json('data');
+    [$day, $next] = [testDay(), testDay(2)];
+    $ymd = fn (string $d) => str_replace('-', '', $d);
 
-    Carbon::setTestNow(Carbon::parse('2027-12-08 18:20:00', 'UTC')); // 23:50 in Colombo
+    Carbon::setTestNow(Carbon::parse($day.' 18:20:00', 'UTC')); // 23:50 in Colombo
     $a = $mk();
     $b = $mk();
-    expect([$a['order_number'], $b['order_number'], $a['business_date']])->toBe(['20271208-0001', '20271208-0002', '2027-12-08']);
+    expect([$a['order_number'], $b['order_number'], $a['business_date']])->toBe([$ymd($day).'-0001', $ymd($day).'-0002', $day]);
 
-    Carbon::setTestNow(Carbon::parse('2027-12-08 18:31:00', 'UTC')); // 00:01 next day in Colombo, still the 8th in UTC
+    Carbon::setTestNow(Carbon::parse($day.' 18:31:00', 'UTC')); // 00:01 next day in Colombo, still $day in UTC
     $c = $mk();
-    expect([$c['order_number'], $c['business_date']])->toBe(['20271209-0001', '2027-12-09']);
+    expect([$c['order_number'], $c['business_date']])->toBe([$ymd($next).'-0001', $next]);
 
     // Bill numbers follow the same business day.
     $bill = ($this->req)('cashier', 'POST', "{$this->b}/orders/{$c['id']}/lines", ['version' => $c['version'], 'lines' => [($this->teaLine)()]])->json('data');
     ($this->req)('cashier', 'POST', "{$this->b}/orders/{$c['id']}/bill", ['version' => $bill['version']])
-        ->assertCreated()->assertJsonPath('data.bill_number', 'B20271209-0001');
+        ->assertCreated()->assertJsonPath('data.bill_number', 'B'.$ymd($next).'-0001');
 });
 
 it('keeps refunded qty at or below billed qty across several partial refunds', function () {

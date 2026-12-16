@@ -18,7 +18,7 @@ use Illuminate\Validation\ValidationException;
 /** Orders and their lines (docs/m4-spec.md §5.1). */
 class OrderController
 {
-    public function __construct(private PosService $pos, private Presenter $present, private Idempotency $idempotency, private KitchenService $kitchen) {}
+    public function __construct(private PosService $pos, private Presenter $present, private Idempotency $idempotency, private KitchenService $kitchen, private OrderActions $actions) {}
 
     public static function lineRules(string $prefix = 'lines'): array
     {
@@ -81,20 +81,7 @@ class OrderController
         ]);
 
         return $this->idempotency->run($request, 'orders.store:'.$branch->id, function () use ($branch, $data) {
-            $date = $this->pos->businessDate($branch);
-            $table = $data['order_type'] === 'dine_in' ? $this->pos->claimTable($branch, $data['table_id']) : null;
-
-            $order = Order::create([
-                'business_id' => $branch->business_id, 'branch_id' => $branch->id,
-                'order_number' => PosService::formatNumber($date, $this->pos->nextNumber($branch, $date, 'last_order_number')),
-                'business_date' => $date, 'order_type' => $data['order_type'], 'table_id' => $table?->id,
-                'guest_count' => $data['guest_count'] ?? null, 'note' => $data['note'] ?? null,
-                'customer_name' => $data['customer_name'] ?? null, 'customer_phone' => $data['customer_phone'] ?? null,
-                'status' => 'open', 'currency_code' => $branch->currency ?: config('rms.default_currency'),
-                'version' => 1, 'opened_by' => auth()->id(), 'opened_at' => now(),
-            ]);
-            $this->pos->history($order, null, 'open');
-            Audit::created($order, $branch->id);
+            $order = $this->actions->open($branch, $data);
 
             if ($data['lines'] ?? []) {
                 $this->pos->addLines($branch, $order, $data['lines']);
@@ -169,23 +156,7 @@ class OrderController
         $model = PosService::db()->transaction(function () use ($branch, $order, $line, $data, $user) {
             $model = $this->pos->lockOrder($branch, $order, $data['version']);
             $row = $model->lines()->lockForUpdate()->findOrFail($line);
-            $this->pos->requireStatus($model, ['open'], 'order_not_open', 'Lines can only be voided on an open order.');
-            if ($row->voided_at !== null) {
-                throw new RuleViolation('line_already_voided', 'This line is already voided.');
-            }
-            // §3: someone else's line, older than the grace period, needs orders.cancel.
-            $grace = (int) config('rms.pos.line_void_grace_minutes', 5);
-            if ($row->added_by !== $user->id && $row->created_at->lt(now()->subMinutes($grace))) {
-                $this->pos->authorize($user, 'orders.cancel', $branch);
-            }
-
-            $before = $this->pos->calculate($branch, $model)['totals'];
-            $row->fill(['voided_at' => now(), 'voided_by' => $user->id, 'void_reason' => $data['reason']]);
-            Audit::record('line_voided', $row, null, ['void_reason' => $data['reason']], $branch->id);
-            $row->save();
-            $this->kitchen->cancelLines($branch, collect([$row->id]), $user); // M5 D8
-            $this->pos->guardOrderDiscount($user, $branch, $before, $this->pos->refreshTotals($branch, $model)['totals']);
-            $this->pos->saveOrder($model);
+            $this->actions->voidLine($branch, $model, $row, $user, $data['reason']);
 
             return $model;
         });

@@ -37,7 +37,7 @@ export default function OrderDetailPage() {
       <PageHeader title={`Order #${o.order_number}`}>
         <Badge tone={st.tone}>{st.label}</Badge>
         {bill && bill.status !== 'void' && <Button variant="secondary" onClick={() => window.open(`/pos/receipt/${bill.id}${q}`, '_blank')}>{bill.print_count > 0 ? 'Reprint' : 'Print receipt'}</Button>}
-        {refundable && <Button variant="danger" onClick={() => { setNotice(null); setRefunding(true) }}>Refund</Button>}
+        {refundable && <Button variant="danger" disabled={!navigator.onLine} title={navigator.onLine ? undefined : 'Refunds need a connection'} onClick={() => { setNotice(null); setRefunding(true) }}>Refund</Button>}
         {(o.status === 'open' || o.status === 'billed') && can('orders.manage') && <Link to={`/pos/orders/${o.id}${q}`} className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white">Open in POS</Link>}
       </PageHeader>
       {notice && <div className="mb-4"><Notice tone="success">{notice}</Notice></div>}

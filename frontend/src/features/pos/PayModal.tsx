@@ -40,6 +40,7 @@ export default function PayModal({ branchId, order, canVoid, onClose, onTaken, o
     e?.preventDefault(); setLocalError(null)
     if (amountC <= 0) return setLocalError('Enter an amount.')
     if (amountC > remainingC) return setLocalError(method === 'card' ? 'Card amount can’t be more than the balance' : 'Amount can’t be more than the balance')
+    if (method === 'card' && !navigator.onLine) return setLocalError('Card payments need a connection.')
     if (method === 'card' && !reference.trim()) return setLocalError('Enter the card reference.')
     if (method === 'cash' && tenderedC < amountC) return setLocalError('Tendered can’t be less than the amount.')
     setRows((r) => [...r, { tmp: newKey(), method, amountC, tenderedC: method === 'cash' ? tenderedC : null, reference: reference.trim() }])
@@ -117,7 +118,7 @@ export default function PayModal({ branchId, order, canVoid, onClose, onTaken, o
           <form onSubmit={addRow} className="space-y-3">
             <div className="flex gap-1" role="group" aria-label="Method">
               {(['cash', 'card'] as const).map((m) => (
-                <button type="button" key={m} aria-pressed={method === m} onClick={() => setMethod(m)}
+                <button type="button" key={m} aria-pressed={method === m} onClick={() => setMethod(m)} disabled={m === 'card' && !navigator.onLine} title={m === 'card' && !navigator.onLine ? 'Card payments need a connection' : undefined}
                   className={`flex-1 rounded-md border px-4 py-3 text-sm font-medium ${method === m ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white'}`}>{m === 'cash' ? 'Cash' : 'Card'}</button>
               ))}
             </div>

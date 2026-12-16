@@ -1,0 +1,164 @@
+<?php
+
+namespace App\Modules\Sync;
+
+use App\Core\Audit\Audit;
+use App\Core\Authorization\Access;
+use App\Core\Http\ApiResponse;
+use App\Modules\Business\Branch;
+use App\Modules\Menu\BranchMenuController;
+use App\Modules\Pos\PosService;
+use App\Modules\Tables\DiningTable;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+
+/** Offline POS sync API (spec §8, §11 `/sync/*`, docs/m6-spec.md). */
+class SyncController
+{
+    public function __construct(private Access $access, private SyncService $sync) {}
+
+    public function register(Request $request): JsonResponse
+    {
+        $data = $request->validate(['branch_id' => ['required', 'uuid'], 'name' => ['nullable', 'string', 'max:80']]);
+        $branch = Branch::query()->findOrFail($data['branch_id']);
+        $this->access->authorizeBranch($request->user(), 'pos.offline', $branch);
+
+        $device = SyncDevice::create([
+            'business_id' => $branch->business_id, 'branch_id' => $branch->id, 'user_id' => $request->user()->id,
+            'name' => $data['name'] ?? 'Web POS', 'status' => 'active',
+        ]);
+        Audit::created($device, $branch->id);
+
+        return ApiResponse::ok(['device_id' => $device->id, 'branch_id' => $branch->id, 'name' => $device->name], 'Device registered', 201);
+    }
+
+    public function revoke(Request $request, string $device): JsonResponse
+    {
+        $model = SyncDevice::query()->findOrFail($device);
+        $branch = Branch::query()->findOrFail($model->branch_id);
+        if ($model->user_id !== $request->user()->id) {
+            $this->access->authorizeBranch($request->user(), 'sync.conflicts.manage', $branch);
+        }
+        if ($model->status !== 'revoked') {
+            $model->fill(['status' => 'revoked', 'revoked_by' => $request->user()->id, 'revoked_at' => now()])->save();
+            Audit::record('revoked', $model, ['status' => 'active'], ['status' => 'revoked'], $branch->id);
+        }
+
+        return ApiResponse::ok(['device_id' => $model->id, 'status' => 'revoked'], 'Device revoked');
+    }
+
+    /** An active device the user may sync from, or 403 for the whole request (§8.3 "user access revoked"). */
+    private function device(Request $request, string $id, bool $lock = false): array
+    {
+        $device = SyncDevice::query()->when($lock, fn ($q) => $q->lockForUpdate())->find($id);
+        if (! $device) {
+            throw new AuthorizationException('Unknown sync device.');
+        }
+        $branch = Branch::query()->findOrFail($device->branch_id);
+        if ($device->status !== 'active') {
+            throw new AuthorizationException('This device has been revoked.');
+        }
+        $this->access->authorizeBranch($request->user(), 'pos.offline', $branch);
+
+        return [$device, $branch];
+    }
+
+    /**
+     * Branch reference data for offline use. Always a full snapshot in this release; `cursor` is the server time
+     * of the snapshot so a later release can send deltas without changing the contract.
+     */
+    public function pull(Request $request, BranchMenuController $menus): JsonResponse
+    {
+        $data = $request->validate(['device_id' => ['required', 'uuid'], 'cursor' => ['nullable', 'string', 'max:100']]);
+        [$device, $branch] = $this->device($request, $data['device_id']);
+
+        $menu = $menus->show(new Request(['available_only' => 1])->setUserResolver(fn () => $request->user()), $branch)->getData(true)['data'];
+        $tables = DiningTable::query()->where('branch_id', $branch->id)->whereNull('archived_at')->orderBy('code')
+            ->get(['id', 'floor_id', 'code', 'seats', 'status']);
+
+        $device->forceFill(['last_sync_at' => now()])->save();
+
+        return ApiResponse::ok([
+            'branch_id' => $branch->id, 'device_id' => $device->id, 'full' => true, 'cursor' => now()->toIso8601ZuluString('microsecond'),
+            'menu' => $menu,
+            'tax_profiles' => $branch->taxProfiles()->where('is_active', true)->orderBy('tax_name')->get(),
+            'tables' => $tables,
+            'payment_methods' => ['cash'],
+            'cashier_limits' => ['discount_approval_percent' => (float) config('rms.pos.discount_approval_percent', 10)],
+            'currency' => $branch->currency ?: config('rms.default_currency'),
+            'timezone' => $branch->timezone ?: config('rms.default_timezone'),
+        ]);
+    }
+
+    public function push(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'device_id' => ['required', 'uuid'],
+            'events' => ['required', 'array', 'min:1', 'max:100'],
+            'events.*.event_uuid' => ['required', 'uuid', 'distinct'],
+            'events.*.event_type' => ['required', 'string', 'max:40'],
+            'events.*.occurred_at' => ['nullable', 'date'],
+            'events.*.payload' => ['present', 'array'],
+        ]);
+
+        // The device row lock serialises pushes from one device; events run in the order sent.
+        $results = PosService::db()->transaction(function () use ($request, $data) {
+            [$device, $branch] = $this->device($request, $data['device_id'], true);
+            $results = [];
+            foreach ($data['events'] as $event) {
+                $results[] = $this->sync->apply($device, $branch, $request->user(), $event);
+            }
+            $device->forceFill(['last_sync_at' => now(), 'sync_version' => $device->sync_version + 1])->save();
+
+            return $results;
+        });
+
+        return ApiResponse::ok(['results' => $results, 'cursor' => now()->toIso8601ZuluString('microsecond')], 'Sync processed');
+    }
+
+    public function conflicts(Request $request): JsonResponse
+    {
+        $f = $request->validate(['branch_id' => ['nullable', 'uuid'], 'status' => ['nullable', Rule::in(['open', 'accepted', 'voided', 'all'])]]);
+        $branches = $this->access->branchIds($request->user(), 'sync.conflicts.manage');
+        if ($f['branch_id'] ?? null) {
+            $branches = array_values(array_intersect($branches, [$f['branch_id']]));
+        }
+        $status = $f['status'] ?? 'all';
+
+        $rows = SyncConflict::query()->whereIn('branch_id', $branches)->with(['device', 'event'])
+            ->when($status !== 'all', fn ($q) => $q->where('resolution_status', $status))
+            ->orderByRaw("resolution_status = 'open' desc")->orderByDesc('created_at')->limit(200)->get();
+
+        return ApiResponse::ok($rows->map(fn (SyncConflict $c) => self::present($c))->all());
+    }
+
+    public function resolve(Request $request, string $conflict): JsonResponse
+    {
+        $data = $request->validate(['action' => ['required', Rule::in(['accept', 'void'])]]);
+
+        $model = PosService::db()->transaction(function () use ($request, $conflict, $data) {
+            $model = SyncConflict::query()->lockForUpdate()->findOrFail($conflict);
+            $this->access->authorizeBranch($request->user(), 'sync.conflicts.manage', Branch::query()->findOrFail($model->branch_id));
+            $this->sync->resolve($model, $data['action'], $request->user());
+
+            return $model;
+        });
+
+        return ApiResponse::ok(self::present($model->refresh()->load(['device', 'event'])), 'Conflict resolved');
+    }
+
+    public static function present(SyncConflict $c): array
+    {
+        return [
+            'id' => $c->id, 'branch_id' => $c->branch_id, 'order_id' => $c->order_id,
+            'conflict_type' => $c->conflict_type, 'resolution_status' => $c->resolution_status,
+            'device' => $c->device ? ['id' => $c->device->id, 'name' => $c->device->name] : null,
+            'event_type' => $c->event?->event_type, 'event_uuid' => $c->event?->event_uuid,
+            'server_version' => $c->server_version, 'client_version' => $c->client_version,
+            'resolved_by' => $c->resolved_by, 'resolved_at' => $c->resolved_at?->toIso8601String(),
+            'created_at' => $c->created_at?->toIso8601String(),
+        ];
+    }
+}

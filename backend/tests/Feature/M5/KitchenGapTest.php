@@ -93,7 +93,8 @@ it('moves exactly one step per bump, for items and tickets, and a repeated tap c
 });
 
 it('allows recall inside the 30-minute window and refuses it after (Carbon::setTestNow)', function () {
-    Carbon::setTestNow(Carbon::parse('2027-12-08 06:00:00', 'UTC'));
+    $day = testDay(); // read before freezing time
+    Carbon::setTestNow(Carbon::parse($day.' 06:00:00', 'UTC'));
     $o = ($this->open)([($this->kottuLine)()]);
     ($this->send)($o)->assertCreated();
     $ticket = ($this->tickets)()->json('data.0');
@@ -101,12 +102,12 @@ it('allows recall inside the 30-minute window and refuses it after (Carbon::setT
     $u = "{$this->b}/kitchen";
     ($this->req)('kitchen', 'POST', "$u/ticket-items/{$item['id']}/bump", ['from_status' => 'pending'])->assertOk();
 
-    Carbon::setTestNow(Carbon::parse('2027-12-08 06:29:59', 'UTC'));
+    Carbon::setTestNow(Carbon::parse($day.' 06:29:59', 'UTC'));
     ($this->req)('kitchen', 'POST', "$u/ticket-items/{$item['id']}/recall", ['from_status' => 'preparing'])->assertOk()->assertJsonPath('data.items.0.status', 'pending');
     ($this->req)('kitchen', 'POST', "$u/ticket-items/{$item['id']}/bump", ['from_status' => 'pending'])->assertOk();
 
     // Window counts from the last change (06:29:59), so 06:59:58 is fine for the item, 07:00:01 is not.
-    Carbon::setTestNow(Carbon::parse('2027-12-08 07:00:01', 'UTC'));
+    Carbon::setTestNow(Carbon::parse($day.' 07:00:01', 'UTC'));
     $snap = kdsSnapshot($this);
     ($this->req)('kitchen', 'POST', "$u/ticket-items/{$item['id']}/recall", ['from_status' => 'preparing'])
         ->assertStatus(422)->assertJsonPath('error.code', 'recall_window_expired');
@@ -130,14 +131,15 @@ it('restarts ticket numbers at the branch-timezone midnight, not UTC', function 
         return ($this->send)($o)->assertCreated()->json('data');
     };
 
-    Carbon::setTestNow(Carbon::parse('2027-12-08 18:20:00', 'UTC')); // 23:50 in Colombo
+    [$day, $next] = [testDay(), testDay(2)]; // read before freezing time
+    Carbon::setTestNow(Carbon::parse($day.' 18:20:00', 'UTC')); // 23:50 in Colombo
     expect([$sendNew()['ticket_number'], $sendNew()['ticket_number']])->toBe([1, 2]);
 
-    Carbon::setTestNow(Carbon::parse('2027-12-08 18:31:00', 'UTC')); // 00:01 on the 9th in Colombo, still the 8th in UTC
+    Carbon::setTestNow(Carbon::parse($day.' 18:31:00', 'UTC')); // 00:01 next day in Colombo, still $day in UTC
     $c = $sendNew();
     expect($c['ticket_number'])->toBe(1);
     $date = ($this->in)(fn () => DB::connection('tenant')->table('kitchen_tickets')->where('send_batch_id', $c['send_batch_id'])->value('business_date'));
-    expect(substr((string) $date, 0, 10))->toBe('2027-12-09');
+    expect(substr((string) $date, 0, 10))->toBe($next);
     expect($sendNew()['ticket_number'])->toBe(2);
 });
 
