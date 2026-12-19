@@ -6,6 +6,7 @@ import { useLoad, useSubmit } from '../../shared/hooks'
 import type { ItemType, ItemVariant, MenuCategory, MenuItem, ModifierGroup } from '../../shared/types'
 import { Badge, Button, Card, ConfirmModal, Field, FormError, Input, MoneyInput, PageHeader, Select, Status, Textarea, Toggle } from '../../shared/ui'
 import ReadOnlyNote from './ReadOnlyNote'
+import StockUsagePanel from '../inventory/StockUsagePanel'
 import { MENU_BUSINESS_KEY, markMenuForbidden, ruleText, useMenuBusinesses, useMenuForbidden } from './menuShared'
 
 type Details = { name: string; category_id: string; sku: string; description: string; item_type: ItemType; is_kitchen_item: boolean; sort_order: string }
@@ -252,6 +253,7 @@ function ExistingItem({ item, reload }: { item: MenuItem; reload: () => void }) 
         <GroupPicker linked={linked} setLinked={(ids) => { setLinked(ids); setSaved(null) }} groups={allGroups} readOnly={!canEdit} />
         {canEdit && <div className="mt-4 flex justify-end"><Button disabled={groupsSubmit.busy} onClick={() => void saveGroups()}>{groupsSubmit.busy ? 'Saving…' : 'Save groups'}</Button></div>}
       </Card>
+      <StockUsagePanel menuItemId={item.id} businessId={item.business_id} />
       <Card title="Tax by branch">
         <p className="text-sm text-slate-600">Taxes are set per branch on the <Link className="underline" to="/admin/branch-menu">Branch menu</Link> page.</p>
       </Card>

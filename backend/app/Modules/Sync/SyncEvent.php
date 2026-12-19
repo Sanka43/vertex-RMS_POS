@@ -11,5 +11,5 @@ class SyncEvent extends TenantModel
 
     protected $guarded = ['id'];
 
-    protected $casts = ['payload' => 'array', 'result' => 'array', 'occurred_at' => 'datetime'];
+    protected $casts = ['payload' => 'array', 'result' => 'array', 'occurred_at' => 'datetime', 'dismissed_at' => 'datetime'];
 }

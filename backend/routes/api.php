@@ -7,6 +7,7 @@ use App\Core\Tenant\TenantManager;
 use App\Modules\Business\BranchController;
 use App\Modules\Business\BusinessController;
 use App\Modules\Business\TaxProfileController;
+use App\Modules\Inventory\InventoryController;
 use App\Modules\Kitchen\StationController;
 use App\Modules\Kitchen\TicketController;
 use App\Modules\Menu\BranchMenuController;
@@ -146,6 +147,7 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
         Route::get('/sync/pull', [SyncController::class, 'pull'])->middleware('permission:pos.offline');
         Route::post('/sync/push', [SyncController::class, 'push'])->middleware(['permission:pos.offline', 'throttle:sync-push']);
         Route::get('/sync/conflicts', [SyncController::class, 'conflicts'])->middleware('permission:sync.conflicts.manage');
+        Route::post('/sync/events/{event_uuid}/dismiss', [SyncController::class, 'dismiss'])->middleware('permission:pos.offline')->whereUuid('event_uuid');
         Route::post('/sync/conflicts/{conflict}/resolve', [SyncController::class, 'resolve'])->middleware('permission:sync.conflicts.manage')->whereUuid('conflict');
         // M5 kitchen display (docs/m5-spec.md section 5). Branch scope is checked in the controllers; no DELETE routes.
         $b = 'branch';
@@ -164,5 +166,24 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
         Route::patch('/branches/{branch}/kitchen/tickets/{ticket}/priority', [TicketController::class, 'priority'])->middleware('permission:kds.update')->whereUuid([$b, 'ticket']);
         Route::post('/branches/{branch}/kitchen/ticket-items/{item}/bump', [TicketController::class, 'bumpItem'])->middleware('permission:kds.update')->whereUuid([$b, 'item']);
         Route::post('/branches/{branch}/kitchen/ticket-items/{item}/recall', [TicketController::class, 'recallItem'])->middleware('permission:kds.update')->whereUuid([$b, 'item']);
+
+        // M7 basic inventory (docs/m7-spec.md). Branch scope (branch_id or {branch}) is checked in InventoryController.
+        Route::middleware('module:inventory')->group(function () use ($b) {
+            Route::get('/inventory/units', [InventoryController::class, 'units'])->middleware('permission:inventory.view');
+            Route::post('/inventory/units', [InventoryController::class, 'storeUnit'])->middleware('permission:inventory.manage');
+            Route::get('/inventory/categories', [InventoryController::class, 'categories'])->middleware('permission:inventory.view');
+            Route::post('/inventory/categories', [InventoryController::class, 'storeCategory'])->middleware('permission:inventory.manage');
+            Route::get('/inventory/items', [InventoryController::class, 'items'])->middleware('permission:inventory.view');
+            Route::post('/inventory/items', [InventoryController::class, 'storeItem'])->middleware('permission:inventory.manage');
+            Route::put('/inventory/items/{item}', [InventoryController::class, 'updateItem'])->middleware('permission:inventory.manage')->whereUuid('item');
+            Route::put('/inventory/items/{item}/branches/{branch}', [InventoryController::class, 'branchSettings'])->middleware('permission:inventory.manage')->whereUuid(['item', $b]);
+            Route::get('/menu-items/{item}/stock-links', [InventoryController::class, 'links'])->middleware('permission:inventory.view')->whereUuid('item');
+            Route::put('/menu-items/{item}/stock-links', [InventoryController::class, 'saveLinks'])->middleware('permission:inventory.manage')->whereUuid('item');
+            Route::post('/branches/{branch}/stock/adjustments', [InventoryController::class, 'adjust'])->middleware('permission:inventory.adjust')->whereUuid($b);
+            Route::post('/branches/{branch}/stock/opening', [InventoryController::class, 'opening'])->middleware('permission:inventory.adjust')->whereUuid($b);
+            Route::get('/branches/{branch}/stock/movements', [InventoryController::class, 'movements'])->middleware('permission:inventory.view')->whereUuid($b);
+            Route::get('/branches/{branch}/stock/low', [InventoryController::class, 'low'])->middleware('permission:inventory.view')->whereUuid($b);
+            Route::get('/branches/{branch}/stock/summary', [InventoryController::class, 'summary'])->middleware('permission:inventory.view')->whereUuid($b);
+        });
     });
 });

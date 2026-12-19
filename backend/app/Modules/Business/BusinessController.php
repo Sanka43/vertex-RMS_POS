@@ -5,6 +5,7 @@ namespace App\Modules\Business;
 use App\Core\Audit\Audit;
 use App\Core\Authorization\Access;
 use App\Core\Http\ApiResponse;
+use App\Modules\Inventory\DefaultUnits;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +31,7 @@ class BusinessController
 
         $business = DB::connection('tenant')->transaction(function () use ($data) {
             $business = Business::create($data);
+            DefaultUnits::seed($business->id);
             Audit::created($business);
 
             return $business;

@@ -5,6 +5,7 @@ namespace App\Core\Tenant;
 use App\Core\Authorization\PermissionCatalog;
 use App\Modules\Business\Branch;
 use App\Modules\Business\Business;
+use App\Modules\Inventory\DefaultUnits;
 use App\Modules\Users\Role;
 use App\Modules\Users\User;
 use Illuminate\Support\Facades\DB;
@@ -32,6 +33,8 @@ class OwnerSetup
                 'base_currency' => config('rms.default_currency'),
                 'timezone' => config('rms.default_timezone'),
             ]);
+
+            DefaultUnits::seed($business->id);
 
             if (! Branch::query()->where('business_id', $business->id)->exists()) {
                 Branch::create([

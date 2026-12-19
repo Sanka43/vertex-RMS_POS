@@ -22,6 +22,9 @@ const StationsPage = lazy(() => import('../features/kds/StationsPage'))
 const RoutingPage = lazy(() => import('../features/kds/RoutingPage'))
 const LoginPage = lazy(() => import('../features/auth/LoginPage'))
 import { AuthProvider, RequireAuth } from '../shared/auth'
+const StockPage = lazy(() => import('../features/inventory/StockPage'))
+const AdjustPage = lazy(() => import('../features/inventory/AdjustPage'))
+const InventoryGate = lazy(() => import('../features/inventory/InventoryGate'))
 const ConflictsPage = lazy(() => import('../features/admin/ConflictsPage'))
 const OfflineSale = lazy(() => import('../features/pos/offline/OfflineSale'))
 
@@ -57,6 +60,9 @@ export default function App() {
             <Route path="orders/:orderId" element={<Guard permission="orders.view"><OrderDetailPage /></Guard>} />
             <Route path="kitchen/stations" element={<Guard permission="kds.stations.manage"><StationsPage /></Guard>} />
             <Route path="kitchen/routing" element={<Guard permission="kds.stations.manage"><RoutingPage /></Guard>} />
+            <Route path="inventory" element={<Guard permission="inventory.view"><InventoryGate><StockPage /></InventoryGate></Guard>} />
+            <Route path="inventory/low" element={<Guard permission="inventory.view"><InventoryGate><StockPage key="low" lowOnly /></InventoryGate></Guard>} />
+            <Route path="inventory/adjust" element={<Guard permission="inventory.adjust"><InventoryGate><AdjustPage /></InventoryGate></Guard>} />
             <Route path="sync-conflicts" element={<Guard permission="sync.conflicts.manage"><ConflictsPage /></Guard>} />
             <Route path="audit" element={<Guard permission="audit.view"><AuditLogPage /></Guard>} />
           </Route>

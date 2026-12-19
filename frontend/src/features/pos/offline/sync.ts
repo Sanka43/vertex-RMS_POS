@@ -56,7 +56,7 @@ export function subscribe(listener: (s: SyncState) => void) {
 
 export async function refreshCounts() {
   const events = mine(await allEvents())
-  set({ pending: events.filter((e) => e.status === 'pending').length, problems: events.filter((e) => e.status === 'conflict' || e.status === 'rejected') })
+  set({ pending: events.filter((e) => e.status === 'pending').length, problems: events.filter((e) => (e.status === 'conflict' || e.status === 'rejected') && !e.dismissed_at) })
 }
 
 type SavedDevice = { device_id: string; user_id: string }
@@ -118,6 +118,16 @@ export async function queueSale(branchId: string, sale: {
   await refreshCounts()
   void syncNow()
   return clientOrderId
+}
+
+/**
+ * Dismisses a rejected event on the server (POST /sync/events/{uuid}/dismiss), then hides it here.
+ * Never changes orders, payments or stock. A rejected cash payment needs a reason.
+ */
+export async function dismissEvent(e: QueuedEvent, reason?: string) {
+  const res = await api<{ dismissed_at: string | null }>(`/sync/events/${e.event_uuid}/dismiss`, { method: 'POST', body: reason ? { reason } : {} })
+  await putEvent({ ...e, dismissed_at: res.dismissed_at ?? new Date().toISOString() })
+  await refreshCounts()
 }
 
 let running: Promise<void> | null = null

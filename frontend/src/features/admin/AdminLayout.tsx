@@ -1,13 +1,21 @@
+import { useCallback } from 'react'
 import { Navigate, NavLink, Outlet } from 'react-router-dom'
+import { api } from '../../shared/api'
+import { useLoad } from '../../shared/hooks'
 import { useAuth } from '../../shared/use-auth'
+import { useInventoryBranch, useInventoryModule, type StockSummary } from '../inventory/inventoryShared'
 
-const links = [
+type NavItem = { to: string; label: string; permission: string; module?: string; badge?: 'low_stock' }
+
+const links: NavItem[] = [
   { to: '/admin/branches', label: 'Branches', permission: 'branches.view' },
   { to: '/admin/tax', label: 'Taxes & charges', permission: 'branches.view' },
   { to: '/admin/menu', label: 'Menu', permission: 'menu.view' },
   { to: '/admin/branch-menu', label: 'Branch menu', permission: 'menu.view' },
   { to: '/admin/tables', label: 'Floors & tables', permission: 'tables.view' },
   { to: '/admin/users', label: 'Staff', permission: 'users.view' },
+  { to: '/admin/inventory', label: 'Stock', permission: 'inventory.view', module: 'inventory' },
+  { to: '/admin/inventory/low', label: 'Low stock', permission: 'inventory.view', module: 'inventory', badge: 'low_stock' },
   { to: '/admin/sync-conflicts', label: 'Offline conflicts', permission: 'sync.conflicts.manage' },
   { to: '/admin/audit', label: 'Audit log', permission: 'audit.view' },
   { to: '/admin/orders', label: 'Orders', permission: 'orders.view' },
@@ -17,7 +25,9 @@ const links = [
 
 export default function AdminLayout() {
   const { me, can, logout } = useAuth()
-  const visible = links.filter((l) => can(l.permission))
+  const inventoryOn = useInventoryModule()
+  const visible = links.filter((l) => can(l.permission) && (!l.module || inventoryOn))
+  const showLow = inventoryOn && can('inventory.view')
   // Kitchen logins (kitchen display, nothing to sell or manage) land on /kds (m5-ui §1).
   if (me && can('kds.view') && !can('kds.send') && !can('orders.manage') && !can('menu.manage') && !can('users.view')) return <Navigate to="/kds" replace />
 
@@ -30,8 +40,9 @@ export default function AdminLayout() {
         </div>
         <nav aria-label="Management" className="flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col">
           {visible.map((l) => (
-            <NavLink key={l.to} to={l.to} className={({ isActive }) => `whitespace-nowrap rounded-md px-3 py-2 text-sm ${isActive ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'}`}>
+            <NavLink key={l.to} end={l.to === '/admin/inventory'} to={l.to} className={({ isActive }) => `whitespace-nowrap rounded-md px-3 py-2 text-sm ${isActive ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'}`}>
               {l.label}
+              {l.badge === 'low_stock' && showLow && <LowStockBadge />}
             </NavLink>
           ))}
         </nav>
@@ -51,9 +62,18 @@ export default function AdminLayout() {
   )
 }
 
+/** Count of low-stock items in the user's current inventory branch (m7-spec Frontend 5). */
+function LowStockBadge() {
+  const { branchId } = useInventoryBranch()
+  const summary = useLoad(useCallback(() => (branchId ? api<StockSummary>(`/branches/${branchId}/stock/summary`) : Promise.resolve(null)), [branchId]))
+  const n = summary.data?.low_stock_count ?? 0
+  return n > 0 ? <span className="ml-2 rounded-full bg-amber-500 px-1.5 py-0.5 text-xs font-semibold text-white" aria-label={`${n} low`}>{n}</span> : null
+}
+
 export function AdminHome() {
   const { can } = useAuth()
-  const first = links.find((l) => can(l.permission))
+  const inventoryOn = useInventoryModule()
+  const first = links.find((l) => can(l.permission) && (!l.module || inventoryOn))
   return first ? <Navigate to={first.to} replace /> : null
 }
 

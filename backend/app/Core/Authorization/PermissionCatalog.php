@@ -49,13 +49,18 @@ class PermissionCatalog
             'kds.stations.manage' => 'Create and edit stations and routing',
             'kds.send' => 'Send order lines to the kitchen (POS)',
         ],
+        'inventory' => [
+            'inventory.view' => 'See stock items, balances, movements and low stock',
+            'inventory.manage' => 'Create and edit stock items, units, categories, thresholds and menu stock usage',
+            'inventory.adjust' => 'Post stock adjustments and opening stock',
+        ],
     ];
 
     public const OWNER = 'Owner';
 
     /** Built-in roles besides Owner, which always holds everything. */
     public const ROLES = [
-        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view', 'menu.view', 'menu.manage', 'tables.view', 'tables.manage', 'orders.view', 'orders.manage', 'orders.cancel', 'pos.discount', 'pos.discount.approve', 'payments.take', 'pos.payment.void', 'pos.refund', 'receipts.reprint', 'kds.view', 'kds.update', 'kds.stations.manage', 'kds.send', 'pos.offline', 'sync.conflicts.manage'],
+        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view', 'menu.view', 'menu.manage', 'tables.view', 'tables.manage', 'orders.view', 'orders.manage', 'orders.cancel', 'pos.discount', 'pos.discount.approve', 'payments.take', 'pos.payment.void', 'pos.refund', 'receipts.reprint', 'kds.view', 'kds.update', 'kds.stations.manage', 'kds.send', 'pos.offline', 'sync.conflicts.manage', 'inventory.view', 'inventory.manage', 'inventory.adjust'],
         'Cashier' => ['branches.view', 'menu.view', 'tables.view', 'orders.view', 'orders.manage', 'pos.discount', 'payments.take', 'kds.view', 'kds.send', 'pos.offline'],
         'Kitchen' => ['branches.view', 'menu.view', 'orders.view', 'kds.view', 'kds.update'],
     ];

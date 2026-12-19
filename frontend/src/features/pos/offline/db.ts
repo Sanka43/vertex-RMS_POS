@@ -17,6 +17,8 @@ export type QueuedEvent = {
   error_code?: string | null
   message?: string | null
   conflict?: unknown
+  /** Set once the server accepted a dismissal (m7-spec "Dismiss"); hidden from the review list. */
+  dismissed_at?: string | null
 }
 
 const DB_NAME = 'rms-offline'

@@ -6,6 +6,7 @@ use App\Core\Audit\Audit;
 use App\Core\Http\ApiResponse;
 use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
+use App\Modules\Inventory\InventoryService;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Http\JsonResponse;
@@ -16,7 +17,7 @@ use Illuminate\Validation\ValidationException;
 /** Refunds (docs/m4-spec.md §5.4). */
 class RefundController
 {
-    public function __construct(private PosService $pos, private Presenter $present, private Idempotency $idempotency) {}
+    public function __construct(private PosService $pos, private Presenter $present, private Idempotency $idempotency, private InventoryService $inventory) {}
 
     public function index(Request $request, Branch $branch, string $order): JsonResponse
     {
@@ -36,6 +37,7 @@ class RefundController
             'lines' => ['required_without:amount', 'prohibits:amount', 'array', 'min:1', 'max:500'],
             'lines.*.bill_line_id' => ['required', 'uuid', 'distinct'],
             'lines.*.quantity' => ['required', 'integer', 'min:1', 'max:999'],
+            'lines.*.restock' => ['sometimes', 'boolean'],
             'amount' => ['required_without:lines', 'numeric', 'gt:0', 'max:9999999999.99', 'decimal:0,2'],
         ]);
 
@@ -47,6 +49,7 @@ class RefundController
             $bill = Bill::query()->where('order_id', $model->id)->where('status', 'paid')->lockForUpdate()->firstOrFail();
 
             $lineRows = [];
+            $restock = [];
             if (isset($data['lines'])) {
                 $billLines = $bill->lines()->get()->keyBy('id');
                 $done = RefundLine::query()->where('bill_id', $bill->id)->selectRaw('bill_line_id, sum(quantity) as q')
@@ -63,6 +66,9 @@ class RefundController
                     $amount = Money::of($bl->total_amount)->multipliedBy($in['quantity'])
                         ->dividedBy(BigDecimal::of($bl->quantity), 2, RoundingMode::HalfUp);
                     $lineRows[] = ['bill_line_id' => $bl->id, 'quantity' => $in['quantity'], 'amount' => $amount];
+                    if ($in['restock'] ?? false) {
+                        $restock[$bl->order_line_id] = ($restock[$bl->order_line_id] ?? 0) + (int) $in['quantity'];
+                    }
                 }
                 $total = Money::sum(array_column($lineRows, 'amount'));
             } else {
@@ -86,6 +92,8 @@ class RefundController
                 RefundLine::create(['refund_id' => $refund->id, 'bill_id' => $bill->id] + array_map('strval', $row));
             }
             Audit::created($refund, $branch->id);
+            // M7: "Return to stock" lines only; a refund by amount never restocks.
+            $this->inventory->restockRefund($refund, $restock, $request->user()->id);
 
             $model->refunded_total = (string) Money::of($model->refunded_total)->plus($total);
             $to = Money::of($model->refunded_total)->isEqualTo(Money::of($model->paid_total)) ? 'refunded' : 'partially_refunded';

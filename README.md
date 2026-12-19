@@ -1,16 +1,36 @@
 # Universal RMS
 
-Restaurant management system. Spec: [docs/spec.md](docs/spec.md). Setup: [docs/setup.md](docs/setup.md). Decisions: [docs/decisions.md](docs/decisions.md).
+Multi-tenant restaurant management / POS system. First release: Sri Lanka, LKR, English UI.
+
+- Spec: [docs/spec.md](docs/spec.md) (first release = §17.1)
+- Setup: [docs/setup.md](docs/setup.md)
+- Decisions: [docs/decisions.md](docs/decisions.md)
+- Status / handoff: [HANDOFF.md](HANDOFF.md)
+
+## Stack
+
+- **Backend:** PHP 8.4, Laravel 13, Sanctum, Reverb, PostgreSQL 17 (database per tenant), Pest
+- **Frontend:** React 19, TypeScript, Vite, Tailwind 4, React Router 7, Laravel Echo (PWA for offline POS)
+
+## Quick start (Windows, PowerShell)
+
+```powershell
+cd backend; php artisan serve                                       # API :8000
+cd frontend; npm run dev                                            # UI :5173
+cd backend; php artisan reverb:start --host=127.0.0.1 --port=8080   # realtime (kitchen display)
+```
+
+Checks: `php artisan test`, `vendor\bin\pint --test` (backend); `npm run lint`, `npm run build` (frontend).
 
 ## Progress (first release)
 
 - [x] M0 Skeleton
 - [x] M1 Control plane and tenant provisioning
-- [ ] M2 Identity, access, business and branches
-- [ ] M3 Menu and tables
-- [ ] M4 POS
-- [ ] M5 Kitchen display
-- [ ] M6 Offline POS
-- [ ] M7 Inventory
+- [x] M2 Identity, access, business and branches
+- [x] M3 Menu and tables ([spec](docs/m3-spec.md))
+- [x] M4 POS: orders, bills, split payments, refunds, receipts ([spec](docs/m4-spec.md))
+- [x] M5 Kitchen display, stations, realtime ([spec](docs/m5-spec.md))
+- [x] M6 Offline POS: PWA, sync, conflicts ([spec](docs/m6-spec.md))
+- [ ] M7 Inventory — in progress ([spec](docs/m7-spec.md))
 - [ ] M8 Customers and reports
 - [ ] M9 Backup, deployment, security review

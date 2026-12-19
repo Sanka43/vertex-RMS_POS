@@ -5,6 +5,7 @@ namespace App\Modules\Pos;
 use App\Core\Audit\Audit;
 use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
+use App\Modules\Inventory\InventoryService;
 use App\Modules\Kitchen\KitchenService;
 use App\Modules\Users\User;
 use Brick\Math\BigDecimal;
@@ -15,7 +16,7 @@ use Brick\Math\BigDecimal;
  */
 class OrderActions
 {
-    public function __construct(private PosService $pos, private KitchenService $kitchen) {}
+    public function __construct(private PosService $pos, private KitchenService $kitchen, private InventoryService $inventory) {}
 
     /** Open a new order (m4-spec §5.1). $data: order_type, table_id?, guest_count?, note?, customer_name?, customer_phone?, client_order_id? */
     public function open(Branch $branch, array $data): Order
@@ -166,5 +167,9 @@ class OrderActions
             $this->pos->releaseTable($order->table_id);
         }
         $this->pos->saveOrder($order, $bill->status === 'paid' ? 'paid' : 'payment_taken');
+        // M7: the single stock-deduction point (online pay, offline payment.cash, accepted total_mismatch). Savepoint inside.
+        if ($order->status === 'paid') {
+            $this->inventory->deductForOrderSafely($order, $userId);
+        }
     }
 }

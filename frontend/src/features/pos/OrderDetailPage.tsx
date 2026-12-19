@@ -7,6 +7,7 @@ import type { BillLine, Order } from '../../shared/types'
 import { Badge, Button, Card, Field, FormError, Input, Modal, MoneyInput, Notice, PageHeader, Status } from '../../shared/ui'
 import { ReasonField } from './ReasonField'
 import { cents, orderGoneMessage, fromCents, newKey, ORDER_STATUS, orderTypeText, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
+import { useInventoryModule } from '../inventory/inventoryShared'
 
 const row = (label: string, value: string, strong = false) => (
   <div className={`flex justify-between gap-2 ${strong ? 'font-semibold' : ''}`}><dt>{label}</dt><dd className="tabular-nums">{value}</dd></div>
@@ -139,6 +140,8 @@ export default function OrderDetailPage() {
 function RefundModal({ branchId, order, lines, onClose, onDone }: { branchId: string; order: Order; lines: BillLine[]; onClose: () => void; onDone: () => void }) {
   const [mode, setMode] = useState<'items' | 'amount'>('items')
   const [qty, setQty] = useState<Record<string, number>>({})
+  const [restock, setRestock] = useState<Record<string, boolean>>({})
+  const inventoryOn = useInventoryModule()
   const [amount, setAmount] = useState('')
   const [method, setMethod] = useState<'cash' | 'card'>('cash')
   const [reference, setReference] = useState('')
@@ -157,7 +160,7 @@ function RefundModal({ branchId, order, lines, onClose, onDone }: { branchId: st
     e.preventDefault()
     if (!confirming) { setConfirming(true); return }
     const body: Record<string, unknown> = { method, reference: method === 'card' ? reference.trim() : null, reason: reason.trim() }
-    if (mode === 'items') body.lines = lines.filter((l) => qty[l.id]).map((l) => ({ bill_line_id: l.id, quantity: qty[l.id] }))
+    if (mode === 'items') body.lines = lines.filter((l) => qty[l.id]).map((l) => ({ bill_line_id: l.id, quantity: qty[l.id], restock: inventoryOn && !!restock[l.id] }))
     else body.amount = fromCents(totalC)
     if (await run(() => api(`/branches/${branchId}/orders/${order.id}/refunds`, { method: 'POST', body, headers: { 'Idempotency-Key': key } }))) onDone()
     else setConfirming(false)
@@ -178,7 +181,7 @@ function RefundModal({ branchId, order, lines, onClose, onDone }: { branchId: st
               const n = qty[l.id] ?? 0
               const set = (v: number) => { setConfirming(false); setQty((x) => ({ ...x, [l.id]: Math.max(0, Math.min(left(l), v)) })) }
               return (
-                <li key={l.id} className="flex items-center justify-between gap-2 py-2">
+                <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                   <span>{l.description}<span className="block text-xs text-slate-500">Billed {Number(l.quantity)} · Refunded {Number(l.refunded_quantity ?? 0)}</span></span>
                   <span className="flex items-center gap-2">
                     <Button type="button" variant="secondary" aria-label={`Less ${l.description}`} disabled={!n} onClick={() => set(n - 1)}>−</Button>
@@ -186,6 +189,12 @@ function RefundModal({ branchId, order, lines, onClose, onDone }: { branchId: st
                     <Button type="button" variant="secondary" aria-label={`More ${l.description}`} disabled={n >= left(l)} onClick={() => set(n + 1)}>+</Button>
                     <span className="w-24 text-right tabular-nums">{formatRs(fromCents(lineC(l, n)))}</span>
                   </span>
+                  {inventoryOn && n > 0 && (
+                    <label className="flex w-full items-center gap-2 text-xs text-slate-600">
+                      <input type="checkbox" checked={!!restock[l.id]} onChange={(e) => { setConfirming(false); setRestock((x) => ({ ...x, [l.id]: e.target.checked })) }} />
+                      Return to stock <span className="text-slate-400">(only if unused, e.g. a sealed drink)</span>
+                    </label>
+                  )}
                 </li>
               )
             })}
@@ -205,7 +214,7 @@ function RefundModal({ branchId, order, lines, onClose, onDone }: { branchId: st
         {method === 'card' && <Field label="Card reference" error={fields.reference}><Input maxLength={40} value={reference} onChange={(e) => setReference(e.target.value)} /></Field>}
         <ReasonField value={reason} onChange={setReason} chips={['Cold food', 'Wrong item', 'Overcharged']} error={fields.reason} />
         {totalC > maxC && <p className="text-sm text-red-700">The refund is more than what’s left to refund ({formatRs(fromCents(maxC))}).</p>}
-        {confirming && <Notice>Give back {formatRs(fromCents(totalC))} by {method}? This can’t be undone.</Notice>}
+        {confirming && <Notice>Give back {formatRs(fromCents(totalC))} by {method}?{mode === 'items' && lines.some((l) => qty[l.id] && restock[l.id]) ? ' Ticked items go back to stock.' : ''} This can’t be undone.</Notice>}
         <FormError error={error} />
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" size="lg" onClick={confirming ? () => setConfirming(false) : onClose}>Back</Button>
