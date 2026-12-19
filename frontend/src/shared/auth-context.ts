@@ -6,7 +6,8 @@ export type AuthState = {
   loading: boolean
   error: string | null
   login: (tenant: string, email: string, password: string) => Promise<void>
-  logout: () => Promise<void>
+  /** Resolves false when the user cancels (unsynced offline sales). */
+  logout: () => Promise<boolean>
   can: (permission: string) => boolean
   /** Holds the permission at tenant or business level for this business. */
   canBusiness: (permission: string, businessId: string) => boolean

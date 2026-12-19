@@ -7,6 +7,8 @@ export type QueuedEvent = {
   seq?: number
   event_uuid: string
   branch_id: string
+  /** The cashier who made the sale; only they may push it (m6 security fix). */
+  user_id: string
   event_type: EventType
   occurred_at: string
   payload: Record<string, unknown>

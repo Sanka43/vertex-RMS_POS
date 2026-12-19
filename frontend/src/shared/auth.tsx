@@ -4,6 +4,7 @@ import { api, ApiError, readSession, setUnauthorizedHandler, writeSession } from
 import { AuthContext, type AuthState } from './auth-context'
 import type { Me } from './types'
 import { useAuth } from './use-auth'
+import { pendingCount, setSyncUser, syncNow } from '../features/pos/offline/sync'
 
 const ME_KEY = 'rms.me'
 
@@ -58,10 +59,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await loadMe()
   }, [loadMe])
 
+  // Offline events belong to the cashier who made them: only that user counts, pushes or registers devices.
+  useEffect(() => { setSyncUser(me?.user.id ?? null) }, [me])
+
+  /**
+   * Signs out. Unsynced offline sales get one sync attempt first; any left stay on this device
+   * for the same cashier's next sign-in, after a warning. Resolves false when the user stays.
+   */
   const logout = useCallback(async () => {
+    if (me) {
+      try {
+        if (await pendingCount()) await syncNow()
+        const left = await pendingCount()
+        if (left && !window.confirm(`${left} offline sale${left === 1 ? '' : 's'} not yet synced. Log out anyway?`)) return false
+      } catch { /* IndexedDB unavailable: nothing queued to protect */ }
+    }
     await api('/auth/logout', { method: 'POST' }).catch(() => undefined)
     clear()
-  }, [clear])
+    return true
+  }, [clear, me])
 
   const value = useMemo<AuthState>(() => ({
     me,

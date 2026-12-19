@@ -4,6 +4,7 @@ use App\Modules\Menu\ItemVariant;
 use App\Modules\Pos\Order;
 use App\Modules\Pos\Payment;
 use App\Modules\Sync\SyncConflict;
+use App\Modules\Users\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -30,7 +31,10 @@ beforeEach(function () {
             ($this->ev)('payment.cash', ['client_order_id' => $c, 'amount' => $paid, 'tendered' => '5000.00', 'tax_total' => '0.00', 'grand_total' => $paid]),
         ]];
     };
-    $this->push = fn (string $device, array $events, string $who = 'cashier') => ($this->req)($who, 'POST', '/sync/push', ['device_id' => $device, 'events' => $events]);
+    $this->uid = fn (string $who) => ($this->in)(fn () => User::query()->where('email', "{$who}@{$this->tenant->slug}.test")->value('id'));
+    /** Push as $who; events without a user_id key are stamped with $who's id, as the POS client does. */
+    $this->push = fn (string $device, array $events, string $who = 'cashier') => ($this->req)($who, 'POST', '/sync/push', ['device_id' => $device,
+        'events' => array_map(fn ($e) => array_key_exists('user_id', $e) ? $e : $e + ['user_id' => ($this->uid)($who)], $events)]);
     $this->statuses = fn ($res) => collect($res->assertOk()->json('data.results'))->pluck('status')->all();
 });
 
@@ -73,7 +77,7 @@ it('returns the original result for a duplicate push and rejects a reused event 
         ->toMatchArray(['status' => 'rejected', 'error_code' => 'idempotency_mismatch']);
 });
 
-it('rejects later events when an earlier one for the same order fails, and keeps other orders in the batch (partial failure)', function () {
+it('rejects only the failing event and its own consequences, and keeps other orders in the batch (partial failure)', function () {
     $d = ($this->device)();
     [, $bad] = ($this->sale)();
     $bad[1]['payload']['variant_id'] = (string) Str::uuid(); // unknown variant
@@ -81,7 +85,7 @@ it('rejects later events when an earlier one for the same order fails, and keeps
     $res = ($this->push)($d, [...$bad, ...$ok])->assertOk()->json('data.results');
 
     expect(collect($res)->pluck('status')->all())->toBe(['accepted', 'rejected', 'rejected', 'accepted', 'accepted', 'accepted'])
-        ->and(collect($res)->pluck('error_code')->all())->toBe([null, 'validation_failed', 'dependency_failed', null, null, null])
+        ->and(collect($res)->pluck('error_code')->all())->toBe([null, 'validation_failed', 'order_not_billable', null, null, null])
         ->and(($this->in)(fn () => Order::query()->where('client_order_id', $okId)->value('status')))->toBe('paid');
 });
 
@@ -174,4 +178,49 @@ it('validates the push envelope: at most 100 events, uuids, no repeated event id
     ($this->push)($d, array_fill(0, 101, $e))->assertStatus(422);
     ($this->push)($d, [$e, $e])->assertStatus(422);
     ($this->push)($d, [['event_uuid' => 'nope', 'event_type' => 'order.sent', 'payload' => []]])->assertStatus(422);
+});
+
+it('refuses a device registered by another user (device_not_owned)', function () {
+    $d = ($this->device)('cashier');
+    [, $events] = ($this->sale)();
+    ($this->push)($d, $events, 'manager')->assertForbidden()->assertJsonPath('success', false);
+    ($this->req)('manager', 'GET', '/sync/pull', ['device_id' => $d])->assertForbidden();
+    expect(($this->in)(fn () => Order::query()->count()))->toBe(0);
+});
+
+it('rejects events whose user_id is missing or not the signed-in user (user_mismatch)', function () {
+    $d = ($this->device)();
+    [, $a] = ($this->sale)();
+    [, $b] = ($this->sale)();
+    $a[0]['user_id'] = ($this->uid)('manager');
+    $b[0]['user_id'] = null;
+    $res = ($this->push)($d, [$a[0], $b[0]])->assertOk()->json('data.results');
+    expect(collect($res)->pluck('status')->all())->toBe(['rejected', 'rejected'])
+        ->and(collect($res)->pluck('error_code')->all())->toBe(['user_mismatch', 'user_mismatch'])
+        ->and(($this->in)(fn () => Order::query()->count()))->toBe(0);
+});
+
+it('rejects events more than 5 minutes ahead or older than 7 days (occurred_at_invalid)', function () {
+    $d = ($this->device)();
+    $make = function (string $at) {
+        [, $e] = ($this->sale)();
+        $e[0]['occurred_at'] = $at;
+
+        return $e[0];
+    };
+    $res = ($this->push)($d, [
+        $make(now()->addMinutes(6)->toIso8601String()), $make(now()->subDays(8)->toIso8601String()),
+        $make(now()->addMinutes(4)->toIso8601String()), $make(now()->subDays(6)->toIso8601String()),
+    ])->assertOk()->json('data.results');
+    expect(collect($res)->pluck('error_code')->all())->toBe(['occurred_at_invalid', 'occurred_at_invalid', null, null])
+        ->and(collect($res)->pluck('status')->all())->toBe(['rejected', 'rejected', 'accepted', 'accepted']);
+});
+
+it('throttles sync push to 30 a minute per user', function () {
+    $d = ($this->device)();
+    $e = fn () => ($this->ev)('order.sent', ['client_order_id' => (string) Str::uuid()]);
+    for ($i = 0; $i < 30; $i++) {
+        ($this->push)($d, [$e()])->assertOk();
+    }
+    ($this->push)($d, [$e()])->assertStatus(429);
 });

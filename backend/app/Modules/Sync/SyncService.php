@@ -16,6 +16,7 @@ use App\Modules\Users\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -114,6 +115,17 @@ class SyncService
 
     private function handle(SyncDevice $device, Branch $branch, User $user, array $event, string $hash): array
     {
+        // The event must be made by the signed-in user (docs/decisions.md "Offline sync"); a missing user_id is refused too.
+        if (($event['user_id'] ?? null) !== $user->id) {
+            throw new RuleViolation('user_mismatch', 'This event was recorded by a different user.');
+        }
+        // occurred_at: at most 5 minutes ahead (clock drift) and at most 7 days old.
+        if (isset($event['occurred_at'])) {
+            $at = Carbon::parse($event['occurred_at']);
+            if ($at->gt(now()->addMinutes(5)) || $at->lt(now()->subDays(7))) {
+                throw new RuleViolation('occurred_at_invalid', 'The event time is too far in the future or more than 7 days old.');
+            }
+        }
         $type = $event['event_type'];
         if (! in_array($type, self::TYPES, true)) {
             throw str_starts_with($type, 'payment.')
@@ -126,16 +138,20 @@ class SyncService
             return $this->orderCreated($device, $branch, $user, $event, $hash, $p);
         }
 
-        // Every other event works on an order this sync created; refuse it when an earlier one was not applied.
-        $blocked = SyncEvent::query()->where('client_order_id', $p['client_order_id'])
-            ->where(fn ($q) => $q->where('status', 'rejected')->orWhereRaw("(result->>'applied')::boolean = false"))->exists();
+        // Every other event depends on the order existing and on no open conflict for it (m6-spec: dependency_failed;
+        // docs/decisions.md "Offline sync"). A rejection that leaves the order intact (e.g. line_already_voided) does not block.
         $order = Order::query()->where('branch_id', $branch->id)->where('client_order_id', $p['client_order_id'])->lockForUpdate()->first();
+        // Only an open conflict whose change did not go in (version_conflict, held cash) blocks; price_changed applied the line.
+        $blocked = $order && SyncConflict::query()->where('branch_id', $branch->id)->where('order_id', $order->id)->where('resolution_status', 'open')
+            ->whereHas('event', fn ($q) => $q->whereRaw("(result->>'applied')::boolean = false"))->exists();
         if ($blocked || ! $order) {
             throw new RuleViolation('dependency_failed', 'An earlier event for this order was not applied.');
         }
 
-        // Version check: the order must be as this device's last applied event left it (§8.3 "same order edited on multiple devices").
-        $last = SyncEvent::query()->where('client_order_id', $p['client_order_id'])->whereRaw("(result->>'applied')::boolean = true")
+        // Version check: the order must be as the last applied event (or last resolved conflict) left it (§8.3 "same order edited on multiple devices").
+        $resolved = SyncConflict::query()->where('branch_id', $branch->id)->where('order_id', $order->id)->where('resolution_status', '!=', 'open')->select('event_id');
+        $last = SyncEvent::query()->where('branch_id', $branch->id)->where('client_order_id', $p['client_order_id'])
+            ->where(fn ($q) => $q->whereRaw("(result->>'applied')::boolean = true")->orWhereIn('id', $resolved))
             ->orderByDesc('id')->first();
         $expected = (int) ($last?->result['version'] ?? 0);
         if ($order->version !== $expected) {

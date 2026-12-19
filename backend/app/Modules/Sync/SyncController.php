@@ -5,7 +5,9 @@ namespace App\Modules\Sync;
 use App\Core\Audit\Audit;
 use App\Core\Authorization\Access;
 use App\Core\Http\ApiResponse;
+use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
+use App\Modules\Business\TaxProfile;
 use App\Modules\Menu\BranchMenuController;
 use App\Modules\Pos\PosService;
 use App\Modules\Tables\DiningTable;
@@ -60,6 +62,10 @@ class SyncController
         if ($device->status !== 'active') {
             throw new AuthorizationException('This device has been revoked.');
         }
+        // A device belongs to the user who registered it (docs/decisions.md "Offline sync"); a shared till re-registers per login.
+        if ($device->user_id !== $request->user()->id) {
+            throw new RuleViolation('device_not_owned', 'This device is registered to another user. Register it again after signing in.', 403);
+        }
         $this->access->authorizeBranch($request->user(), 'pos.offline', $branch);
 
         return [$device, $branch];
@@ -83,7 +89,8 @@ class SyncController
         return ApiResponse::ok([
             'branch_id' => $branch->id, 'device_id' => $device->id, 'full' => true, 'cursor' => now()->toIso8601ZuluString('microsecond'),
             'menu' => $menu,
-            'tax_profiles' => $branch->taxProfiles()->where('is_active', true)->orderBy('tax_name')->get(),
+            'tax_profiles' => $branch->taxProfiles()->where('is_active', true)->orderBy('tax_name')->get()
+                ->map(fn (TaxProfile $t) => self::presentTax($t))->all(),
             'tables' => $tables,
             'payment_methods' => ['cash'],
             'cashier_limits' => ['discount_approval_percent' => (float) config('rms.pos.discount_approval_percent', 10)],
@@ -99,6 +106,7 @@ class SyncController
             'events' => ['required', 'array', 'min:1', 'max:100'],
             'events.*.event_uuid' => ['required', 'uuid', 'distinct'],
             'events.*.event_type' => ['required', 'string', 'max:40'],
+            'events.*.user_id' => ['nullable', 'uuid'],
             'events.*.occurred_at' => ['nullable', 'date'],
             'events.*.payload' => ['present', 'array'],
         ]);
@@ -147,6 +155,15 @@ class SyncController
         });
 
         return ApiResponse::ok(self::present($model->refresh()->load(['device', 'event'])), 'Conflict resolved');
+    }
+
+    /** The tax profile fields a device needs to price offline; no timestamps or internal columns. */
+    public static function presentTax(TaxProfile $t): array
+    {
+        return [
+            'id' => $t->id, 'tax_name' => $t->tax_name, 'rate' => $t->rate, 'tax_type' => $t->tax_type,
+            'is_inclusive' => $t->is_inclusive, 'is_active' => $t->is_active,
+        ];
     }
 
     public static function present(SyncConflict $c): array

@@ -28,7 +28,7 @@ export default function KdsLayout({ title, subtitle, centre, right, children, mu
               <div className="absolute right-0 z-40 mt-2 w-48 overflow-hidden rounded-md bg-slate-700 text-sm shadow-xl" role="menu">
                 {onToggleMute && <button role="menuitem" className="block w-full px-4 py-3 text-left hover:bg-slate-600" onClick={() => { setMenu(false); onToggleMute() }}>{muted ? 'Turn sound on' : 'Mute sound'}</button>}
                 {me && (me.permissions.some((p) => !p.startsWith('kds.'))) && <button role="menuitem" className="block w-full px-4 py-3 text-left hover:bg-slate-600" onClick={() => navigate('/admin')}>Back to admin</button>}
-                <button role="menuitem" className="block w-full px-4 py-3 text-left hover:bg-slate-600" onClick={async () => { disconnectRealtime(); await logout(); navigate('/login') }}>Sign out</button>
+                <button role="menuitem" className="block w-full px-4 py-3 text-left hover:bg-slate-600" onClick={async () => { if (!(await logout())) return; disconnectRealtime(); navigate('/login') }}>Sign out</button>
               </div>
             )}
           </span>

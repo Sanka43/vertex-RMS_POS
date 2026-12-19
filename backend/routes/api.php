@@ -144,7 +144,7 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
         Route::post('/sync/devices', [SyncController::class, 'register'])->middleware('permission:pos.offline');
         Route::delete('/sync/devices/{device}', [SyncController::class, 'revoke'])->middleware('permission:pos.offline')->whereUuid('device');
         Route::get('/sync/pull', [SyncController::class, 'pull'])->middleware('permission:pos.offline');
-        Route::post('/sync/push', [SyncController::class, 'push'])->middleware('permission:pos.offline');
+        Route::post('/sync/push', [SyncController::class, 'push'])->middleware(['permission:pos.offline', 'throttle:sync-push']);
         Route::get('/sync/conflicts', [SyncController::class, 'conflicts'])->middleware('permission:sync.conflicts.manage');
         Route::post('/sync/conflicts/{conflict}/resolve', [SyncController::class, 'resolve'])->middleware('permission:sync.conflicts.manage')->whereUuid('conflict');
         // M5 kitchen display (docs/m5-spec.md section 5). Branch scope is checked in the controllers; no DELETE routes.

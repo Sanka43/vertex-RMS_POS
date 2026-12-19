@@ -17,6 +17,29 @@ const outcome = (r: PushResult): Applied => (r.status === 'duplicate' ? r.origin
 
 export type SyncState = { online: boolean; syncing: boolean; pending: number; problems: QueuedEvent[]; lastError: string | null; lastSyncAt: string | null }
 
+/** Labels for the server's per-event rejection codes. */
+const PROBLEM_LABELS: Record<string, string> = {
+  user_mismatch: 'Made by another cashier',
+  occurred_at_invalid: 'Sale time is invalid',
+}
+export const problemLabel = (e: QueuedEvent) => (e.error_code && PROBLEM_LABELS[e.error_code]) || e.error_code || e.status
+
+/** The signed-in user. Only their events are counted and pushed. */
+let userId: string | null = null
+export function setSyncUser(id: string | null) {
+  if (userId === id) return
+  userId = id
+  void refreshCounts()
+  if (id) void syncNow()
+}
+
+const mine = (events: QueuedEvent[]) => events.filter((e) => userId !== null && e.user_id === userId)
+
+/** Offline sales (orders) of the signed-in user with events not yet synced. */
+export async function pendingCount() {
+  return new Set(mine(await allEvents()).filter((e) => e.status === 'pending').map((e) => e.payload.client_order_id ?? e.event_uuid)).size
+}
+
 let state: SyncState = { online: navigator.onLine, syncing: false, pending: 0, problems: [], lastError: null, lastSyncAt: null }
 const listeners = new Set<(s: SyncState) => void>()
 
@@ -32,16 +55,22 @@ export function subscribe(listener: (s: SyncState) => void) {
 }
 
 export async function refreshCounts() {
-  const events = await allEvents()
+  const events = mine(await allEvents())
   set({ pending: events.filter((e) => e.status === 'pending').length, problems: events.filter((e) => e.status === 'conflict' || e.status === 'rejected') })
 }
 
-/** Registers this browser as a sync device for the branch once, and remembers the id. */
+type SavedDevice = { device_id: string; user_id: string }
+
+/**
+ * Registers this browser as a sync device for the branch and remembers it. A device belongs to the
+ * user who registered it, so a saved device of another user (or an old id-only entry) is replaced.
+ */
 async function deviceFor(branchId: string): Promise<string> {
-  const known = await kvGet<string>(`device:${branchId}`)
-  if (known) return known
+  if (!userId) throw new Error('Sign in to sync.')
+  const known = await kvGet<SavedDevice | string>(`device:${branchId}`)
+  if (known && typeof known === 'object' && known.user_id === userId) return known.device_id
   const { device_id } = await api<{ device_id: string }>('/sync/devices', { method: 'POST', body: { branch_id: branchId, name: `Web POS ${navigator.platform || ''}`.trim() } })
-  await kvSet(`device:${branchId}`, device_id)
+  await kvSet(`device:${branchId}`, { device_id, user_id: userId } satisfies SavedDevice)
   return device_id
 }
 
@@ -73,10 +102,12 @@ export async function queueSale(branchId: string, sale: {
   totals: { tax_total: string; grand_total: string }
   send: boolean; cash: { amount: string; tendered: string }
 }) {
+  if (!userId) throw new Error('Sign in to queue an offline sale.')
+  const user_id = userId
   const now = new Date().toISOString()
   const clientOrderId = crypto.randomUUID()
   const ev = (event_type: EventType, payload: Record<string, unknown>): QueuedEvent =>
-    ({ event_uuid: crypto.randomUUID(), branch_id: branchId, event_type, occurred_at: now, payload: { client_order_id: clientOrderId, ...payload }, status: 'pending' })
+    ({ event_uuid: crypto.randomUUID(), branch_id: branchId, user_id, event_type, occurred_at: now, payload: { client_order_id: clientOrderId, ...payload }, status: 'pending' })
   const events = [
     ev('order.created', { branch_id: branchId, ...sale.order, ...sale.totals }),
     ...sale.lines.map((l) => ev('order.item_added', { client_line_id: crypto.randomUUID(), ...l })),
@@ -101,7 +132,7 @@ export function syncNow(): Promise<void> {
 
 async function push() {
   clearTimeout(timer)
-  const pending = (await allEvents()).filter((e) => e.status === 'pending')
+  const pending = mine(await allEvents()).filter((e) => e.status === 'pending')
   if (!pending.length) { failures = 0; await refreshCounts(); return }
   set({ syncing: true })
   try {
@@ -112,7 +143,7 @@ async function push() {
         const batch = queue.slice(i, i + 100)
         const res = await api<{ results: PushResult[] } | PushResult[]>('/sync/push', {
           method: 'POST',
-          body: { device_id, events: batch.map(({ event_uuid, event_type, occurred_at, payload }) => ({ event_uuid, event_type, occurred_at, payload })) },
+          body: { device_id, events: batch.map(({ event_uuid, user_id, event_type, occurred_at, payload }) => ({ event_uuid, user_id, event_type, occurred_at, payload })) },
         })
         const results = Array.isArray(res) ? res : res.results
         for (const r of results) {

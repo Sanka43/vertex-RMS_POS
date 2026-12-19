@@ -25,3 +25,11 @@ Defaults chosen for the open items in spec §19. Change here first, then in code
 ## Environment
 
 Local development is native Windows: database queue and cache, no Redis. Production uses Redis.
+
+## Offline sync
+
+- A sync device belongs to the user who registered it. Pull and push from any other user get 403 `device_not_owned`. A shared till re-registers on each login (one device row per user session).
+- Each pushed event carries the `user_id` of the cashier who made it; an event whose `user_id` is missing or differs from the signed-in user is rejected (`user_mismatch`).
+- `occurred_at` may be at most 5 minutes in the future and at most 7 days old; otherwise the event is rejected (`occurred_at_invalid`).
+- `/sync/push` is limited to 30 requests a minute per user and tenant.
+- `dependency_failed` blocks a later event for an order only when that order was never created (its `order.created` was rejected or missing) or the order has an open conflict whose change was not applied (`version_conflict`, held cash `total_mismatch`). Rejections that leave the order intact (e.g. a duplicate `line_already_voided`) do not block, and a conflict a manager has accepted or voided stops blocking; its stored version becomes the new baseline for the version check.

@@ -28,6 +28,11 @@ class AppServiceProvider extends ServiceProvider
             fn ($token, bool $isValid) => $isValid && $token->tokenable?->status === 'active'
         );
 
+        // Offline sync push: 30 batches a minute per user and tenant (docs/m6-spec.md).
+        RateLimiter::for('sync-push', fn (Request $request) => Limit::perMinute(30)->by(implode('|', [
+            'sync-push', $request->header('X-Tenant', $request->getHost()), $request->user()?->id ?? $request->ip(),
+        ])));
+
         RateLimiter::for('login', function (Request $request) {
             $tenant = $request->header('X-Tenant', $request->getHost());
 
