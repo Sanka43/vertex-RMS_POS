@@ -26,9 +26,23 @@ class PlatformCatalogSeeder extends Seeder
         'standard' => ['Standard', ['foundation', 'menu', 'tables', 'pos', 'kds', 'inventory', 'customers', 'reports']],
     ];
 
+    /** Platform operator permissions (docs/m8-spec.md); `name` holds the code. */
+    private const PLATFORM_PERMISSIONS = [
+        'platform.tenants.view' => 'View tenants',
+        'platform.tenants.manage' => 'Create tenants, change status, plan and modules',
+        'platform.plans.view' => 'View plans and modules',
+        'platform.audit.view' => 'View the platform audit log',
+    ];
+
+    private const PLATFORM_ROLES = [
+        'Platform Admin' => ['platform.tenants.view', 'platform.tenants.manage', 'platform.plans.view', 'platform.audit.view'],
+        'Platform Support' => ['platform.tenants.view', 'platform.plans.view', 'platform.audit.view'],
+    ];
+
     public function run(): void
     {
         $db = DB::connection('control');
+        $this->platformAccess($db);
 
         foreach (self::MODULES as $code => [$name]) {
             $this->upsert($db, 'platform_modules', $code, ['name' => $name]);
@@ -49,6 +63,25 @@ class PlatformCatalogSeeder extends Seeder
             $planId = $db->table('subscription_plans')->where('code', $code)->value('id');
             foreach ($modules as $module) {
                 $db->table('plan_modules')->insertOrIgnore(['plan_id' => $planId, 'module_id' => $moduleIds[$module]]);
+            }
+        }
+    }
+
+    private function platformAccess(Connection $db): void
+    {
+        foreach ([['platform_permissions', self::PLATFORM_PERMISSIONS], ['platform_roles', array_map(fn () => null, self::PLATFORM_ROLES)]] as [$table, $rows]) {
+            foreach ($rows as $name => $description) {
+                if (! $db->table($table)->where('name', $name)->exists()) {
+                    $db->table($table)->insert(['id' => (string) Str::uuid7(), 'name' => $name, 'description' => $description, 'created_at' => now(), 'updated_at' => now()]);
+                }
+            }
+        }
+        $permissionIds = $db->table('platform_permissions')->pluck('id', 'name');
+
+        foreach (self::PLATFORM_ROLES as $role => $codes) {
+            $roleId = $db->table('platform_roles')->where('name', $role)->value('id');
+            foreach ($codes as $code) {
+                $db->table('platform_role_permissions')->insertOrIgnore(['role_id' => $roleId, 'permission_id' => $permissionIds[$code]]);
             }
         }
     }

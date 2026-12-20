@@ -3,10 +3,14 @@
 use App\Core\Authentication\AuthController;
 use App\Core\Http\ApiResponse;
 use App\Core\Licensing\Entitlements;
+use App\Core\Platform\PlatformAuthController;
+use App\Core\Platform\PlatformCatalogController;
+use App\Core\Platform\PlatformTenantController;
 use App\Core\Tenant\TenantManager;
 use App\Modules\Business\BranchController;
 use App\Modules\Business\BusinessController;
 use App\Modules\Business\TaxProfileController;
+use App\Modules\Customers\CustomerController;
 use App\Modules\Inventory\InventoryController;
 use App\Modules\Kitchen\StationController;
 use App\Modules\Kitchen\TicketController;
@@ -19,6 +23,8 @@ use App\Modules\Pos\OrderController;
 use App\Modules\Pos\PaymentController;
 use App\Modules\Pos\ReceiptController;
 use App\Modules\Pos\RefundController;
+use App\Modules\Reports\DashboardController;
+use App\Modules\Reports\ReportController;
 use App\Modules\Sync\SyncController;
 use App\Modules\Tables\FloorController;
 use App\Modules\Tables\TableController;
@@ -28,6 +34,27 @@ use App\Modules\Users\UserController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', fn () => ApiResponse::ok(['status' => 'up']));
+
+// M8 platform console (docs/m8-spec.md): control plane only, no `tenant` middleware, own `platform` guard.
+Route::prefix('platform')->group(function () {
+    Route::post('/auth/login', [PlatformAuthController::class, 'login'])->middleware('throttle:platform-login');
+
+    Route::middleware(['auth:platform', 'throttle:120,1'])->group(function () {
+        Route::get('/auth/me', [PlatformAuthController::class, 'me']);
+        Route::post('/auth/logout', [PlatformAuthController::class, 'logout']);
+
+        Route::get('/tenants', [PlatformTenantController::class, 'index'])->middleware('platform.permission:platform.tenants.view');
+        Route::post('/tenants', [PlatformTenantController::class, 'store'])->middleware('platform.permission:platform.tenants.manage');
+        Route::get('/tenants/{tenant}', [PlatformTenantController::class, 'show'])->middleware('platform.permission:platform.tenants.view')->whereUuid('tenant');
+        Route::post('/tenants/{tenant}/status', [PlatformTenantController::class, 'status'])->middleware('platform.permission:platform.tenants.manage')->whereUuid('tenant');
+        Route::put('/tenants/{tenant}/plan', [PlatformTenantController::class, 'plan'])->middleware('platform.permission:platform.tenants.manage')->whereUuid('tenant');
+        Route::put('/tenants/{tenant}/modules', [PlatformTenantController::class, 'modules'])->middleware('platform.permission:platform.tenants.manage')->whereUuid('tenant');
+
+        Route::get('/plans', [PlatformCatalogController::class, 'plans'])->middleware('platform.permission:platform.plans.view');
+        Route::get('/modules', [PlatformCatalogController::class, 'modules'])->middleware('platform.permission:platform.plans.view');
+        Route::get('/audit', [PlatformCatalogController::class, 'audit'])->middleware('platform.permission:platform.audit.view');
+    });
+});
 
 Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
     // Public: what a login screen needs before anyone has signed in.
@@ -184,6 +211,29 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
             Route::get('/branches/{branch}/stock/movements', [InventoryController::class, 'movements'])->middleware('permission:inventory.view')->whereUuid($b);
             Route::get('/branches/{branch}/stock/low', [InventoryController::class, 'low'])->middleware('permission:inventory.view')->whereUuid($b);
             Route::get('/branches/{branch}/stock/summary', [InventoryController::class, 'summary'])->middleware('permission:inventory.view')->whereUuid($b);
+        });
+
+        // M8 customers (docs/m8-spec.md). Business is resolved from the caller's grants in CustomerController.
+        Route::middleware('module:customers')->group(function () {
+            Route::get('/customers', [CustomerController::class, 'index'])->middleware('permission:customers.view');
+            Route::post('/customers', [CustomerController::class, 'store'])->middleware('permission:customers.manage');
+            Route::get('/customers/{customer}', [CustomerController::class, 'show'])->middleware('permission:customers.view')->whereUuid('customer');
+            Route::patch('/customers/{customer}', [CustomerController::class, 'update'])->middleware('permission:customers.manage')->whereUuid('customer');
+            Route::put('/customers/{customer}/consent', [CustomerController::class, 'consent'])->middleware('permission:customers.manage')->whereUuid('customer');
+            Route::post('/customers/{customer}/anonymise', [CustomerController::class, 'anonymise'])->middleware('permission:customers.erase')->whereUuid('customer');
+        });
+
+        // M8 reports and dashboard (docs/m8-spec.md). Branch scope is checked in ReportScope; reports never write.
+        Route::middleware('module:reports')->group(function () {
+            Route::middleware('permission:reports.view')->group(function () {
+                foreach (['sales-summary' => 'salesSummary', 'sales-by-item' => 'salesByItem', 'sales-by-category' => 'salesByCategory',
+                    'sales-by-hour' => 'salesByHour', 'payments' => 'payments', 'tax' => 'tax', 'voids-refunds' => 'voidsRefunds',
+                    'cashiers' => 'cashiers', 'stock' => 'stock'] as $path => $method) {
+                    Route::get("/reports/{$path}", [ReportController::class, $method]);
+                }
+            });
+            Route::get('/dashboard', [DashboardController::class, 'show'])->middleware('permission:dashboard.view');
+            Route::get('/dashboard/branches', [DashboardController::class, 'branches'])->middleware('permission:dashboard.view');
         });
     });
 });

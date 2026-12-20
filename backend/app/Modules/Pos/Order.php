@@ -3,6 +3,7 @@
 namespace App\Modules\Pos;
 
 use App\Core\Tenant\TenantModel;
+use App\Modules\Customers\Customer;
 use App\Modules\Tables\DiningTable;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -23,6 +24,11 @@ class Order extends TenantModel
     public function lines(): HasMany
     {
         return $this->hasMany(OrderLine::class)->orderBy('created_at')->orderBy('id');
+    }
+
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
     }
 
     public function table(): BelongsTo

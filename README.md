@@ -31,6 +31,6 @@ Checks: `php artisan test`, `vendor\bin\pint --test` (backend); `npm run lint`, 
 - [x] M4 POS: orders, bills, split payments, refunds, receipts ([spec](docs/m4-spec.md))
 - [x] M5 Kitchen display, stations, realtime ([spec](docs/m5-spec.md))
 - [x] M6 Offline POS: PWA, sync, conflicts ([spec](docs/m6-spec.md))
-- [ ] M7 Inventory — in progress ([spec](docs/m7-spec.md))
-- [ ] M8 Customers and reports
+- [x] M7 Inventory: stock, deduction on pay, refund restock, low stock ([spec](docs/m7-spec.md))
+- [x] M8 Customers, reports, dashboard, platform admin ([spec](docs/m8-spec.md))
 - [ ] M9 Backup, deployment, security review

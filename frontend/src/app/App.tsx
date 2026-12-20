@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { Link, Navigate, Route, Routes } from 'react-router-dom'
-import AdminLayout, { AdminHome, Guard } from '../features/admin/AdminLayout'
+import AdminLayout, { AdminDashboard, AdminHome, Guard } from '../features/admin/AdminLayout'
 const AuditLogPage = lazy(() => import('../features/admin/AuditLogPage'))
 const BranchesPage = lazy(() => import('../features/admin/BranchesPage'))
 const TaxPage = lazy(() => import('../features/admin/TaxPage'))
@@ -27,6 +27,10 @@ const AdjustPage = lazy(() => import('../features/inventory/AdjustPage'))
 const InventoryGate = lazy(() => import('../features/inventory/InventoryGate'))
 const ConflictsPage = lazy(() => import('../features/admin/ConflictsPage'))
 const OfflineSale = lazy(() => import('../features/pos/offline/OfflineSale'))
+const CustomersPage = lazy(() => import('../features/customers/CustomersPage'))
+const CustomerDetailPage = lazy(() => import('../features/customers/CustomerDetailPage'))
+const ReportsPage = lazy(() => import('../features/reports/ReportsPage'))
+const PlatformApp = lazy(() => import('../features/platform/PlatformApp'))
 
 function NotBuilt({ name }: { name: string }) {
   return (
@@ -48,6 +52,7 @@ export default function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/admin" element={<RequireAuth><AdminLayout /></RequireAuth>}>
             <Route index element={<AdminHome />} />
+            <Route path="dashboard" element={<Guard permission="dashboard.view" module="reports"><AdminDashboard /></Guard>} />
             <Route path="branches" element={<Guard permission="branches.view"><BranchesPage /></Guard>} />
             <Route path="tax" element={<Guard permission="branches.view"><TaxPage /></Guard>} />
             <Route path="menu" element={<Guard permission="menu.view"><MenuPage /></Guard>} />
@@ -65,6 +70,10 @@ export default function App() {
             <Route path="inventory/adjust" element={<Guard permission="inventory.adjust"><InventoryGate><AdjustPage /></InventoryGate></Guard>} />
             <Route path="sync-conflicts" element={<Guard permission="sync.conflicts.manage"><ConflictsPage /></Guard>} />
             <Route path="audit" element={<Guard permission="audit.view"><AuditLogPage /></Guard>} />
+            <Route path="customers" element={<Guard permission="customers.view" module="customers"><CustomersPage /></Guard>} />
+            <Route path="customers/:customerId" element={<Guard permission="customers.view" module="customers"><CustomerDetailPage /></Guard>} />
+            <Route path="reports" element={<Guard permission="reports.view" module="reports"><ReportsPage /></Guard>} />
+            <Route path="reports/:report" element={<Guard permission="reports.view" module="reports"><ReportsPage /></Guard>} />
           </Route>
           <Route path="/pos/receipt/:billId" element={<RequireAuth><Guard permission="orders.view"><ReceiptPage /></Guard></RequireAuth>} />
           <Route path="/pos" element={<RequireAuth><Guard permission="orders.view"><PosLayout /></Guard></RequireAuth>}>
@@ -76,7 +85,7 @@ export default function App() {
           </Route>
           <Route path="/kds" element={<RequireAuth><Guard permission="kds.view"><StationPicker /></Guard></RequireAuth>} />
           <Route path="/kds/:stationId" element={<RequireAuth><Guard permission="kds.view"><TicketBoard /></Guard></RequireAuth>} />
-          <Route path="/platform/*" element={<NotBuilt name="Platform" />} />
+          <Route path="/platform/*" element={<PlatformApp />} />
           <Route path="*" element={<NotBuilt name="Page not found" />} />
         </Routes>
         </Suspense>

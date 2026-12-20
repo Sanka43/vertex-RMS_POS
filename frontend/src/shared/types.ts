@@ -134,7 +134,7 @@ export type Refund = {
 
 export type Order = {
   id: string; branch_id: string; order_number: string; business_date: string; order_type: OrderType
-  table: { id: string; code: string } | null; guest_count: number | null; customer_name: string | null; customer_phone: string | null
+  table: { id: string; code: string } | null; guest_count: number | null; customer_id?: string | null; customer_name: string | null; customer_phone: string | null
   note: string | null; status: OrderStatus; version: number; currency_code: string
   subtotal: string; discount_total: string; service_charge_total: string; tax_total: string; grand_total: string
   paid_total: string; refunded_total: string; discount: Discount; totals_are_estimate?: boolean

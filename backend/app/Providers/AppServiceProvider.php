@@ -3,9 +3,11 @@
 namespace App\Providers;
 
 use App\Core\Authentication\PersonalAccessToken;
+use App\Core\Platform\PlatformGuard;
 use App\Core\Tenant\TenantManager;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -32,6 +34,13 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('sync-push', fn (Request $request) => Limit::perMinute(30)->by(implode('|', [
             'sync-push', $request->header('X-Tenant', $request->getHost()), $request->user()?->id ?? $request->ip(),
         ])));
+
+        // M8 platform console: own guard on the control DB; 5 logins/min per IP+email.
+        Auth::viaRequest('platform-token', new PlatformGuard);
+        RateLimiter::for('platform-login', fn (Request $request) => [
+            Limit::perMinute(5)->by('platform|'.Str::lower((string) $request->input('email')).'|'.$request->ip()),
+            Limit::perMinute(20)->by('platform-ip|'.$request->ip()),
+        ]);
 
         RateLimiter::for('login', function (Request $request) {
             $tenant = $request->header('X-Tenant', $request->getHost());

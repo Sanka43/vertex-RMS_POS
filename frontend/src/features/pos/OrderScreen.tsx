@@ -7,6 +7,7 @@ import { useKitchenChannel } from '../../shared/realtime'
 import type { BranchMenu, BranchMenuItem, Discount, KitchenTicket, ModifierGroup, Order, OrderLine, PosFloor, SendResult } from '../../shared/types'
 import ConnectionPill from '../kds/ConnectionPill'
 import { Badge, Button, ConfirmModal, Field, FormError, Input, Modal, MoneyInput, Notice, Status, Textarea } from '../../shared/ui'
+import CustomerChip from '../customers/CustomerChip'
 import PayModal from './PayModal'
 import { ReasonField } from './ReasonField'
 import { cents, newKey, orderGoneMessage, fromCents, ORDER_STATUS, orderTypeText, posErrorText, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
@@ -221,6 +222,7 @@ export default function OrderScreen() {
             <div>
               <p className="text-lg font-semibold">#<span className="font-mono">{order.order_number}</span></p>
               <p className="text-sm text-slate-600">{orderTypeText(order)}</p>
+              <CustomerChip branchId={branchId} order={order} canEdit={canManage && (order.status === 'open' || order.status === 'billed')} onChanged={applyOrder} />
             </div>
             <div className="flex items-center gap-2">
               {can('kds.view') && <ConnectionPill small mode={kitchen.mode} denied={kitchen.denied} lastUpdate={kitchen.lastUpdate} />}

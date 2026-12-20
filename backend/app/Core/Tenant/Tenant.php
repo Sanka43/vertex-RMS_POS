@@ -41,9 +41,9 @@ class Tenant extends Model
     }
 
     /** The only way a tenant's status changes: checked transition plus history row. */
-    public function transitionTo(TenantStatus $new, ?string $reason = null): void
+    public function transitionTo(TenantStatus $new, ?string $reason = null, ?string $changedBy = null): void
     {
-        $this->getConnection()->transaction(function () use ($new, $reason) {
+        $this->getConnection()->transaction(function () use ($new, $reason, $changedBy) {
             $current = static::query()->lockForUpdate()->findOrFail($this->id)->status;
 
             if (! $current->canBecome($new)) {
@@ -57,6 +57,7 @@ class Tenant extends Model
                 'old_status' => $current->value,
                 'new_status' => $new->value,
                 'reason' => $reason,
+                'changed_by' => $changedBy,
             ]);
         });
     }

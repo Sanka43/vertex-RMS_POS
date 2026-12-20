@@ -4,12 +4,15 @@ export class ApiError extends Error {
   readonly code: string
   readonly status: number
   readonly fields: FieldErrors
+  /** `error.details` of a rule refusal (e.g. phone_taken carries customer_id). */
+  readonly details: Record<string, unknown>
 
-  constructor(code: string, message: string, status: number, fields: FieldErrors = {}) {
+  constructor(code: string, message: string, status: number, fields: FieldErrors = {}, details: Record<string, unknown> = {}) {
     super(message)
     this.code = code
     this.status = status
     this.fields = fields
+    this.details = details
   }
 }
 
@@ -34,43 +37,91 @@ export function writeSession(session: Session | null) {
   else localStorage.removeItem(SESSION_KEY)
 }
 
+const PLATFORM_KEY = 'rms.platform.session'
+
+/** Platform console token (m8-spec Frontend 5/6): own storage key, never sent to tenant routes. */
+export type PlatformSession = { token: string; expiresAt: string }
+
+export function readPlatformSession(): PlatformSession | null {
+  try {
+    const session = JSON.parse(localStorage.getItem(PLATFORM_KEY) ?? 'null') as PlatformSession | null
+    if (!session || new Date(session.expiresAt).getTime() <= Date.now()) return null
+    return session
+  } catch {
+    return null
+  }
+}
+
+export function writePlatformSession(session: PlatformSession | null) {
+  if (session) localStorage.setItem(PLATFORM_KEY, JSON.stringify(session))
+  else localStorage.removeItem(PLATFORM_KEY)
+}
+
 let onUnauthorized: (() => void) | null = null
+let onPlatformUnauthorized: (() => void) | null = null
+
+export function setPlatformUnauthorizedHandler(handler: (() => void) | null) {
+  onPlatformUnauthorized = handler
+}
 
 /** Called when the server rejects the saved token, so the app can return to the login page. */
 export function setUnauthorizedHandler(handler: (() => void) | null) {
   onUnauthorized = handler
 }
 
-type ApiInit = Omit<RequestInit, 'body'> & { tenant?: string; body?: unknown; query?: Record<string, string | number | undefined> }
+type QueryValue = string | number | undefined | string[]
+type ApiInit = Omit<RequestInit, 'body'> & {
+  tenant?: string; body?: unknown; query?: Record<string, QueryValue>
+  /** Platform console call: /api/v1/platform, platform token, no X-Tenant. */
+  platform?: boolean
+}
 
-async function request<T>(path: string, init: ApiInit): Promise<{ data: T; meta: Record<string, unknown> }> {
-  const session = readSession()
+function prepare(path: string, init: ApiInit) {
   const headers = new Headers(init.headers)
   headers.set('Accept', 'application/json')
   if (init.body !== undefined) headers.set('Content-Type', 'application/json')
-  const tenant = init.tenant ?? session?.tenant
-  if (tenant) headers.set('X-Tenant', tenant)
-  if (session && !init.tenant) headers.set('Authorization', `Bearer ${session.token}`)
+  let unauthorized: (() => void) | null = null
+  if (init.platform) {
+    const platform = readPlatformSession()
+    if (platform) { headers.set('Authorization', `Bearer ${platform.token}`); unauthorized = onPlatformUnauthorized }
+  } else {
+    const session = readSession()
+    const tenant = init.tenant ?? session?.tenant
+    if (tenant) headers.set('X-Tenant', tenant)
+    if (session && !init.tenant) { headers.set('Authorization', `Bearer ${session.token}`); unauthorized = onUnauthorized }
+  }
 
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(init.query ?? {})) {
-    if (value !== undefined && value !== '') params.set(key, String(value))
+    if (Array.isArray(value)) value.forEach((v) => params.append(`${key}[]`, v))
+    else if (value !== undefined && value !== '') params.set(key, String(value))
   }
-  const url = `/api/v1${path}${params.size ? `?${params}` : ''}`
+  const url = `/api/v1${init.platform ? '/platform' : ''}${path}${params.size ? `?${params}` : ''}`
+  return { url, headers, unauthorized }
+}
 
-  let response: Response
+async function send(url: string, headers: Headers, init: ApiInit): Promise<Response> {
+  const { platform: _platform, tenant: _tenant, query: _query, ...rest } = init
   try {
-    response = await fetch(url, { ...init, headers, body: init.body === undefined ? undefined : JSON.stringify(init.body) })
+    return await fetch(url, { ...rest, headers, body: init.body === undefined ? undefined : JSON.stringify(init.body) })
   } catch {
     throw new ApiError('network_error', 'The server could not be reached. Check your connection and try again.', 0)
   }
-  const body = await response.json().catch(() => null)
+}
 
-  if (!response.ok || !body?.success) {
-    if (response.status === 401 && session && !init.tenant) onUnauthorized?.()
-    const fields = body?.error?.code === 'validation_failed' ? (body.error.details ?? {}) : {}
-    throw new ApiError(body?.error?.code ?? 'network_error', body?.message ?? 'The server could not be reached.', response.status, fields)
-  }
+function fail(response: Response, body: { message?: string; error?: { code?: string; details?: Record<string, unknown> } } | null, unauthorized: (() => void) | null): never {
+  if (response.status === 401) unauthorized?.()
+  const code = body?.error?.code ?? 'network_error'
+  const details = body?.error?.details ?? {}
+  const fields = code === 'validation_failed' ? (details as FieldErrors) : {}
+  throw new ApiError(code, body?.message ?? 'The server could not be reached.', response.status, fields, code === 'validation_failed' ? {} : details)
+}
+
+async function request<T>(path: string, init: ApiInit): Promise<{ data: T; meta: Record<string, unknown> }> {
+  const { url, headers, unauthorized } = prepare(path, init)
+  const response = await send(url, headers, init)
+  const body = await response.json().catch(() => null)
+  if (!response.ok || !body?.success) fail(response, body, unauthorized)
 
   return { data: body.data as T, meta: body.meta ?? {} }
 }
@@ -84,4 +135,26 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
 export async function apiPage<T>(path: string, init: ApiInit = {}): Promise<{ items: T[]; meta: PageMeta }> {
   const { data, meta } = await request<T[]>(path, init)
   return { items: data, meta: meta as unknown as PageMeta }
+}
+
+/** Downloads a file response (e.g. report CSV) through the same auth headers, then saves it in the browser. */
+export async function apiDownload(path: string, init: ApiInit = {}, fallbackName = 'download.csv'): Promise<void> {
+  const { url, headers, unauthorized } = prepare(path, init)
+  headers.set('Accept', 'text/csv, application/json')
+  const response = await send(url, headers, init)
+  if (!response.ok) fail(response, await response.json().catch(() => null), unauthorized)
+  const name = /filename="?([^";]+)"?/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? fallbackName
+  const href = URL.createObjectURL(await response.blob())
+  const a = document.createElement('a')
+  a.href = href
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(href), 1000)
+}
+
+/** Same as api(), also returning the envelope meta (reports: definition, timezone, filters). */
+export async function apiWithMeta<T>(path: string, init: ApiInit = {}): Promise<{ data: T; meta: Record<string, unknown> }> {
+  return request<T>(path, init)
 }

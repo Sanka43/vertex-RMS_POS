@@ -1,13 +1,19 @@
-import { useCallback } from 'react'
+import { lazy, useCallback } from 'react'
 import { Navigate, NavLink, Outlet } from 'react-router-dom'
 import { api } from '../../shared/api'
 import { useLoad } from '../../shared/hooks'
+import { useModule } from '../../shared/modules'
 import { useAuth } from '../../shared/use-auth'
 import { useInventoryBranch, useInventoryModule, type StockSummary } from '../inventory/inventoryShared'
+
+const DashboardPage = lazy(() => import('../dashboard/DashboardPage'))
 
 type NavItem = { to: string; label: string; permission: string; module?: string; badge?: 'low_stock' }
 
 const links: NavItem[] = [
+  { to: '/admin/dashboard', label: 'Dashboard', permission: 'dashboard.view', module: 'reports' },
+  { to: '/admin/reports', label: 'Reports', permission: 'reports.view', module: 'reports' },
+  { to: '/admin/customers', label: 'Customers', permission: 'customers.view', module: 'customers' },
   { to: '/admin/branches', label: 'Branches', permission: 'branches.view' },
   { to: '/admin/tax', label: 'Taxes & charges', permission: 'branches.view' },
   { to: '/admin/menu', label: 'Menu', permission: 'menu.view' },
@@ -25,9 +31,9 @@ const links: NavItem[] = [
 
 export default function AdminLayout() {
   const { me, can, logout } = useAuth()
-  const inventoryOn = useInventoryModule()
-  const visible = links.filter((l) => can(l.permission) && (!l.module || inventoryOn))
-  const showLow = inventoryOn && can('inventory.view')
+  const modules = useModules()
+  const visible = links.filter((l) => can(l.permission) && (!l.module || modules(l.module)))
+  const showLow = modules('inventory') && can('inventory.view')
   // Kitchen logins (kitchen display, nothing to sell or manage) land on /kds (m5-ui §1).
   if (me && can('kds.view') && !can('kds.send') && !can('orders.manage') && !can('menu.manage') && !can('users.view')) return <Navigate to="/kds" replace />
 
@@ -40,7 +46,7 @@ export default function AdminLayout() {
         </div>
         <nav aria-label="Management" className="flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col">
           {visible.map((l) => (
-            <NavLink key={l.to} end={l.to === '/admin/inventory'} to={l.to} className={({ isActive }) => `whitespace-nowrap rounded-md px-3 py-2 text-sm ${isActive ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'}`}>
+            <NavLink key={l.to} end={l.to === '/admin/inventory' || l.to === '/admin/dashboard'} to={l.to} className={({ isActive }) => `whitespace-nowrap rounded-md px-3 py-2 text-sm ${isActive ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'}`}>
               {l.label}
               {l.badge === 'low_stock' && showLow && <LowStockBadge />}
             </NavLink>
@@ -52,7 +58,7 @@ export default function AdminLayout() {
           <button className="mt-2 text-sm underline" onClick={() => void logout()}>Sign out</button>
         </div>
       </aside>
-      <main className="flex-1 p-4 md:p-8">
+      <main className="min-w-0 flex-1 p-4 md:p-8">
         <div className="mb-4 flex justify-end md:hidden">
           <button className="text-sm underline" onClick={() => void logout()}>Sign out</button>
         </div>
@@ -70,15 +76,28 @@ function LowStockBadge() {
   return n > 0 ? <span className="ml-2 rounded-full bg-amber-500 px-1.5 py-0.5 text-xs font-semibold text-white" aria-label={`${n} low`}>{n}</span> : null
 }
 
+/** Module check by code; inventory keeps its existing hook. */
+function useModules() {
+  const { me } = useAuth()
+  const inventoryOn = useInventoryModule()
+  return (code: string) => (code === 'inventory' ? inventoryOn : Array.isArray(me?.modules) && (me.modules as unknown[]).includes(code))
+}
+
+/** /admin home: the dashboard for dashboard.view with the reports module (m8-spec Frontend 4), else the first page. */
 export function AdminHome() {
   const { can } = useAuth()
-  const inventoryOn = useInventoryModule()
-  const first = links.find((l) => can(l.permission) && (!l.module || inventoryOn))
+  const modules = useModules()
+  if (can('dashboard.view') && modules('reports')) return <DashboardPage />
+  const first = links.find((l) => l.to !== '/admin/dashboard' && can(l.permission) && (!l.module || modules(l.module)))
   return first ? <Navigate to={first.to} replace /> : null
 }
 
-/** Shows the page only when the user holds the permission. */
-export function Guard({ permission, children }: { permission: string; children: React.ReactNode }) {
+export const AdminDashboard = DashboardPage
+
+/** Shows the page only when the user holds the permission (and the tenant has the module, when given). */
+export function Guard({ permission, module, children }: { permission: string; module?: string; children: React.ReactNode }) {
   const { can } = useAuth()
+  const on = useModule(module ?? '')
+  if (module && !on) return <p className="text-slate-500">This feature isn’t included in your plan.</p>
   return can(permission) ? children : <p className="text-slate-500">You do not have access to this page.</p>
 }

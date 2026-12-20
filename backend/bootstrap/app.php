@@ -4,6 +4,7 @@ use App\Core\Authorization\RequirePermission;
 use App\Core\Http\ApiResponse;
 use App\Core\Http\AssignRequestId;
 use App\Core\Licensing\RequireModule;
+use App\Core\Platform\RequirePlatformPermission;
 use App\Core\Tenant\ResolveTenant;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
@@ -28,7 +29,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withCommands([__DIR__.'/../app/Core/Console'])
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->api(prepend: [AssignRequestId::class]);
-        $middleware->alias(['tenant' => ResolveTenant::class, 'module' => RequireModule::class, 'permission' => RequirePermission::class]);
+        $middleware->alias(['tenant' => ResolveTenant::class, 'module' => RequireModule::class, 'permission' => RequirePermission::class, 'platform.permission' => RequirePlatformPermission::class]);
         // Tenant DB must be connected before auth looks up the token/user or routes bind models.
         $middleware->prependToPriorityList(before: AuthenticatesRequests::class, prepend: ResolveTenant::class);
     })

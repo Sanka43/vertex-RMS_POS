@@ -31,7 +31,7 @@ class Presenter
             'id' => $order->id, 'branch_id' => $order->branch_id, 'order_number' => $order->order_number,
             'business_date' => $order->business_date->format('Y-m-d'), 'order_type' => $order->order_type,
             'table' => $order->table ? ['id' => $order->table->id, 'code' => $order->table->code] : null,
-            'guest_count' => $order->guest_count, 'customer_name' => $order->customer_name, 'customer_phone' => $order->customer_phone,
+            'guest_count' => $order->guest_count, 'customer_id' => $order->customer_id, 'customer_name' => $order->customer_name, 'customer_phone' => $order->customer_phone,
             'note' => $order->note, 'status' => $order->status, 'version' => $order->version, 'currency_code' => $order->currency_code,
             'subtotal' => $order->subtotal, 'discount_total' => $order->discount_total, 'service_charge_total' => $order->service_charge_total,
             'tax_total' => $order->tax_total, 'grand_total' => $order->grand_total, 'paid_total' => $order->paid_total,

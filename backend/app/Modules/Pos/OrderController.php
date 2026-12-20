@@ -6,6 +6,7 @@ use App\Core\Audit\Audit;
 use App\Core\Http\ApiResponse;
 use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
+use App\Modules\Customers\CustomerService;
 use App\Modules\Kitchen\KitchenService;
 use App\Modules\Tables\DiningTable;
 use App\Modules\Tables\Floor;
@@ -18,7 +19,7 @@ use Illuminate\Validation\ValidationException;
 /** Orders and their lines (docs/m4-spec.md §5.1). */
 class OrderController
 {
-    public function __construct(private PosService $pos, private Presenter $present, private Idempotency $idempotency, private KitchenService $kitchen, private OrderActions $actions) {}
+    public function __construct(private PosService $pos, private Presenter $present, private Idempotency $idempotency, private KitchenService $kitchen, private OrderActions $actions, private CustomerService $customers) {}
 
     public static function lineRules(string $prefix = 'lines'): array
     {
@@ -76,12 +77,17 @@ class OrderController
             'note' => ['nullable', 'string', 'max:255'],
             'customer_name' => ['nullable', 'string', 'max:60'],
             'customer_phone' => ['nullable', 'string', 'max:20'],
+            'customer_id' => ['nullable', 'uuid'],
             'lines' => ['sometimes', 'array', 'max:100'],
             ...self::lineRules(),
         ]);
 
-        return $this->idempotency->run($request, 'orders.store:'.$branch->id, function () use ($branch, $data) {
+        return $this->idempotency->run($request, 'orders.store:'.$branch->id, function () use ($request, $branch, $data) {
             $order = $this->actions->open($branch, $data);
+            if ($data['customer_id'] ?? null) { // M8 POS link: the snapshot comes from the customer.
+                $this->customers->attach($request->user(), $branch, $order, $data['customer_id']);
+                $order->save();
+            }
 
             if ($data['lines'] ?? []) {
                 $this->pos->addLines($branch, $order, $data['lines']);
@@ -103,11 +109,17 @@ class OrderController
             'note' => ['sometimes', 'nullable', 'string', 'max:255'],
             'customer_name' => ['sometimes', 'nullable', 'string', 'max:60'],
             'customer_phone' => ['sometimes', 'nullable', 'string', 'max:20'],
+            'customer_id' => ['sometimes', 'nullable', 'uuid'],
         ]);
 
-        $model = PosService::db()->transaction(function () use ($branch, $order, $data) {
+        $model = PosService::db()->transaction(function () use ($request, $branch, $order, $data) {
             $model = $this->pos->lockOrder($branch, $order, $data['version']);
-            $this->pos->requireStatus($model, ['open'], 'order_not_open', 'Only open orders can be changed.');
+            // M8: a customer may also be attached to a billed order; every other change needs an open order.
+            $onlyCustomer = array_keys($data) === ['version', 'customer_id'];
+            $this->pos->requireStatus($model, $onlyCustomer ? ['open', 'billed'] : ['open'], 'order_not_open', 'Only open orders can be changed.');
+            if (array_key_exists('customer_id', $data)) {
+                $this->customers->attach($request->user(), $branch, $model, $data['customer_id']);
+            }
 
             if (array_key_exists('table_id', $data) && $data['table_id'] !== $model->table_id) {
                 if ($model->order_type !== 'dine_in') {

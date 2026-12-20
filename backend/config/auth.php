@@ -42,6 +42,10 @@ return [
             'driver' => 'session',
             'provider' => 'users',
         ],
+        // M8: platform operators, bearer tokens in control-DB platform_access_tokens (App\Core\Platform\PlatformGuard).
+        'platform' => [
+            'driver' => 'platform-token',
+        ],
     ],
 
     /*

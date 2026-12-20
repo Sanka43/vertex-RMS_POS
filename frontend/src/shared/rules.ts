@@ -1,6 +1,17 @@
 import type { ApiError } from './api'
 
 const MESSAGES: Record<string, string> = {
+  phone_taken: 'A customer with this phone number already exists.',
+  email_taken: 'A customer with this email already exists.',
+  phone_invalid: 'Enter a Sri Lankan phone number, like 077 123 4567.',
+  customer_anonymised: 'This customer was anonymised and can no longer be changed.',
+  customer_inactive: 'This customer is inactive. Pick another customer or reactivate them.',
+  range_too_large: 'Too many rows for one report. Pick fewer days or branches.',
+  tenant_slug_taken: 'That slug is already used by another tenant.',
+  provisioning_failed: 'Setting up the tenant failed. Retry it with the command shown, or check the server log.',
+  invalid_transition: 'That status change is not allowed from the current status.',
+  module_dependency_missing: 'A module needs another module the tenant does not have. Turn that one on too.',
+  plan_unknown: 'That plan does not exist.',
   category_has_items: 'This category still has items. Move or archive its items first.',
   floor_has_tables: 'This floor still has tables. Archive its tables first.',
   table_in_use: 'This table is occupied or reserved. Set it to Available or Out of service first.',

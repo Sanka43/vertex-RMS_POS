@@ -33,3 +33,16 @@ Local development is native Windows: database queue and cache, no Redis. Product
 - `occurred_at` may be at most 5 minutes in the future and at most 7 days old; otherwise the event is rejected (`occurred_at_invalid`).
 - `/sync/push` is limited to 30 requests a minute per user and tenant.
 - `dependency_failed` blocks a later event for an order only when that order was never created (its `order.created` was rejected or missing) or the order has an open conflict whose change was not applied (`version_conflict`, held cash `total_mismatch`). Rejections that leave the order intact (e.g. a duplicate `line_already_voided`) do not block, and a conflict a manager has accepted or voided stops blocking; its stored version becomes the new baseline for the version check.
+
+## Customers, reports and platform admin (M8)
+
+Report definitions and the full list of decisions are in `docs/m8-spec.md`. Added while building:
+
+- The sales summary also returns `net_after_refunds`. Voids and refunds are one row list with a `section` column.
+- Dashboard `vs_yesterday` and `vs_last_week` are change ratios, `(now - base) / base`, and null when the base is zero.
+- Customer endpoints take `business_id`; without it, the user's first allowed business is used.
+- Customer audit rows record which fields changed, never their values. Customer names and phones are stored as `[redacted]`, because audit rows cannot be edited later.
+- Removing a customer from an order also clears the name and phone copied onto that order.
+- Platform tokens last 8 hours. Resetting an operator's password ends their sessions and keeps their role unless `--role` is given.
+- Platform API responses never include raw provisioning errors; they show the failed step and the retry command.
+- A slug stays reserved when provisioning fails, so the setup can be retried.

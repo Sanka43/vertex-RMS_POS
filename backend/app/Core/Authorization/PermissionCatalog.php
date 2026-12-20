@@ -54,14 +54,24 @@ class PermissionCatalog
             'inventory.manage' => 'Create and edit stock items, units, categories, thresholds and menu stock usage',
             'inventory.adjust' => 'Post stock adjustments and opening stock',
         ],
+        'customers' => [
+            'customers.view' => 'Search and open customers',
+            'customers.manage' => 'Create and edit customers and their marketing consent',
+            'customers.erase' => 'Anonymise a customer (irreversible)',
+        ],
+        'reports' => [
+            'reports.view' => 'Sales, payments, tax, void/refund and stock reports',
+            'reports.export' => 'Download reports as CSV',
+            'dashboard.view' => 'Owner/manager dashboard',
+        ],
     ];
 
     public const OWNER = 'Owner';
 
     /** Built-in roles besides Owner, which always holds everything. */
     public const ROLES = [
-        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view', 'menu.view', 'menu.manage', 'tables.view', 'tables.manage', 'orders.view', 'orders.manage', 'orders.cancel', 'pos.discount', 'pos.discount.approve', 'payments.take', 'pos.payment.void', 'pos.refund', 'receipts.reprint', 'kds.view', 'kds.update', 'kds.stations.manage', 'kds.send', 'pos.offline', 'sync.conflicts.manage', 'inventory.view', 'inventory.manage', 'inventory.adjust'],
-        'Cashier' => ['branches.view', 'menu.view', 'tables.view', 'orders.view', 'orders.manage', 'pos.discount', 'payments.take', 'kds.view', 'kds.send', 'pos.offline'],
+        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view', 'menu.view', 'menu.manage', 'tables.view', 'tables.manage', 'orders.view', 'orders.manage', 'orders.cancel', 'pos.discount', 'pos.discount.approve', 'payments.take', 'pos.payment.void', 'pos.refund', 'receipts.reprint', 'kds.view', 'kds.update', 'kds.stations.manage', 'kds.send', 'pos.offline', 'sync.conflicts.manage', 'inventory.view', 'inventory.manage', 'inventory.adjust', 'customers.view', 'customers.manage', 'customers.erase', 'reports.view', 'reports.export', 'dashboard.view'],
+        'Cashier' => ['branches.view', 'menu.view', 'tables.view', 'orders.view', 'orders.manage', 'pos.discount', 'payments.take', 'kds.view', 'kds.send', 'pos.offline', 'customers.view', 'customers.manage'],
         'Kitchen' => ['branches.view', 'menu.view', 'orders.view', 'kds.view', 'kds.update'],
     ];
 

@@ -10,10 +10,13 @@ class Audit
 {
     private const SECRET = ['password', 'password_hash'];
 
+    /** Customer details: audit rows can never be rewritten, so anonymise could not clear them. The key stays, the value does not. */
+    private const PERSONAL = ['customer_name', 'customer_phone'];
+
     /** Call inside the same transaction as the change being recorded. */
     public static function record(string $action, Model $entity, ?array $old = null, ?array $new = null, ?string $branchId = null): void
     {
-        $clean = fn (?array $values) => $values === null ? null : json_encode(array_diff_key($values, array_flip(self::SECRET)));
+        $clean = fn (?array $values) => $values === null ? null : json_encode(self::clean($values));
 
         DB::connection('tenant')->table('audit_logs')->insert([
             'id' => (string) Str::uuid7(),
@@ -26,6 +29,18 @@ class Audit
             'new_values' => $clean($new),
             'ip_address' => request()->ip(),
         ]);
+    }
+
+    private static function clean(array $values): array
+    {
+        $values = array_diff_key($values, array_flip(self::SECRET));
+        foreach (self::PERSONAL as $key) {
+            if (isset($values[$key])) {
+                $values[$key] = '[redacted]';
+            }
+        }
+
+        return $values;
     }
 
     public static function created(Model $entity, ?string $branchId = null): void
