@@ -42,6 +42,7 @@ Report definitions and the full list of decisions are in `docs/m8-spec.md`. Adde
 - Dashboard `vs_yesterday` and `vs_last_week` are change ratios, `(now - base) / base`, and null when the base is zero.
 - Customer endpoints take `business_id`; without it, the user's first allowed business is used.
 - Customer audit rows record which fields changed, never their values. Customer names and phones are stored as `[redacted]`, because audit rows cannot be edited later.
+- Only roles given for the whole business (or tenant) can anonymise a customer. `customers.erase` held for one branch is not enough, because the customer is shared by every branch.
 - Removing a customer from an order also clears the name and phone copied onto that order.
 - Platform tokens last 8 hours. Resetting an operator's password ends their sessions and keeps their role unless `--role` is given.
 - Platform API responses never include raw provisioning errors; they show the failed step and the retry command.

@@ -69,7 +69,7 @@ Scope (first release): a simple customer book that can be attached to an order; 
 |---|---|---|---|---|---|
 | `customers.view` | Search and open customers | yes | yes | yes | no |
 | `customers.manage` | Create/edit customers and consent (not anonymise) | yes | yes | yes | no |
-| `customers.erase` | Anonymise a customer | yes | yes | no | no |
+| `customers.erase` | Anonymise a customer (only when the role covers the whole business) | yes | yes | no | no |
 | `reports.view` | Sales, payments, tax, void/refund, stock reports | yes | yes | no | no |
 | `reports.export` | CSV download | yes | yes | no | no |
 | `dashboard.view` | Owner/manager dashboard | yes | yes | no | no |

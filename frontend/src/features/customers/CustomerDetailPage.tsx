@@ -31,7 +31,7 @@ export default function CustomerDetailPage() {
       <p className="mb-2 text-sm"><Link className="underline" to="/admin/customers">← Customers</Link></p>
       <PageHeader title={customerName(c)}>
         {manage && <Button variant="secondary" onClick={() => setModal('edit')}>Edit</Button>}
-        {can('customers.erase') && !anonymised && <Button variant="danger" onClick={() => setModal('anonymise')}>Anonymise</Button>}
+        {c.can_anonymise && <Button variant="danger" onClick={() => setModal('anonymise')}>Anonymise</Button>}
       </PageHeader>
       {notice && <Notice tone="success">{notice}</Notice>}
       {anonymised && <Notice>Personal details were removed{c.anonymised_at ? ` on ${formatDateTime(c.anonymised_at)}` : ''}. Orders and amounts are kept.</Notice>}

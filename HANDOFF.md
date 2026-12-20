@@ -15,13 +15,12 @@ Scope: first release only. Sri Lanka, LKR, English UI, Windows native dev. One m
 | M7 | Inventory, stock deduction on pay, refund restock, adjustments, low stock, offline Dismiss | `956dda7` |
 | M8 | Customers, reports, dashboard, platform admin API + UI | see `git log` |
 
-Last checks (2026-12-20): backend 213/213 pass, Pint clean, oxlint clean, `npm run build` clean.
+Last checks (2026-12-20): backend 214/214 pass, Pint clean, oxlint clean, `npm run build` clean.
 
 ## Next
 - **M9:** backup/restore, Docker/Nginx, security review, load test: two parallel payments on the same stock item (M7 only proves the row lock, `InventoryGapsTest.php`).
 
 ## Open from M8
-- Decide: a manager of one branch can anonymise a customer for the whole business. Aegis suggests business-wide roles only.
 - Audit rows written before the M8 redaction fix still hold customer names and phones (dev tenants only).
 - Names typed on orders (including offline) are not linked to a customer, so anonymise misses them; notes and reasons can also hold personal data.
 - Failed platform logins are not audited; platform accounts have no 2FA.

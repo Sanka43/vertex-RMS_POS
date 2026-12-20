@@ -31,13 +31,29 @@ it('leaves no name or phone in orders, audit rows or stored replays after anonym
     ($this->patch)($later, $body)->assertOk()->assertJsonPath('data.customer_phone', '+94779998877');
     expect(($this->dump)('idempotency_keys'))->toContain('Zebulon');
 
-    ($this->req)('manager', 'POST', "/customers/{$c['id']}/anonymise", ['reason' => 'Customer request'])->assertOk();
+    ($this->req)('owner', 'POST', "/customers/{$c['id']}/anonymise", ['reason' => 'Customer request'])->assertOk();
 
     expect(($this->dump)('orders', 'customers', 'audit_logs', 'idempotency_keys'))
         ->not->toContain('Zebulon')->not->toContain('Quist')->not->toContain('779998877');
     // The retry is still recognised as the same order.
     ($this->order)($body, $key)->assertCreated()->assertHeader('Idempotent-Replayed', 'true')
         ->assertJsonPath('data.id', $created['id'])->assertJsonPath('data.customer_name', null);
+});
+
+it('lets only business-wide roles anonymise, not a manager of one branch', function () {
+    $c = ($this->customer)();
+    $url = "/customers/{$c['id']}";
+    ($this->req)('manager', 'GET', $url)->assertOk()->assertJsonPath('data.can_anonymise', false);
+    ($this->req)('manager', 'POST', "{$url}/anonymise", ['reason' => 'Asked'])->assertForbidden();
+    ($this->req)('manager', 'GET', $url)->assertJsonPath('data.status', 'active')->assertJsonPath('data.first_name', 'Zebulon');
+
+    // The same manager role, now given for the whole business.
+    ($this->in)(fn () => DB::connection('tenant')->table('user_roles')
+        ->where('user_id', DB::connection('tenant')->table('users')->where('email', "manager@{$this->tenant->slug}.test")->value('id'))
+        ->update(['business_id' => $this->biz, 'branch_id' => null]));
+    ($this->req)('manager', 'GET', $url)->assertJsonPath('data.can_anonymise', true);
+    ($this->req)('manager', 'POST', "{$url}/anonymise", ['reason' => 'Asked'])->assertOk()->assertJsonPath('data.status', 'anonymised');
+    ($this->req)('manager', 'GET', $url)->assertJsonPath('data.can_anonymise', false);
 });
 
 it('keeps typed-in names out of the audit log but records that they changed', function () {

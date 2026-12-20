@@ -91,8 +91,8 @@ it('lets the cashier create and edit but not anonymise; anonymise clears snapsho
     ($this->req)('kitchen', 'GET', '/customers')->assertForbidden();
 
     $o = ($this->req)('cashier', 'POST', "{$this->b}/orders", ['order_type' => 'takeaway', 'customer_id' => $c['id'], 'lines' => [($this->teaLine)(1)]])->json('data');
-    ($this->req)('manager', 'POST', "/customers/{$c['id']}/anonymise", [])->assertStatus(422);
-    ($this->req)('manager', 'POST', "/customers/{$c['id']}/anonymise", ['reason' => 'Customer request'])->assertOk()
+    ($this->req)('owner', 'POST', "/customers/{$c['id']}/anonymise", [])->assertStatus(422);
+    ($this->req)('owner', 'POST', "/customers/{$c['id']}/anonymise", ['reason' => 'Customer request'])->assertOk()
         ->assertJsonPath('data.status', 'anonymised')->assertJsonPath('data.phone', null)->assertJsonPath('data.first_name', '');
     $row = ($this->in)(fn () => DB::connection('tenant')->table('orders')->where('id', $o['id'])->first());
     expect($row->customer_name)->toBeNull()->and($row->customer_phone)->toBeNull()->and($row->customer_id)->toBe($c['id'])

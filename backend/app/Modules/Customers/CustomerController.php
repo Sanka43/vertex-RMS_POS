@@ -103,7 +103,10 @@ class CustomerController
             ->map(fn ($o) => ['id' => $o->id, 'order_number' => $o->order_number, 'business_date' => $o->business_date, 'status' => $o->status,
                 'branch_id' => $o->branch_id, 'branch_name' => $o->branch_name, 'total' => Money::str($o->grand_total), 'refunded' => Money::str($o->refunded_total)]);
 
-        return ApiResponse::ok($this->present($c, $this->stats($user, [$c->id])[$c->id] ?? null, true) + ['recent_orders' => $orders->all()]);
+        return ApiResponse::ok($this->present($c, $this->stats($user, [$c->id])[$c->id] ?? null, true) + [
+            'can_anonymise' => ! $c->isAnonymised() && $this->access->allows($user, 'customers.erase', $c->business_id),
+            'recent_orders' => $orders->all(),
+        ]);
     }
 
     /** phone_taken (409) carries the existing id so the POS can attach that customer instead. */
@@ -199,6 +202,8 @@ class CustomerController
         $data = $request->validate(['reason' => ['required', 'string', 'max:255']]);
         $c = DB::connection('tenant')->transaction(function () use ($request, $customer, $data) {
             $c = $this->customers->find($request->user(), 'customers.erase', $customer, true);
+            // The customer belongs to the whole business, so a grant for one branch is not enough.
+            $this->access->authorize($request->user(), 'customers.erase', $c->business_id);
             if ($c->isAnonymised()) {
                 throw new RuleViolation('customer_anonymised', 'This customer is already anonymised.', 409);
             }

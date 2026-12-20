@@ -6,6 +6,8 @@ export type Customer = {
 }
 export type CustomerDetail = Customer & {
   date_of_birth: string | null; notes: string | null; consent_updated_at: string | null; anonymised_at: string | null; created_at: string | null
+  /** Needs customers.erase for the whole business, not one branch. */
+  can_anonymise: boolean
   recent_orders: { id: string; order_number: string; business_date: string; status: string; branch_id: string; branch_name: string; total: string; refunded: string }[]
 }
 
