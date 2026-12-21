@@ -1,12 +1,18 @@
 import { useCallback, useMemo, useState } from 'react'
 import { Navigate, NavLink, useParams } from 'react-router-dom'
-import { apiDownload, apiWithMeta } from '../../shared/api'
+import { ApiError, apiDownload, apiWithMeta } from '../../shared/api'
 import { formatDateTime, formatRs } from '../../shared/format'
 import { useLoad } from '../../shared/hooks'
 import { useModule } from '../../shared/modules'
+import { ruleMessage } from '../../shared/rules'
 import { useAuth } from '../../shared/use-auth'
 import { Button, Card, Input, PageHeader, Select, Status } from '../../shared/ui'
-import { columnsOf, label, MONEY, presetRange, REPORTS, SECTIONS, WEEKDAYS, type Preset, type ReportData, type ReportMeta, type Row } from './reportsShared'
+import { columnsOf, label, MONEY, presetRange, REPORTS, SECTIONS, WEEKDAYS, type Preset, type ReportData, type ReportMeta, type Row, ymd } from './reportsShared'
+
+/** Backend ReportScope refuses ranges over 366 days (inclusive), so the pickers stop at 365 days apart. */
+const MAX_SPAN = 365
+const shift = (d: string, days: number) => { const [y, m, dd] = d.split('-').map(Number); return ymd(new Date(y, m - 1, dd + days)) }
+const friendly = (e: unknown) => (e instanceof ApiError && e.code === 'range_too_large' ? new Error(ruleMessage(e)) : e)
 
 /** /admin/reports/:report (m8-spec Frontend 3): one shell, date range, branches, table first, CSV with reports.export. */
 export default function ReportsPage() {
@@ -35,7 +41,7 @@ export default function ReportsPage() {
     setDownloadError(null)
     setDownloading(true)
     try { await apiDownload(`/reports/${report}`, { query: { ...query, format: 'csv' } }, `${report}.csv`) }
-    catch (e) { setDownloadError((e as Error).message) }
+    catch (e) { setDownloadError((friendly(e) as Error).message) }
     finally { setDownloading(false) }
   }
 
@@ -58,8 +64,8 @@ export default function ReportsPage() {
         </label>
         {preset === 'custom' && (
           <>
-            <label className="text-sm"><span className="block font-medium text-slate-700">From</span><Input type="date" value={range.from} max={range.to} onChange={(e) => e.target.value && setRange((r) => ({ ...r, from: e.target.value }))} /></label>
-            <label className="text-sm"><span className="block font-medium text-slate-700">To</span><Input type="date" value={range.to} min={range.from} onChange={(e) => e.target.value && setRange((r) => ({ ...r, to: e.target.value }))} /></label>
+            <label className="text-sm"><span className="block font-medium text-slate-700">From</span><Input type="date" value={range.from} min={shift(range.to, -MAX_SPAN)} max={range.to} onChange={(e) => e.target.value && setRange((r) => ({ ...r, from: e.target.value }))} /></label>
+            <label className="text-sm"><span className="block font-medium text-slate-700">To</span><Input type="date" value={range.to} min={range.from} max={shift(range.from, MAX_SPAN)} onChange={(e) => e.target.value && setRange((r) => ({ ...r, to: e.target.value }))} /></label>
           </>
         )}
         {branches.length > 1 && (
@@ -107,7 +113,7 @@ function useReportQuery(report: string, range: { from: string; to: string }, pic
 }
 
 function useReport(key: string, query: Record<string, string | string[] | undefined>) {
-  return useLoad(useCallback(() => (key ? apiWithMeta<ReportData>(`/reports/${key}`, { query }).then((r) => ({ ...r, key })) : Promise.resolve(null)), [key, query]))
+  return useLoad(useCallback(() => (key ? apiWithMeta<ReportData>(`/reports/${key}`, { query }).then((r) => ({ ...r, key }), (e: unknown) => { throw friendly(e) }) : Promise.resolve(null)), [key, query]))
 }
 
 function cell(key: string, value: Row[string]) {

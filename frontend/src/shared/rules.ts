@@ -6,7 +6,7 @@ const MESSAGES: Record<string, string> = {
   phone_invalid: 'Enter a Sri Lankan phone number, like 077 123 4567.',
   customer_anonymised: 'This customer was anonymised and can no longer be changed.',
   customer_inactive: 'This customer is inactive. Pick another customer or reactivate them.',
-  range_too_large: 'Too many rows for one report. Pick fewer days or branches.',
+  range_too_large: 'Pick a shorter date range (up to 366 days) or fewer branches.',
   tenant_slug_taken: 'That slug is already used by another tenant.',
   provisioning_failed: 'Setting up the tenant failed. Retry it with the command shown, or check the server log.',
   invalid_transition: 'That status change is not allowed from the current status.',
