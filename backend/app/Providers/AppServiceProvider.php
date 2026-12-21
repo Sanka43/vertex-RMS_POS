@@ -3,6 +3,9 @@
 namespace App\Providers;
 
 use App\Core\Authentication\PersonalAccessToken;
+use App\Core\Backup\DatabaseLock;
+use App\Core\Http\ApiResponse;
+use App\Core\Platform\PlatformAudit;
 use App\Core\Platform\PlatformGuard;
 use App\Core\Tenant\TenantManager;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -19,6 +22,8 @@ class AppServiceProvider extends ServiceProvider
     {
         // Scoped, so each request or queued job starts with no tenant.
         $this->app->scoped(TenantManager::class);
+        // One instance, so a backup taken inside a restore sees that its lock is already held.
+        $this->app->singleton(DatabaseLock::class);
     }
 
     public function boot(): void
@@ -37,10 +42,19 @@ class AppServiceProvider extends ServiceProvider
 
         // M8 platform console: own guard on the control DB; 5 logins/min per IP+email.
         Auth::viaRequest('platform-token', new PlatformGuard);
-        RateLimiter::for('platform-login', fn (Request $request) => [
-            Limit::perMinute(5)->by('platform|'.Str::lower((string) $request->input('email')).'|'.$request->ip()),
-            Limit::perMinute(20)->by('platform-ip|'.$request->ip()),
-        ]);
+        RateLimiter::for('platform-login', function (Request $request) {
+            $email = $request->input('email');
+            $refuse = fn (string $limit) => function (Request $request, array $headers) use ($limit) {
+                PlatformAudit::loginThrottled($request, $limit, (int) ($headers['Retry-After'] ?? 60));
+
+                return ApiResponse::error('too_many_requests', 'Too Many Requests', 429)->withHeaders($headers);
+            };
+
+            return [
+                Limit::perMinute(5)->by('platform|'.(is_string($email) ? Str::lower($email) : '').'|'.$request->ip())->response($refuse('email')),
+                Limit::perMinute(20)->by('platform-ip|'.$request->ip())->response($refuse('ip')),
+            ];
+        });
 
         RateLimiter::for('login', function (Request $request) {
             $tenant = $request->header('X-Tenant', $request->getHost());

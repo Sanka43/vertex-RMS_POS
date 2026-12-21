@@ -1,0 +1,27 @@
+# Allowlist: nothing enters a build unless it is named here, so .env files, backups and .git cannot leak into an image.
+*
+!backend
+!frontend
+!deploy/api
+!deploy/web
+
+**/.env
+**/.env.*
+**/.git
+**/node_modules
+**/*.log
+**/*.pem
+**/*.key
+**/*.rmsb
+
+backend/vendor
+backend/tests
+backend/auth.json
+backend/bootstrap/cache/*
+backend/storage/*
+backend/public/storage
+backend/public/hot
+backend/.phpunit*
+
+frontend/dist
+frontend/*.local

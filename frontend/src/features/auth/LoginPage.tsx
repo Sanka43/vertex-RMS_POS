@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
+import { landingPath, type LoginFrom } from '../../shared/landing'
 import { useAuth } from '../../shared/use-auth'
 import { useSubmit } from '../../shared/hooks'
 import { Button, Field, FormError, Input } from '../../shared/ui'
@@ -7,24 +8,23 @@ import { Button, Field, FormError, Input } from '../../shared/ui'
 const LAST_TENANT = 'rms.lastTenant'
 
 export default function LoginPage() {
-  const { me, login } = useAuth()
-  const navigate = useNavigate()
-  const from = (useLocation().state as { from?: string } | null)?.from ?? '/admin'
+  const { me, error: accountError, login } = useAuth()
+  const state = useLocation().state as LoginFrom
   const [tenant, setTenant] = useState(() => localStorage.getItem(LAST_TENANT) ?? '')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const { busy, error, fields, run } = useSubmit()
 
-  if (me) return <Navigate to={from} replace />
+  if (me) return <Navigate to={landingPath(me, state)} replace />
+  // Signed in but the account didn't load: RequireAuth shows why, with a way back here.
+  if (accountError) return <Navigate to="/admin" replace />
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     const code = tenant.trim().toLowerCase()
     const ok = await run(() => login(code, email.trim(), password))
-    if (ok) {
-      localStorage.setItem(LAST_TENANT, code)
-      navigate(from, { replace: true })
-    } else setPassword('')
+    if (ok) localStorage.setItem(LAST_TENANT, code)
+    else setPassword('')
   }
 
   return (

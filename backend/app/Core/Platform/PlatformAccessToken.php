@@ -16,7 +16,7 @@ class PlatformAccessToken extends Model
 
     protected $hidden = ['token'];
 
-    protected $casts = ['abilities' => 'json', 'last_used_at' => 'datetime', 'expires_at' => 'datetime'];
+    protected $casts = ['abilities' => 'json', 'last_used_at' => 'datetime', 'expires_at' => 'datetime', 'two_factor_at' => 'datetime'];
 
     public function tokenable(): MorphTo
     {

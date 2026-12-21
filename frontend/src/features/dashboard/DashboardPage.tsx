@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../../shared/api'
-import { formatRs } from '../../shared/format'
+import { formatMinutes, formatRs } from '../../shared/format'
 import { useLoad } from '../../shared/hooks'
 import { useModule } from '../../shared/modules'
 import { Card, PageHeader, Select, Status } from '../../shared/ui'
@@ -91,7 +91,7 @@ export default function DashboardPage() {
             <Link to="/admin/orders" className="rounded-lg border border-slate-200 bg-white p-4 hover:bg-slate-50">
               <p className="text-xs text-slate-500">Open orders</p>
               <p className="mt-1 text-lg font-semibold">{d.open_orders.open} open · {d.open_orders.billed} billed</p>
-              {d.open_orders.oldest_open_minutes !== null && <p className="text-xs text-slate-500">Oldest open {d.open_orders.oldest_open_minutes} min</p>}
+              {d.open_orders.oldest_open_minutes !== null && <p className="text-xs text-slate-500">Oldest open {formatMinutes(d.open_orders.oldest_open_minutes)}</p>}
             </Link>
             {inventoryOn && can('inventory.view') && d.low_stock_count !== null && (
               <Link to="/admin/inventory/low" className="rounded-lg border border-slate-200 bg-white p-4 hover:bg-slate-50">

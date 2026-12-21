@@ -3,6 +3,8 @@
 namespace App\Core\Tenant;
 
 use App\Core\Authorization\PermissionCatalog;
+use App\Core\Backup\BackupService;
+use App\Core\Backup\DatabaseLock;
 use App\Core\Licensing\SubscriptionService;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\Artisan;
@@ -21,7 +23,7 @@ class TenantProvisioner
 
     private const STEPS = ['create_role', 'create_database', 'migrate', 'subscribe', 'activate'];
 
-    public function __construct(private SubscriptionService $subscriptions, private PermissionCatalog $permissions) {}
+    public function __construct(private SubscriptionService $subscriptions, private PermissionCatalog $permissions, private DatabaseLock $lock) {}
 
     public function register(string $name, ?string $slug = null, ?string $planCode = null): Tenant
     {
@@ -54,6 +56,7 @@ class TenantProvisioner
     public function provision(Tenant $tenant): void
     {
         $job = $tenant->provisioning()->firstOrFail();
+        $wasComplete = $job->status === 'completed';
 
         foreach (self::STEPS as $step) {
             if (in_array($step, $job->completed_steps, true)) {
@@ -76,13 +79,26 @@ class TenantProvisioner
         }
 
         $job->update(['status' => 'completed', 'step' => null, 'completed_at' => now()]);
+
+        if (! $wasComplete) {
+            // The new tenant's credentials exist only in the control DB (docs/m9-spec.md area 1, schedule).
+            app(BackupService::class)->controlAfterChange();
+        }
     }
 
     /** Apply pending tenant migrations and re-grant the runtime role. Also used for upgrades. */
     public function migrate(Tenant $tenant): void
     {
-        $database = $tenant->database()->firstOrFail();
+        // Never beside a backup or restore of the same tenant.
+        $this->lock->run($tenant->id, fn () => $this->applySchema($tenant->database()->firstOrFail()));
+    }
 
+    /**
+     * Migrations, grants and permission catalog for one target database. A restore passes an unsaved copy of the
+     * tenant's pointer, so the live database is not touched.
+     */
+    public function applySchema(TenantDatabase $database): void
+    {
         $this->asAdmin($database, function (Connection $admin) use ($database) {
             $exit = Artisan::call('migrate', ['--database' => 'tenant_admin', '--path' => 'database/migrations/tenant', '--force' => true]);
 
@@ -104,24 +120,28 @@ class TenantProvisioner
         });
     }
 
-    private function runCreateRole(Tenant $tenant): void
+    /** Create the tenant's role. An existing role gets its stored password again unless $onlyIfMissing. */
+    public function ensureRole(TenantDatabase $database, bool $onlyIfMissing = false): void
     {
-        $database = $tenant->database()->firstOrFail();
         $db = DB::connection('provisioner');
         $role = $database->username_encrypted;
-        $verb = $db->selectOne('SELECT 1 FROM pg_roles WHERE rolname = ?', [$role]) ? 'ALTER' : 'CREATE';
+        $exists = (bool) $db->selectOne('SELECT 1 FROM pg_roles WHERE rolname = ?', [$role]);
+
+        if ($exists && $onlyIfMissing) {
+            return;
+        }
 
         $db->unprepared(sprintf(
             '%s ROLE %s LOGIN NOCREATEDB NOCREATEROLE PASSWORD %s',
-            $verb,
+            $exists ? 'ALTER' : 'CREATE',
             $this->quote($role),
             $db->getPdo()->quote($database->password_encrypted),
         ));
     }
 
-    private function runCreateDatabase(Tenant $tenant): void
+    /** Create the target database if missing, closed to everyone but the tenant's role (which must exist). */
+    public function ensureDatabase(TenantDatabase $database): void
     {
-        $database = $tenant->database()->firstOrFail();
         $db = DB::connection('provisioner');
         $name = $this->quote($database->database_name);
 
@@ -131,6 +151,16 @@ class TenantProvisioner
 
         $db->unprepared("REVOKE ALL ON DATABASE {$name} FROM PUBLIC");
         $db->unprepared("GRANT CONNECT ON DATABASE {$name} TO ".$this->quote($database->username_encrypted));
+    }
+
+    private function runCreateRole(Tenant $tenant): void
+    {
+        $this->ensureRole($tenant->database()->firstOrFail());
+    }
+
+    private function runCreateDatabase(Tenant $tenant): void
+    {
+        $this->ensureDatabase($tenant->database()->firstOrFail());
     }
 
     private function runSubscribe(Tenant $tenant, ProvisioningJob $job): void

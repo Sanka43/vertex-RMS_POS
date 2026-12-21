@@ -12,6 +12,7 @@ use App\Modules\Inventory\InventoryService;
 use App\Modules\Pos\Money;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
+use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -38,7 +39,10 @@ class ReportController
             throw new RuleViolation('range_too_large', 'Too many rows; narrow the dates or branches.', 422);
         }
         if ($scope->csv) {
-            return Csv::download("{$name}_{$scope->from}_{$scope->to}.csv", $scope->filters, $rows);
+            $names = $this->branchNames($scope->branchIds);
+
+            return Csv::download("{$name}_{$scope->from}_{$scope->to}.csv",
+                ['branches' => array_map(fn ($id) => $names[$id], $scope->branchIds)] + $scope->filters, $rows);
         }
 
         return ApiResponse::ok(['rows' => $rows] + $extra, 'OK', 200,
@@ -231,16 +235,16 @@ class ReportController
         $by = fn (string $col) => $user ? " AND {$col} = ?" : '';
 
         $sections = [
-            'voided_lines' => ['ol.voided_at', 'ol.voided_by', "SELECT 'voided_line' AS section, ol.voided_at AS at, o.order_number, ol.item_name || ' (' || ol.variant_name || ')' AS description,
+            'voided_lines' => ['ol.voided_at', 'ol.voided_by', "SELECT 'voided_line' AS section, ol.voided_at AS at, br.timezone, o.order_number, ol.item_name || ' (' || ol.variant_name || ')' AS description,
                 ol.quantity, ol.line_subtotal AS amount, ol.void_reason AS reason, ol.voided_by AS user_id, NULL::text AS method, NULL::boolean AS restocked
                 FROM order_lines ol JOIN orders o ON o.id = ol.order_id JOIN branches br ON br.id = o.branch_id WHERE ol.voided_at IS NOT NULL AND o.branch_id IN {$in}"],
-            'voided_payments' => ['p.voided_at', 'p.voided_by', "SELECT 'voided_payment' AS section, p.voided_at AS at, o.order_number, 'Payment' AS description, NULL::numeric AS quantity, p.amount AS amount, p.void_reason AS reason, p.voided_by AS user_id, p.method AS method, NULL::boolean AS restocked
+            'voided_payments' => ['p.voided_at', 'p.voided_by', "SELECT 'voided_payment' AS section, p.voided_at AS at, br.timezone, o.order_number, 'Payment' AS description, NULL::numeric AS quantity, p.amount AS amount, p.void_reason AS reason, p.voided_by AS user_id, p.method AS method, NULL::boolean AS restocked
                 FROM payments p JOIN orders o ON o.id = p.order_id JOIN branches br ON br.id = p.branch_id WHERE p.status = 'void' AND p.branch_id IN {$in}"],
-            'voided_bills' => ['b.voided_at', 'b.voided_by', "SELECT 'voided_bill' AS section, b.voided_at AS at, o.order_number, 'Bill ' || b.bill_number AS description, NULL::numeric AS quantity, b.grand_total AS amount, b.void_reason AS reason, b.voided_by AS user_id, NULL::text AS method, NULL::boolean AS restocked
+            'voided_bills' => ['b.voided_at', 'b.voided_by', "SELECT 'voided_bill' AS section, b.voided_at AS at, br.timezone, o.order_number, 'Bill ' || b.bill_number AS description, NULL::numeric AS quantity, b.grand_total AS amount, b.void_reason AS reason, b.voided_by AS user_id, NULL::text AS method, NULL::boolean AS restocked
                 FROM bills b JOIN orders o ON o.id = b.order_id JOIN branches br ON br.id = b.branch_id WHERE b.status = 'void' AND b.branch_id IN {$in}"],
-            'cancelled_orders' => ['o.cancelled_at', 'o.cancelled_by', "SELECT 'cancelled_order' AS section, o.cancelled_at AS at, o.order_number, 'Order' AS description, NULL::numeric AS quantity, o.grand_total AS amount, o.cancel_reason AS reason, o.cancelled_by AS user_id, NULL::text AS method, NULL::boolean AS restocked
+            'cancelled_orders' => ['o.cancelled_at', 'o.cancelled_by', "SELECT 'cancelled_order' AS section, o.cancelled_at AS at, br.timezone, o.order_number, 'Order' AS description, NULL::numeric AS quantity, o.grand_total AS amount, o.cancel_reason AS reason, o.cancelled_by AS user_id, NULL::text AS method, NULL::boolean AS restocked
                 FROM orders o JOIN branches br ON br.id = o.branch_id WHERE o.status = 'cancelled' AND o.branch_id IN {$in}"],
-            'refunds' => ['r.refunded_at', 'r.refunded_by', "SELECT 'refund' AS section, r.refunded_at AS at, o.order_number, 'Refund' AS description, NULL::numeric AS quantity, r.amount, r.reason, r.refunded_by AS user_id, r.method,
+            'refunds' => ['r.refunded_at', 'r.refunded_by', "SELECT 'refund' AS section, r.refunded_at AS at, br.timezone, o.order_number, 'Refund' AS description, NULL::numeric AS quantity, r.amount, r.reason, r.refunded_by AS user_id, r.method,
                 EXISTS (SELECT 1 FROM stock_movements sm WHERE sm.movement_type = 'sale_reversal' AND sm.reference_type = 'refund' AND sm.reference_id = r.id) AS restocked
                 FROM refunds r JOIN orders o ON o.id = r.order_id JOIN branches br ON br.id = r.branch_id WHERE r.branch_id IN {$in}"],
         ];
@@ -251,11 +255,13 @@ class ReportController
             }
         }
         $users = DB::connection('tenant')->table('users')->whereIn('id', array_filter(array_unique(array_column($rows, 'user_id'))))->pluck('name', 'id');
-        $rows = array_map(fn ($r) => ['section' => $r->section, 'at' => $r->at, 'order_number' => $r->order_number, 'description' => $r->description,
+        usort($rows, fn ($a, $b) => [$a->section, $a->at] <=> [$b->section, $b->at]);
+        // The screen formats the time itself; a spreadsheet cannot, so the CSV has the branch's local time with its offset.
+        $at = fn ($r) => $scope->csv ? CarbonImmutable::parse($r->at)->setTimezone($r->timezone)->format('Y-m-d H:i P') : $r->at;
+        $rows = array_map(fn ($r) => ['section' => $r->section, 'at' => $at($r), 'order_number' => $r->order_number, 'description' => $r->description,
             'quantity' => $r->quantity === null ? null : self::qty($r->quantity), 'amount' => Money::str($r->amount), 'reason' => $r->reason,
             'user_id' => $r->user_id, 'user_name' => $users[$r->user_id] ?? null, 'method' => $r->method,
             'restocked' => $r->restocked === null ? null : (bool) $r->restocked], $rows);
-        usort($rows, fn ($a, $b) => [$a['section'], $a['at']] <=> [$b['section'], $b['at']]);
 
         return $this->respond($scope, 'voids-refunds', 'Voided lines, voided payments and bills, cancelled orders and refunds by the local date they happened. '
             .'Restocked = the refund put stock back (a sale_reversal stock movement for that refund).', $rows);

@@ -8,14 +8,26 @@ import { pendingCount, setSyncUser, syncNow } from '../features/pos/offline/sync
 
 const ME_KEY = 'rms.me'
 
+function cachedUserId(): string | null {
+  try {
+    return (JSON.parse(localStorage.getItem(ME_KEY) ?? 'null') as Me | null)?.user.id ?? null
+  } catch {
+    return null
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null)
   const [loading, setLoading] = useState(() => readSession() !== null)
   const [error, setError] = useState<string | null>(null)
 
+  const [signedOut, setSignedOut] = useState(false)
+  const [lastUserId, setLastUserId] = useState(cachedUserId)
+
   const clear = useCallback(() => {
     writeSession(null)
     localStorage.removeItem(ME_KEY)
+    setError(null)
     setMe(null)
   }, [])
 
@@ -23,6 +35,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const m = await api<Me>('/auth/me')
       localStorage.setItem(ME_KEY, JSON.stringify(m))
+      setLastUserId(m.user.id)
       setMe(m)
     } catch (e) {
       if (readSession()) setError((e as Error).message)
@@ -35,7 +48,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUnauthorizedHandler(clear)
     if (readSession()) {
       api<Me>('/auth/me')
-        .then((m) => { localStorage.setItem(ME_KEY, JSON.stringify(m)); setMe(m) })
+        .then((m) => { localStorage.setItem(ME_KEY, JSON.stringify(m)); setLastUserId(m.user.id); setMe(m) })
         .catch((e: Error) => {
           // Offline (m6-spec): keep working with the last account loaded on this device.
           const cached = localStorage.getItem(ME_KEY)
@@ -55,6 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })
     writeSession({ tenant, token: result.token, expiresAt: result.expires_at })
     setError(null)
+    setSignedOut(false)
     setLoading(true)
     await loadMe()
   }, [loadMe])
@@ -74,6 +88,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (left && !window.confirm(`${left} offline sale${left === 1 ? '' : 's'} not yet synced. Log out anyway?`)) return false
       } catch { /* IndexedDB unavailable: nothing queued to protect */ }
     }
+    // Before the request: a 401 here must not count as an expired session.
+    setSignedOut(true)
     await api('/auth/logout', { method: 'POST' }).catch(() => undefined)
     clear()
     return true
@@ -83,6 +99,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     me,
     loading,
     error,
+    signedOut,
+    lastUserId,
     login,
     logout,
     can: (permission) => me?.permissions.includes(permission) ?? false,
@@ -96,14 +114,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (scope) return (me?.branches ?? []).filter((b) => scope.branch_ids.includes(b.id))
       return me?.permissions.includes(permission) ? (me?.branches ?? []) : []
     },
-  }), [me, loading, error, login, logout])
+  }), [me, loading, error, signedOut, lastUserId, login, logout])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
-/** Sends signed-out visitors to the login page and remembers where they were going. */
+/** Sends signed-out visitors to the login page and remembers where they were going, unless they signed out on purpose. */
 export function RequireAuth({ children }: { children: ReactNode }) {
-  const { me, loading, error, logout } = useAuth()
+  const { me, loading, error, signedOut, lastUserId, logout } = useAuth()
   const location = useLocation()
 
   if (loading) return <p className="p-8 text-sm text-slate-500" role="status">Loading your account…</p>
@@ -115,6 +133,6 @@ export function RequireAuth({ children }: { children: ReactNode }) {
       </div>
     )
   }
-  if (!me) return <Navigate to="/login" replace state={{ from: location.pathname }} />
+  if (!me) return <Navigate to="/login" replace state={signedOut ? null : { from: location.pathname, userId: lastUserId }} />
   return children
 }

@@ -14,7 +14,7 @@ beforeEach(function () {
 it('signs in, describes the operator and signs out', function () {
     $me = ($this->p)($this->admin, 'GET', '/auth/me')->assertOk();
     expect($me->json('data.roles'))->toBe(['Platform Admin'])
-        ->and($me->json('data.permissions'))->toBe(['platform.audit.view', 'platform.plans.view', 'platform.tenants.manage', 'platform.tenants.view']);
+        ->and($me->json('data.permissions'))->toBe(['platform.audit.view', 'platform.backups.view', 'platform.plans.view', 'platform.tenants.manage', 'platform.tenants.view']);
 
     ($this->p)($this->admin, 'POST', '/auth/logout')->assertOk();
     ($this->p)($this->admin, 'GET', '/auth/me')->assertStatus(401);

@@ -24,6 +24,21 @@ return [
         'warn_minutes' => 10,
         'late_minutes' => 20,
     ],
+    // M9 backup and restore (docs/m9-spec.md area 1, docs/backup-restore.md). Schedule and ages are working defaults.
+    'backup' => [
+        'path' => env('RMS_BACKUP_PATH'), // folder outside the repo; backups do not run without it
+        'copy_path' => env('RMS_BACKUP_COPY_PATH'), // second location, on another machine in production
+        'public_key' => env('RMS_BACKUP_PUBLIC_KEY'), // from rms:backup:keygen; the private key never goes on the server
+        'pg_bin' => env('RMS_PG_BIN'), // folder of pg_dump and pg_restore 17; empty = PATH (Windows: the default install)
+        'every_hours' => (int) env('RMS_BACKUP_EVERY_HOURS', 4),
+        'late_after_minutes' => (int) env('RMS_BACKUP_LATE_AFTER_MINUTES', 300),
+        'keep_all_days' => (int) env('RMS_BACKUP_KEEP_ALL_DAYS', 7),
+        'keep_daily_days' => (int) env('RMS_BACKUP_KEEP_DAILY_DAYS', 30),
+        'keep_weekly_weeks' => (int) env('RMS_BACKUP_KEEP_WEEKLY_WEEKS', 12),
+        'keep_min' => 3, // newest good backups of a database that are never pruned
+        'lock_wait_seconds' => (int) env('RMS_BACKUP_LOCK_WAIT_SECONDS', 30),
+        'session_wait_seconds' => (int) env('RMS_RESTORE_SESSION_WAIT_SECONDS', 60),
+    ],
     // Only used by rms:demo (local).
     'demo_password' => env('DEMO_PASSWORD'),
 ];

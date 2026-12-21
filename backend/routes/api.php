@@ -4,8 +4,10 @@ use App\Core\Authentication\AuthController;
 use App\Core\Http\ApiResponse;
 use App\Core\Licensing\Entitlements;
 use App\Core\Platform\PlatformAuthController;
+use App\Core\Platform\PlatformBackupController;
 use App\Core\Platform\PlatformCatalogController;
 use App\Core\Platform\PlatformTenantController;
+use App\Core\Platform\PlatformTwoFactorController;
 use App\Core\Tenant\TenantManager;
 use App\Modules\Business\BranchController;
 use App\Modules\Business\BusinessController;
@@ -38,10 +40,15 @@ Route::get('/health', fn () => ApiResponse::ok(['status' => 'up']));
 // M8 platform console (docs/m8-spec.md): control plane only, no `tenant` middleware, own `platform` guard.
 Route::prefix('platform')->group(function () {
     Route::post('/auth/login', [PlatformAuthController::class, 'login'])->middleware('throttle:platform-login');
+    // Second step, before there is a token (docs/m9-2fa.md). confirm and verify count attempts themselves.
+    Route::post('/auth/2fa/enroll', [PlatformTwoFactorController::class, 'enroll'])->middleware('throttle:30,1,platform-2fa-enroll');
+    Route::post('/auth/2fa/confirm', [PlatformTwoFactorController::class, 'confirm']);
+    Route::post('/auth/2fa/verify', [PlatformTwoFactorController::class, 'verify']);
 
     Route::middleware(['auth:platform', 'throttle:120,1'])->group(function () {
         Route::get('/auth/me', [PlatformAuthController::class, 'me']);
         Route::post('/auth/logout', [PlatformAuthController::class, 'logout']);
+        Route::post('/auth/2fa/recovery-codes', [PlatformTwoFactorController::class, 'recoveryCodes']);
 
         Route::get('/tenants', [PlatformTenantController::class, 'index'])->middleware('platform.permission:platform.tenants.view');
         Route::post('/tenants', [PlatformTenantController::class, 'store'])->middleware('platform.permission:platform.tenants.manage');
@@ -53,6 +60,7 @@ Route::prefix('platform')->group(function () {
         Route::get('/plans', [PlatformCatalogController::class, 'plans'])->middleware('platform.permission:platform.plans.view');
         Route::get('/modules', [PlatformCatalogController::class, 'modules'])->middleware('platform.permission:platform.plans.view');
         Route::get('/audit', [PlatformCatalogController::class, 'audit'])->middleware('platform.permission:platform.audit.view');
+        Route::get('/backups', [PlatformBackupController::class, 'index'])->middleware('platform.permission:platform.backups.view');
     });
 });
 

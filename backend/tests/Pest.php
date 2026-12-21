@@ -3,7 +3,10 @@
 use Tests\TestCase;
 
 pest()->extend(TestCase::class)
-    ->beforeEach(fn () => $this->resetPlatform())
+    ->beforeEach(function () {
+        set_time_limit(0); // A request that sets a limit (creating a tenant) would otherwise stop the whole run later.
+        $this->resetPlatform();
+    })
     ->afterEach(fn () => $this->dropTestTenants())
     ->in('Feature', 'Security');
 

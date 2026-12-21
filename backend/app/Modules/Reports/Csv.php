@@ -28,9 +28,10 @@ final class Csv
         return implode(',', array_map(self::cell(...), $cells))."\r\n";
     }
 
+    /** @param array{from: string, to: string, branches: list<string>} $filters branch names, not ids */
     public static function body(array $filters, array $rows): string
     {
-        $out = "\u{FEFF}".self::line(['Filters', 'from '.$filters['from'], 'to '.$filters['to'], 'branches '.implode(' ', $filters['branch_ids'])]);
+        $out = "\u{FEFF}".self::line(['Filters', 'from '.$filters['from'], 'to '.$filters['to'], 'branches '.implode(', ', $filters['branches'])]);
         if ($rows !== []) {
             $out .= self::line(array_keys(reset($rows)));
             foreach ($rows as $r) {

@@ -32,11 +32,12 @@ class PlatformCatalogSeeder extends Seeder
         'platform.tenants.manage' => 'Create tenants, change status, plan and modules',
         'platform.plans.view' => 'View plans and modules',
         'platform.audit.view' => 'View the platform audit log',
+        'platform.backups.view' => 'View backup status',
     ];
 
     private const PLATFORM_ROLES = [
-        'Platform Admin' => ['platform.tenants.view', 'platform.tenants.manage', 'platform.plans.view', 'platform.audit.view'],
-        'Platform Support' => ['platform.tenants.view', 'platform.plans.view', 'platform.audit.view'],
+        'Platform Admin' => ['platform.tenants.view', 'platform.tenants.manage', 'platform.plans.view', 'platform.audit.view', 'platform.backups.view'],
+        'Platform Support' => ['platform.tenants.view', 'platform.plans.view', 'platform.audit.view', 'platform.backups.view'],
     ];
 
     public function run(): void

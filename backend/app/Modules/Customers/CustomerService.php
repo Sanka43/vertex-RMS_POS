@@ -12,6 +12,7 @@ use App\Modules\Business\Business;
 use App\Modules\Pos\Order;
 use App\Modules\Users\User;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 
@@ -109,6 +110,19 @@ class CustomerService
         $order->customer_name = self::displayName($customer);
         $order->customer_phone = $customer->phone;
         Audit::record('customer.attached', $order, null, ['customer_id' => $customer->id], $branch->id);
+    }
+
+    /**
+     * Clear a customer's personal data and the copies on their orders; returns the number of orders cleared.
+     * Also used by a restore, to repeat what was anonymised after the backup was taken.
+     */
+    public static function erase(Connection $db, string $customerId): int
+    {
+        $db->table('customers')->where('id', $customerId)->update(['first_name' => '', 'last_name' => null, 'phone' => null, 'email' => null,
+            'date_of_birth' => null, 'notes' => null, 'marketing_consent' => false, 'consent_updated_at' => now(),
+            'status' => 'anonymised', 'anonymised_at' => now(), 'updated_at' => now()]);
+
+        return $db->table('orders')->where('customer_id', $customerId)->update(['customer_name' => null, 'customer_phone' => null]);
     }
 
     /** Clear the customer's name and phone from stored Idempotency-Key responses (kept 24 h); the replay itself keeps working. */

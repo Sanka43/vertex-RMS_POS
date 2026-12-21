@@ -1,0 +1,71 @@
+# Builds the production images and takes one throwaway server through its whole life (docs/m9-spec.md area 2).
+# The backend test suite is not here: it needs its own PostgreSQL 17 job.
+name: CI
+
+on:
+  # Every branch, so a branch can be tested before it reaches main.
+  push:
+    branches: ["**"]
+    paths-ignore: ["docs/**", "**/*.md"]
+  # The manual button appears only after this file is on the default branch.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  checks:
+    name: Scripts and workflow
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Workflow
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+      - name: Shell scripts
+        run: |
+          mapfile -t files < <(git ls-files 'deploy/*.sh')
+          docker run --rm -v "$PWD:/repo:ro" -w /repo koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149 \
+            --severity=warning --external-sources --source-path=SCRIPTDIR "${files[@]}"
+
+  docker:
+    name: Install, upgrade, rollback, restore
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Prepare a throwaway server
+        run: bash deploy/ci/run.sh prepare
+      - name: Build and install 1.0.0
+        run: bash deploy/ci/run.sh install
+      - name: Sign in, order, WebSocket, payment
+        run: bash deploy/ci/run.sh sell
+      - name: Backup, verify, drill
+        run: bash deploy/ci/run.sh backup
+      - name: Upgrade to 1.1.0 with a new migration
+        run: bash deploy/ci/run.sh upgrade
+      - name: Roll back to 1.0.0
+        run: bash deploy/ci/run.sh rollback
+      - name: Restore one tenant
+        run: bash deploy/ci/run.sh restore
+      - name: Restart and recreate, data stays
+        run: bash deploy/ci/run.sh restart
+      - name: Container logs
+        if: failure()
+        run: bash deploy/ci/run.sh logs

@@ -36,3 +36,13 @@ In `backend/.env`, set `BROADCAST_CONNECTION=reverb` and fill `REVERB_APP_ID`, `
     php artisan reverb:start --host=127.0.0.1 --port=8080
 
 Clients (Echo with the `reverb` broadcaster) connect to `ws://127.0.0.1:8080` with `REVERB_APP_KEY`. They authorize private channels at `http://localhost:8000/api/v1/broadcasting/auth` with `Authorization: Bearer <token>` and `X-Tenant: <slug>`. The channel is `private-tenant.{tenantId}.branch.{branchId}.kitchen`. Broadcasts go out directly, so no queue worker is needed. If Reverb is not running, the API still works and the display falls back to polling. Tests set `BROADCAST_CONNECTION=null` and use fakes.
+
+## Updating an existing setup
+
+After pulling new code, apply control-plane and tenant migrations (M9 added platform 2FA tables; without this, creating a platform operator fails with "relation platform_login_challenges does not exist"):
+
+```powershell
+cd backend; composer install; php artisan migrate --path=database/migrations/control --force; php artisan rms:tenant:migrate
+```
+
+Backup/restore runbook and Docker deployment: `deploy/README.md`.

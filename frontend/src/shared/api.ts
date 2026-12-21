@@ -22,15 +22,17 @@ const SESSION_KEY = 'rms.session'
 
 export type Session = { tenant: string; token: string; expiresAt: string }
 
-export function readSession(): Session | null {
+function stored<T>(key: string): T | null {
   try {
-    const session = JSON.parse(localStorage.getItem(SESSION_KEY) ?? 'null') as Session | null
-    if (!session || new Date(session.expiresAt).getTime() <= Date.now()) return null
-    return session
+    return JSON.parse(localStorage.getItem(key) ?? 'null') as T | null
   } catch {
     return null
   }
 }
+
+const live = <T extends { expiresAt: string }>(session: T | null) => (session && new Date(session.expiresAt).getTime() > Date.now() ? session : null)
+
+export const readSession = (): Session | null => live(stored<Session>(SESSION_KEY))
 
 export function writeSession(session: Session | null) {
   if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session))
@@ -42,15 +44,7 @@ const PLATFORM_KEY = 'rms.platform.session'
 /** Platform console token (m8-spec Frontend 5/6): own storage key, never sent to tenant routes. */
 export type PlatformSession = { token: string; expiresAt: string }
 
-export function readPlatformSession(): PlatformSession | null {
-  try {
-    const session = JSON.parse(localStorage.getItem(PLATFORM_KEY) ?? 'null') as PlatformSession | null
-    if (!session || new Date(session.expiresAt).getTime() <= Date.now()) return null
-    return session
-  } catch {
-    return null
-  }
-}
+export const readPlatformSession = (): PlatformSession | null => live(stored<PlatformSession>(PLATFORM_KEY))
 
 export function writePlatformSession(session: PlatformSession | null) {
   if (session) localStorage.setItem(PLATFORM_KEY, JSON.stringify(session))
@@ -80,12 +74,13 @@ function prepare(path: string, init: ApiInit) {
   const headers = new Headers(init.headers)
   headers.set('Accept', 'application/json')
   if (init.body !== undefined) headers.set('Content-Type', 'application/json')
+  // Expired tokens are still sent: the server's 401 is what returns the user to login. Offline, nothing is cleared.
   let unauthorized: (() => void) | null = null
   if (init.platform) {
-    const platform = readPlatformSession()
+    const platform = stored<PlatformSession>(PLATFORM_KEY)
     if (platform) { headers.set('Authorization', `Bearer ${platform.token}`); unauthorized = onPlatformUnauthorized }
   } else {
-    const session = readSession()
+    const session = stored<Session>(SESSION_KEY)
     const tenant = init.tenant ?? session?.tenant
     if (tenant) headers.set('X-Tenant', tenant)
     if (session && !init.tenant) { headers.set('Authorization', `Bearer ${session.token}`); unauthorized = onUnauthorized }
@@ -112,7 +107,9 @@ async function send(url: string, headers: Headers, init: ApiInit): Promise<Respo
 function fail(response: Response, body: { message?: string; error?: { code?: string; details?: Record<string, unknown> } } | null, unauthorized: (() => void) | null): never {
   if (response.status === 401) unauthorized?.()
   const code = body?.error?.code ?? 'network_error'
-  const details = body?.error?.details ?? {}
+  const details: Record<string, unknown> = { ...(body?.error?.details ?? {}) }
+  const retryAfter = Number(response.headers.get('Retry-After'))
+  if (response.status === 429 && retryAfter > 0) details.retry_after = retryAfter
   const fields = code === 'validation_failed' ? (details as FieldErrors) : {}
   throw new ApiError(code, body?.message ?? 'The server could not be reached.', response.status, fields, code === 'validation_failed' ? {} : details)
 }

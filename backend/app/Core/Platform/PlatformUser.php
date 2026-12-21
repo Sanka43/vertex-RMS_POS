@@ -49,13 +49,18 @@ class PlatformUser extends Authenticatable
         return in_array($code, $this->permissionCodes(), true);
     }
 
-    /** @return array{0: PlatformAccessToken, 1: string} token row and the plain `id|secret` value (shown once) */
+    /**
+     * Only after a second factor was checked (TwoFactor::redeem).
+     *
+     * @return array{0: PlatformAccessToken, 1: string} token row and the plain `id|secret` value (shown once)
+     */
     public function issueToken(string $name, int $hours): array
     {
         $plain = bin2hex(random_bytes(20));
         $token = new PlatformAccessToken(['name' => $name, 'token' => hash('sha256', $plain), 'abilities' => ['*'], 'expires_at' => now()->addHours($hours)]);
         $token->tokenable_type = self::class;
         $token->tokenable_id = $this->id;
+        $token->two_factor_at = now();
         $token->save();
 
         return [$token, $token->id.'|'.$plain];

@@ -5,6 +5,7 @@ import { formatDateTime, formatRs } from '../../shared/format'
 import { useLoad, useSubmit } from '../../shared/hooks'
 import { Badge, Button, Card, Field, FormError, Modal, Notice, PageHeader, Select, Status, Textarea, Toggle } from '../../shared/ui'
 import { AuditTable } from './CatalogPages'
+import { TenantLastBackup } from './BackupsPage'
 import { usePlatform } from './platformContext'
 import { STATUS_TONE, type PlatformModule, type TenantDetail } from './platformShared'
 import { usePlans } from './platformShared'
@@ -43,6 +44,7 @@ export default function TenantPage() {
             <dt className="text-slate-500">Created</dt><dd>{formatDateTime(t.created_at)}</dd>
             <dt className="text-slate-500">Setup</dt>
             <dd>{t.provisioning ? `${t.provisioning.status}${t.provisioning.step ? ` · ${t.provisioning.step}` : ''}` : '—'}{t.provisioning?.error_message && <span className="block text-xs text-red-700">{t.provisioning.error_message}</span>}</dd>
+            {can('platform.backups.view') && <><dt className="text-slate-500">Last backup</dt><dd><TenantLastBackup tenantId={t.id} /></dd></>}
           </dl>
           <p className="mt-3 text-xs text-slate-500">Owner login: <code className="rounded bg-slate-100 px-1">{t.owner_command}</code></p>
         </Card>

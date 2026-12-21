@@ -63,6 +63,7 @@ Tenant commands (`php artisan ...` in `backend`): `rms:tenant:create "Name" --sl
 - Tests use `rms_control_test` and `rms_test_*`. Teardown can fail with "permission denied to terminate process".
 - Several requests in one test: call `app('auth')->forgetGuards()` between them.
 - `backend/CLAUDE.md` is Laravel's stock bootstrap text (install PHP / Laravel Boost). Skip it; do not add packages for it.
+- After pulling new control migrations, run `php artisan migrate --path=database/migrations/control` on existing setups.
 - `php` not found: open a new terminal (`scripts/serve-api.ps1` reloads PATH).
 - Antivirus SSL errors in Composer: fix the CA bundle in `php.ini`; never disable verification.
 - `HANDOFF.md` and `README.md` progress can lag; trust `git log` and `git status`. Uncommitted work may be in the tree: do not discard it.
@@ -70,4 +71,4 @@ Tenant commands (`php artisan ...` in `backend`): `rms:tenant:create "Name" --sl
 ## Read next
 - `HANDOFF.md` (status, known issues, environment; Sinhala)
 - `docs/spec.md` (full spec; first release = §17.1), `docs/decisions.md` (change decisions there first)
-- Current milestone: `docs/m5-spec.md`, `docs/m5-ui.md`
+- Last milestone: `docs/m9-spec.md`, `docs/m9-security-review.md`; deploy files in `deploy/`, load test in `load/`

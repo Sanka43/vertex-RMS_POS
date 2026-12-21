@@ -207,9 +207,7 @@ class CustomerController
             if ($c->isAnonymised()) {
                 throw new RuleViolation('customer_anonymised', 'This customer is already anonymised.', 409);
             }
-            $c->update(['first_name' => '', 'last_name' => null, 'phone' => null, 'email' => null, 'date_of_birth' => null, 'notes' => null,
-                'marketing_consent' => false, 'consent_updated_at' => now(), 'status' => 'anonymised', 'anonymised_at' => now()]);
-            $orders = DB::connection('tenant')->table('orders')->where('customer_id', $c->id)->update(['customer_name' => null, 'customer_phone' => null]);
+            $orders = CustomerService::erase(DB::connection('tenant'), $c->id);
             $this->customers->scrubReplays($c->id);
             Audit::record('customer.anonymised', $c, null, ['reason' => $data['reason'], 'orders_cleared' => $orders]);
 

@@ -11,6 +11,7 @@ use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
@@ -28,6 +29,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withBroadcasting(__DIR__.'/../routes/channels.php', ['prefix' => 'api/v1', 'middleware' => ['api', 'tenant', 'auth:sanctum']])
     ->withCommands([__DIR__.'/../app/Core/Console'])
     ->withMiddleware(function (Middleware $middleware): void {
+        // X-Forwarded-* counts only from config('trustedproxy.proxies') (TRUSTED_PROXIES): Laravel's global TrustProxies
+        // reads it on each request. Never call trustProxies() here: config is not loaded yet, and env() is empty once cached.
         $middleware->api(prepend: [AssignRequestId::class]);
         $middleware->alias(['tenant' => ResolveTenant::class, 'module' => RequireModule::class, 'permission' => RequirePermission::class, 'platform.permission' => RequirePlatformPermission::class]);
         // Tenant DB must be connected before auth looks up the token/user or routes bind models.
@@ -42,6 +45,10 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->render(function (Throwable $e, Request $request) {
             if (! $request->is('api/*')) {
                 return null;
+            }
+
+            if ($e instanceof HttpResponseException) {
+                return $e->getResponse(); // already in our shape, e.g. a rate limiter's own answer
             }
 
             if ($e instanceof ValidationException) {

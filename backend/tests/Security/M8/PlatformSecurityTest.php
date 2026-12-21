@@ -74,7 +74,7 @@ it('refuses expired tokens and tokens of disabled operators', function () {
 
     RateLimiter::clear('platform|admin@platform.test|127.0.0.1');
     app('auth')->forgetGuards();
-    $fresh = $this->postJson('/api/v1/platform/auth/login', ['email' => 'admin@platform.test', 'password' => $this->ppw])->assertOk()->json('data.token');
+    $fresh = ($this->signIn)('admin@platform.test');
     PlatformUser::query()->where('email', 'admin@platform.test')->update(['status' => 'disabled']);
     ($this->p)($fresh, 'GET', '/auth/me')->assertStatus(401);
 });

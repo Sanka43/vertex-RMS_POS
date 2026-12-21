@@ -1,0 +1,161 @@
+# Included inside http{}. $platform_allowed comes from 00-platform-allow.conf.
+
+server_tokens off;
+
+# Containers get new addresses when they are replaced, so names are looked up again at run time.
+resolver 127.0.0.11 valid=10s ipv6=off;
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+# Only successful asset responses are cached for a year, never a 404.
+map "$status:$uri" $rms_cache_control {
+    default                                              '';
+    "~^(200|206|304):/assets/"                           'public, max-age=31536000, immutable';
+    "~^[0-9]+:/(index\.html|sw\.js|manifest\.webmanifest)$" 'no-cache';
+}
+
+# Path without the query string: searches can contain customer phone numbers.
+log_format rms '$remote_addr [$time_iso8601] "$request_method $uri" $status $body_bytes_sent $request_time';
+
+# Container health check only.
+server {
+    listen 127.0.0.1:8081;
+    access_log off;
+    location = /healthz { return 200 'ok'; }
+    location / { return 404; }
+}
+
+# Unknown host names get nothing.
+server {
+    listen 8080 default_server;
+    server_name _;
+    access_log off;
+    return 444;
+}
+server {
+    listen 8443 ssl default_server;
+    server_name _;
+    access_log off;
+    ssl_reject_handshake on;
+}
+
+server {
+    listen 8080;
+    server_name ${PUBLIC_HOST};
+    access_log /var/log/nginx/access.log rms;
+    return 301 https://${PUBLIC_HOST}$request_uri;
+}
+
+server {
+    listen 8443 ssl;
+    http2 on;
+    server_name ${PUBLIC_HOST};
+    access_log /var/log/nginx/access.log rms;
+
+    ssl_certificate     /etc/nginx/certs/fullchain.pem;
+    ssl_certificate_key /etc/nginx/certs/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_session_cache   shared:rms:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    root /usr/share/nginx/rms;
+    client_max_body_size 8m;
+
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_types text/css application/javascript text/javascript image/svg+xml application/manifest+json;
+
+    # Keep every add_header here: one inside a location would drop all of these.
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "same-origin" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' wss://${PUBLIC_HOST}; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+    add_header Cache-Control $rms_cache_control always;
+
+    # --- Application shell ---
+    location / {
+        try_files $uri /index.html;
+    }
+    location /assets/ {
+        try_files $uri =404;
+    }
+    location = /sw.js {
+        try_files $uri =404;
+    }
+
+    # --- Platform console: denied unless PLATFORM_ALLOWED_IPS lists the address ---
+    location ~ ^/platform(/|$) {
+        if ($platform_allowed = 0) { return 403; }
+        try_files /index.html =404;
+    }
+    location ^~ /api/v1/platform {
+        if ($platform_allowed = 0) { return 403; }
+        try_files /dev/null @api;
+    }
+
+    # --- API ---
+    location ^~ /api/ {
+        try_files /dev/null @api;
+    }
+    location = /up {
+        try_files /dev/null @api;
+    }
+    location @api {
+        set $api_upstream api:9000;
+        fastcgi_pass $api_upstream;
+        fastcgi_read_timeout 70s;
+        fastcgi_buffers 16 16k;
+        fastcgi_buffer_size 32k;
+
+        # Every path goes to one script; no file name from the URL is ever executed.
+        fastcgi_param SCRIPT_FILENAME   /var/www/html/public/index.php;
+        fastcgi_param SCRIPT_NAME       /index.php;
+        fastcgi_param DOCUMENT_ROOT     /var/www/html/public;
+        fastcgi_param REQUEST_METHOD    $request_method;
+        fastcgi_param REQUEST_URI       $request_uri;
+        fastcgi_param QUERY_STRING      $query_string;
+        fastcgi_param CONTENT_TYPE      $content_type;
+        fastcgi_param CONTENT_LENGTH    $content_length;
+        fastcgi_param SERVER_PROTOCOL   $server_protocol;
+        fastcgi_param GATEWAY_INTERFACE CGI/1.1;
+        fastcgi_param REDIRECT_STATUS   200;
+        fastcgi_param REMOTE_ADDR       $remote_addr;
+        fastcgi_param SERVER_NAME       ${PUBLIC_HOST};
+        fastcgi_param SERVER_PORT       443;
+        fastcgi_param REQUEST_SCHEME    https;
+        fastcgi_param HTTPS             on;
+
+        # Replace whatever the client sent: none of these may be forged.
+        fastcgi_param HTTP_HOST               ${PUBLIC_HOST};
+        fastcgi_param HTTP_X_FORWARDED_FOR    $remote_addr;
+        fastcgi_param HTTP_X_FORWARDED_PROTO  https;
+        fastcgi_param HTTP_X_FORWARDED_HOST   ${PUBLIC_HOST};
+        fastcgi_param HTTP_X_FORWARDED_PORT   443;
+        fastcgi_param HTTP_X_FORWARDED_PREFIX "";
+        fastcgi_param HTTP_FORWARDED          "";
+        fastcgi_param HTTP_PROXY              "";
+    }
+
+    # --- Live kitchen updates ---
+    location ^~ /app/ {
+        set $reverb_upstream reverb:8080;
+        proxy_pass http://$reverb_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host ${PUBLIC_HOST};
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 120s;
+    }
+    # Reverb's publishing API is for the API container only.
+    location ^~ /apps {
+        return 404;
+    }
+}

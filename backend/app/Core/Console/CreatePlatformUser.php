@@ -2,8 +2,8 @@
 
 namespace App\Core\Console;
 
-use App\Core\Platform\PlatformAccessToken;
 use App\Core\Platform\PlatformUser;
+use App\Core\Platform\TwoFactor;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -48,8 +48,8 @@ class CreatePlatformUser extends Command
                 (clone $roles)->where('user_id', $user->id)->delete();
                 $roles->insert(['user_id' => $user->id, 'role_id' => $roleId]);
             }
-            // A new password ends every open session, e.g. after a leaked one.
-            PlatformAccessToken::query()->where('tokenable_id', $user->id)->delete();
+            // A new password ends every open session and half-finished login, e.g. after a leaked one.
+            TwoFactor::endSessions($user->id);
         });
         $this->info("Platform user {$email} ready with ".($role ? "role {$role}." : 'their current role.'));
 

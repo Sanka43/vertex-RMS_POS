@@ -11,7 +11,7 @@ use Illuminate\Support\Str;
 /** Platform operator login, docs/m8-spec.md "Endpoints (platform)". */
 class PlatformAuthController
 {
-    private const TOKEN_HOURS = 8;
+    public const TOKEN_HOURS = 8;
 
     /** bcrypt of a throwaway string, so unknown emails cost one real check (same as tenant AuthController). */
     private const DUMMY_HASH = '$2y$12$1fPWGBOjqhYVtzAblUNHhuiMEnHYgspVTgzSmGpaFV2SfzmihSeae';
@@ -24,16 +24,20 @@ class PlatformAuthController
         ]);
         $user = PlatformUser::query()->where('email', Str::lower($data['email']))->first();
 
-        $valid = Hash::check($data['password'], $user?->password_hash ?? self::DUMMY_HASH) && $user?->status === 'active';
+        $passwordOk = Hash::check($data['password'], $user?->password_hash ?? self::DUMMY_HASH);
 
-        if (! $valid) {
+        if (! $passwordOk || $user?->status !== 'active') {
+            PlatformAudit::loginFailed($request, match (true) {
+                $user === null => 'unknown_email',
+                ! $passwordOk => 'wrong_password',
+                default => 'account_disabled',
+            }, $user);
+
             return ApiResponse::error('invalid_credentials', 'The email or password is not correct.', 401);
         }
 
-        [$token, $plain] = $user->issueToken('platform-web', self::TOKEN_HOURS);
-        PlatformAudit::record($user, 'platform.login', 'platform_user', $user->id, ['ip' => $request->ip()]);
-
-        return ApiResponse::ok(['token' => $plain, 'expires_at' => $token->expires_at], 'Signed in');
+        // Never a token: the second step is PlatformTwoFactorController (docs/m9-2fa.md).
+        return ApiResponse::ok(TwoFactor::challenge($user), 'Password accepted');
     }
 
     public function me(Request $request): JsonResponse
@@ -45,6 +49,7 @@ class PlatformAuthController
             'user' => $user->only(['id', 'name', 'email']),
             'roles' => $user->roleNames(),
             'permissions' => $user->permissionCodes(),
+            'two_factor' => ['recovery_codes_left' => TwoFactor::recoveryCodesLeft($user->id)],
         ]);
     }
 

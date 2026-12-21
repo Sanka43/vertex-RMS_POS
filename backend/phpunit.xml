@@ -29,6 +29,9 @@
         <env name="DB_CONNECTION" value="control"/>
         <env name="DB_DATABASE" value="rms_control_test"/>
         <env name="RMS_TENANT_PREFIX" value="rms_test_"/>
+        <env name="RMS_BACKUP_PATH" value=""/>
+        <env name="RMS_BACKUP_COPY_PATH" value=""/>
+        <env name="RMS_BACKUP_PUBLIC_KEY" value=""/>
         <env name="DB_URL" value=""/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>

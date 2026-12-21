@@ -1,0 +1,208 @@
+# Universal RMS, single server (docs/m9-spec.md area 2). Use scripts/*.sh rather than plain `docker compose up`.
+name: rms
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "5" }
+
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+
+# Listed one by one, so the PostgreSQL superuser password never reaches the application.
+x-app-env: &app-env
+  APP_NAME: Universal RMS
+  APP_ENV: production
+  APP_DEBUG: "false"
+  APP_KEY: ${APP_KEY:?set APP_KEY in deploy/.env}
+  APP_URL: https://${PUBLIC_HOST:?set PUBLIC_HOST in deploy/.env}
+  # Shared by all containers through the control database.
+  APP_MAINTENANCE_DRIVER: cache
+  APP_MAINTENANCE_STORE: database
+  LOG_CHANNEL: stderr
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DB_CONNECTION: control
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  # Changes only after the control database was restored under a new name.
+  DB_DATABASE: ${DB_DATABASE:-rms_control}
+  DB_USERNAME: rms_admin
+  DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in deploy/.env}
+  # The database is reachable only on the internal Docker network and has no certificate.
+  DB_SSLMODE: disable
+  CACHE_STORE: database
+  QUEUE_CONNECTION: database
+  SESSION_DRIVER: file
+  MAIL_MAILER: log
+  BROADCAST_CONNECTION: reverb
+  REVERB_APP_ID: ${REVERB_APP_ID:?set REVERB_APP_ID in deploy/.env}
+  REVERB_APP_KEY: ${REVERB_APP_KEY:?set REVERB_APP_KEY in deploy/.env}
+  REVERB_APP_SECRET: ${REVERB_APP_SECRET:?set REVERB_APP_SECRET in deploy/.env}
+  # Where the API publishes. Browsers use https://PUBLIC_HOST/app/ through Nginx.
+  REVERB_HOST: reverb
+  REVERB_PORT: "8080"
+  REVERB_SCHEME: http
+  REVERB_SERVER_HOST: 0.0.0.0
+  REVERB_SERVER_PORT: "8080"
+  # Reverb compares host names, so no scheme here.
+  REVERB_ALLOWED_ORIGINS: ${PUBLIC_HOST}
+  CORS_ALLOWED_ORIGINS: https://${PUBLIC_HOST}
+  TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+  RMS_BACKUP_PUBLIC_KEY: ${RMS_BACKUP_PUBLIC_KEY:-}
+  RMS_BACKUP_PATH: /backups
+  # Empty unless a second location is set, so the status is honest about it.
+  RMS_BACKUP_COPY_PATH: ${BACKUP_COPY_DIR:+/backups-copy}
+  # Schedule and retention. Same defaults as backend/config/rms.php. The API needs them too, for the backup status.
+  RMS_BACKUP_EVERY_HOURS: ${RMS_BACKUP_EVERY_HOURS:-4}
+  RMS_BACKUP_LATE_AFTER_MINUTES: ${RMS_BACKUP_LATE_AFTER_MINUTES:-300}
+  RMS_BACKUP_KEEP_ALL_DAYS: ${RMS_BACKUP_KEEP_ALL_DAYS:-7}
+  RMS_BACKUP_KEEP_DAILY_DAYS: ${RMS_BACKUP_KEEP_DAILY_DAYS:-30}
+  RMS_BACKUP_KEEP_WEEKLY_WEEKS: ${RMS_BACKUP_KEEP_WEEKLY_WEEKS:-12}
+
+x-app: &app
+  <<: *hardening
+  image: rms-api:${RMS_VERSION:?set RMS_VERSION in deploy/.env}
+  # Local image only: never look for "rms-api" on a public registry.
+  pull_policy: never
+  init: true
+  restart: unless-stopped
+  environment: *app-env
+  networks: [data]
+  depends_on:
+    postgres: { condition: service_healthy }
+
+services:
+  web:
+    <<: *hardening
+    image: rms-web:${RMS_VERSION}
+    pull_policy: never
+    build:
+      context: ..
+      dockerfile: deploy/web/Dockerfile
+      args:
+        VITE_REVERB_APP_KEY: ${REVERB_APP_KEY}
+    restart: unless-stopped
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST}
+      PLATFORM_ALLOWED_IPS: ${PLATFORM_ALLOWED_IPS:-}
+    ports:
+      - "80:8080"
+      - "443:8443"
+    volumes:
+      - ${TLS_CERT_DIR:-./certs}:/etc/nginx/certs:ro
+    networks: [edge]
+    mem_limit: 128m
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8081/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 10s
+
+  api:
+    <<: *app
+    build:
+      context: ..
+      dockerfile: deploy/api/Dockerfile
+    stop_signal: SIGQUIT
+    stop_grace_period: 70s
+    # The platform console backs up control right after it creates a tenant.
+    volumes: &backup-folders
+      - ${BACKUP_DIR:?set BACKUP_DIR in deploy/.env}:/backups
+      - ${BACKUP_COPY_DIR:-backup-copy-unset}:/backups-copy
+    networks: [edge, data]
+    mem_limit: 1536m
+    healthcheck:
+      test: [CMD, rms-healthcheck, fpm]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 30s
+
+  # Idle today (M9 decision 6): the first queued job added later will not wait unnoticed.
+  worker:
+    <<: *app
+    command: [php, artisan, "queue:work", "--max-time=3600", "--tries=3"]
+    stop_signal: SIGTERM
+    stop_grace_period: 90s
+    mem_limit: 256m
+    healthcheck: &db-check
+      test: [CMD, rms-healthcheck, db]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  scheduler:
+    <<: *app
+    command: [php, artisan, "schedule:work"]
+    stop_signal: SIGTERM
+    # A running backup gets time to finish.
+    stop_grace_period: 10m
+    volumes: *backup-folders
+    mem_limit: 768m
+    healthcheck: *db-check
+
+  reverb:
+    <<: *app
+    command: [php, artisan, "reverb:start"]
+    stop_signal: SIGTERM
+    networks: [edge, data]
+    ulimits:
+      nofile: { soft: 4096, hard: 4096 }
+    mem_limit: 256m
+    healthcheck:
+      test: [CMD, rms-healthcheck, reverb]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 30s
+
+  # One-off artisan commands. Started only by the scripts, never by `up`.
+  migrate:
+    <<: *app
+    profiles: [tools]
+    command: [php, artisan, migrate, "--path=database/migrations/control", "--force"]
+    restart: "no"
+    stop_signal: SIGTERM
+    mem_limit: 512m
+
+  postgres:
+    image: postgres:17.12-trixie@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set POSTGRES_SUPERUSER_PASSWORD in deploy/.env}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_INITDB_ARGS: --data-checksums
+      RMS_DB_PASSWORD: ${DB_PASSWORD}
+    command: [postgres, -c, max_connections=200, -c, shared_buffers=1GB, -c, effective_cache_size=3GB]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init.sh:/docker-entrypoint-initdb.d/10-rms.sh:ro
+      - ../scripts/setup-db.sql:/rms/setup-db.sql:ro
+    networks: [data]
+    shm_size: 256m
+    stop_grace_period: 2m
+    mem_limit: 3g
+    healthcheck:
+      # TCP, because the temporary server used during first setup listens only on a socket.
+      test: [CMD, pg_isready, -q, -h, 127.0.0.1, -U, postgres, -d, rms_control]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+
+networks:
+  edge:
+  data:
+    internal: true
+
+volumes:
+  # External: `docker compose down -v` cannot delete the data. install.sh creates it.
+  pgdata:
+    external: true
+    name: rms_pgdata
+  backup-copy-unset:

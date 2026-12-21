@@ -33,4 +33,4 @@ Checks: `php artisan test`, `vendor\bin\pint --test` (backend); `npm run lint`, 
 - [x] M6 Offline POS: PWA, sync, conflicts ([spec](docs/m6-spec.md))
 - [x] M7 Inventory: stock, deduction on pay, refund restock, low stock ([spec](docs/m7-spec.md))
 - [x] M8 Customers, reports, dashboard, platform admin ([spec](docs/m8-spec.md))
-- [ ] M9 Backup, deployment, security review
+- [x] M9 Backup/restore, Docker/Nginx, platform 2FA, load test, security review ([spec](docs/m9-spec.md), [review](docs/m9-security-review.md))

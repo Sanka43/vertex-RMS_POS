@@ -47,3 +47,12 @@ Report definitions and the full list of decisions are in `docs/m8-spec.md`. Adde
 - Platform tokens last 8 hours. Resetting an operator's password ends their sessions and keeps their role unless `--role` is given.
 - Platform API responses never include raw provisioning errors; they show the failed step and the retry command.
 - A slug stays reserved when provisioning fails, so the setup can be retried.
+
+## Backup, deployment and security (M9)
+
+Full definitions in `docs/m9-spec.md`; review in `docs/m9-security-review.md`. Added while building:
+
+- Storage serving is off (`filesystems.disks.local.serve = false`); nothing is served from `storage/`.
+- Dependencies patched to clear `composer audit` (Laravel 13.48, Symfony 8.2.2, Guzzle 8.8.1).
+- Accepted by Sanka 2026-12-21: F3 (allowlist, login limits and audit IP rely on Nginx being the edge; a LB/CDN needs `set_real_ip_from` + `TRUSTED_PROXIES` first), F4 (Docker hardening proven only by reading until a real-host run), F5 (tokens in `localStorage`, protected by CSP).
+- JSON reports over the range limit refuse with `range_too_large` (422); the UI message for it is next-milestone work.
