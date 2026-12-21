@@ -88,7 +88,7 @@ const steps = {
     const at = `/branches/${branch}`
 
     const { data: menu } = await call(tenant, token, 'GET', `${at}/menu?available_only=1`)
-    const items = menu.flatMap((c) => c.items)
+    const items = menu.categories.flatMap((c) => c.items)
     const item = items.find((i) => i.is_kitchen_item && i.variants.length) ?? assert.fail('No kitchen item on the menu')
     const modifiers = item.modifier_groups.flatMap((g) => g.options.slice(0, g.min_select).map((o) => o.id))
 
