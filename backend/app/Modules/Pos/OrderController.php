@@ -39,7 +39,7 @@ class OrderController
         $f = $request->validate([
             'status' => ['nullable', 'string', 'max:100'], 'order_type' => ['nullable', Rule::in(['dine_in', 'takeaway'])],
             'business_date' => ['nullable', 'date_format:Y-m-d'], 'table_id' => ['nullable', 'uuid'],
-            'search' => ['nullable', 'string', 'max:60'], 'page' => ['nullable', 'integer', 'min:1'],
+            'search' => ['nullable', 'string', 'max:60'], 'held' => ['nullable', 'boolean'], 'page' => ['nullable', 'integer', 'min:1'],
         ]);
         $statuses = array_values(array_filter(explode(',', $f['status'] ?? '')));
         if (array_diff($statuses, Order::STATUSES)) {
@@ -50,6 +50,7 @@ class OrderController
             ->where('business_date', $f['business_date'] ?? $this->pos->businessDate($branch))
             ->when($statuses, fn ($q) => $q->whereIn('status', $statuses))
             ->when($f['order_type'] ?? null, fn ($q, $t) => $q->where('order_type', $t))
+            ->when(isset($f['held']), fn ($q) => filter_var($f['held'], FILTER_VALIDATE_BOOLEAN) ? $q->whereNotNull('held_at') : $q->whereNull('held_at'))
             ->when($f['table_id'] ?? null, fn ($q, $t) => $q->where('table_id', $t))
             ->when(isset($f['search']) ? addcslashes($f['search'], '\\%_') : null, fn ($q, $s) => $q->where(fn ($w) => $w->where('order_number', 'ilike', "%{$s}%")
                 ->orWhere('customer_name', 'ilike', "%{$s}%")->orWhere('customer_phone', 'ilike', "%{$s}%")))

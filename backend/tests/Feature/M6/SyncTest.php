@@ -3,6 +3,7 @@
 use App\Modules\Menu\ItemVariant;
 use App\Modules\Pos\Order;
 use App\Modules\Pos\Payment;
+use App\Modules\Pos\Shift;
 use App\Modules\Sync\SyncConflict;
 use App\Modules\Users\User;
 use Illuminate\Support\Facades\DB;
@@ -58,7 +59,10 @@ it('applies an offline cash sale in order and records the payment as offline wit
 
     [$order, $payment] = ($this->in)(fn () => [Order::query()->where('client_order_id', $c)->first(), Payment::query()->latest('created_at')->first()]);
     expect($order->status)->toBe('paid')
-        ->and([$payment->method, $payment->is_offline, $payment->device_id, $payment->shift_id])->toBe(['cash', true, $d, $shift]);
+        // M10 decision 6: the device's shift id is not trusted; the payment joins the user's shift open at that time.
+        ->and([$payment->method, $payment->is_offline, $payment->device_id])->toBe(['cash', true, $d])
+        ->and($payment->shift_id)->not->toBe($shift)
+        ->and($payment->shift_id)->toBe(($this->in)(fn () => Shift::query()->where('user_id', $payment->received_by)->where('status', 'open')->value('id')));
 });
 
 it('returns the original result for a duplicate push and rejects a reused event id with a different body', function () {
@@ -223,4 +227,23 @@ it('throttles sync push to 30 a minute per user', function () {
         ($this->push)($d, [$e()])->assertOk();
     }
     ($this->push)($d, [$e()])->assertStatus(429);
+});
+
+it('syncs the M10 hold flag: a held offline order is not sent to the kitchen until resumed', function () {
+    $d = ($this->device)();
+    $c = (string) Str::uuid();
+    $res = ($this->push)($d, [
+        ($this->ev)('order.created', ['client_order_id' => $c, 'branch_id' => $this->main->id, 'order_type' => 'takeaway']),
+        ($this->ev)('order.item_added', ['client_order_id' => $c, 'client_line_id' => (string) Str::uuid(), 'menu_item_id' => $this->ids['teaItem'], 'variant_id' => $this->ids['tea'], 'quantity' => 1, 'unit_price' => $this->teaPrice]),
+        ($this->ev)('order.held', ['client_order_id' => $c, 'label' => 'Table by door']),
+        ($this->ev)('order.sent', ['client_order_id' => $c]),
+    ]);
+    expect(($this->statuses)($res))->toBe(['accepted', 'accepted', 'accepted', 'rejected'])
+        ->and($res->json('data.results.3.error_code'))->toBe('order_held')
+        ->and(($this->in)(fn () => Order::query()->where('client_order_id', $c)->value('hold_label')))->toBe('Table by door');
+
+    app('auth')->forgetGuards();
+    expect(($this->statuses)(($this->push)($d, [($this->ev)('order.resumed', ['client_order_id' => $c]), ($this->ev)('order.sent', ['client_order_id' => $c])])))
+        ->toBe(['accepted', 'accepted'])
+        ->and(($this->in)(fn () => Order::query()->where('client_order_id', $c)->value('held_at')))->toBeNull();
 });

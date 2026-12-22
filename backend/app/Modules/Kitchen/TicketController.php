@@ -29,6 +29,7 @@ class TicketController
         return $this->idempotency->run($request, 'kitchen.send:'.$branch->id, function () use ($request, $branch, $order, $data) {
             $model = $this->pos->lockOrder($branch, $order, $data['version']);
             $this->pos->requireStatus($model, ['open', 'billed'], 'order_not_sendable', 'Only open or billed orders can be sent to the kitchen.');
+            $this->pos->requireNotHeld($model);
             $sent = $this->kitchen->send($branch, $model, $request->user(), $data['priority'] ?? 'normal')
                 ?? throw new RuleViolation('nothing_to_send', 'There are no new lines to send to the kitchen.');
             $model->version++;

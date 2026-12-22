@@ -17,7 +17,7 @@ use Illuminate\Validation\ValidationException;
 /** Refunds (docs/m4-spec.md §5.4). */
 class RefundController
 {
-    public function __construct(private PosService $pos, private Presenter $present, private Idempotency $idempotency, private InventoryService $inventory) {}
+    public function __construct(private PosService $pos, private Presenter $present, private Idempotency $idempotency, private InventoryService $inventory, private ShiftService $shifts) {}
 
     public function index(Request $request, Branch $branch, string $order): JsonResponse
     {
@@ -83,10 +83,12 @@ class RefundController
                 throw new RuleViolation('refund_exceeds_paid', 'Nothing to refund.');
             }
 
+            // M10 H1: cash refunds come out of the user's open shift; card refunds join it when there is one.
+            $shift = $data['method'] === 'cash' ? $this->shifts->requireOpen($request->user(), $branch) : $this->shifts->openFor($request->user(), $branch);
             $refund = Refund::create([
                 'business_id' => $model->business_id, 'branch_id' => $branch->id, 'order_id' => $model->id, 'bill_id' => $bill->id,
                 'amount' => (string) $total, 'method' => $data['method'], 'reference' => $data['method'] === 'card' ? $data['reference'] : null,
-                'reason' => $data['reason'], 'refunded_by' => $request->user()->id, 'refunded_at' => now(),
+                'reason' => $data['reason'], 'refunded_by' => $request->user()->id, 'refunded_at' => now(), 'shift_id' => $shift?->id,
             ]);
             foreach ($lineRows as $row) {
                 RefundLine::create(['refund_id' => $refund->id, 'bill_id' => $bill->id] + array_map('strval', $row));

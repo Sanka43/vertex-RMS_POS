@@ -4,7 +4,9 @@ import { formatRs } from '../../shared/format'
 import type { Bill, Order, Payment } from '../../shared/types'
 import { Badge, Button, Field, FormError, Input, Modal, MoneyInput } from '../../shared/ui'
 import { ReasonField } from './ReasonField'
-import { cents, fromCents, newKey, usePosBranch, usePosSubmit } from './posShared'
+import { cents, fromCents, newKey, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
+import { OpenShiftModal } from './shift/ShiftModals'
+import { useCurrentShift } from './shift/useShift'
 
 type Row = { tmp: string; method: 'cash' | 'card'; amountC: number; tenderedC: number | null; reference: string }
 type PayResponse = { bill: Bill; payments: Payment[]; order_status: string }
@@ -30,7 +32,17 @@ export default function PayModal({ branchId, order, canVoid, onClose, onTaken, o
   const [tendered, setTendered] = useState('')
   const [reference, setReference] = useState('')
   const [localError, setLocalError] = useState<string | null>(null)
-  const { busy, error, code, run } = usePosSubmit()
+  const { busy, error, code, run, clear } = usePosSubmit()
+
+  // M10a §2.7: cash needs the user's open shift; card never does. Ask before the API refuses.
+  const can = useBranchCan(branchId)
+  const needsShift = can('pos.shift')
+  const { shift, loading: shiftLoading, refresh: refreshShift } = useCurrentShift(branchId, needsShift)
+  const noShift = needsShift && !shiftLoading && !shift
+  const [askShift, setAskShift] = useState(false)
+  const cashBlockedOffline = noShift && !navigator.onLine
+  // The API refused cash (stale cached shift): ask for a shift, keeping the payment rows.
+  if (code === 'shift_required' && !askShift) { clear(); setAskShift(true); void refreshShift() }
 
   const amountC = cents(amount)
   const tenderedC = tendered ? cents(tendered) : amountC
@@ -38,6 +50,7 @@ export default function PayModal({ branchId, order, canVoid, onClose, onTaken, o
 
   const addRow = (e?: FormEvent) => {
     e?.preventDefault(); setLocalError(null)
+    if (method === 'cash' && noShift) { setAskShift(true); return }
     if (amountC <= 0) return setLocalError('Enter an amount.')
     if (amountC > remainingC) return setLocalError(method === 'card' ? 'Card amount can’t be more than the balance' : 'Amount can’t be more than the balance')
     if (method === 'card' && !navigator.onLine) return setLocalError('Card payments need a connection.')
@@ -118,10 +131,17 @@ export default function PayModal({ branchId, order, canVoid, onClose, onTaken, o
           <form onSubmit={addRow} className="space-y-3">
             <div className="flex gap-1" role="group" aria-label="Method">
               {(['cash', 'card'] as const).map((m) => (
-                <button type="button" key={m} aria-pressed={method === m} onClick={() => setMethod(m)} disabled={m === 'card' && !navigator.onLine} title={m === 'card' && !navigator.onLine ? 'Card payments need a connection' : undefined}
+                <button type="button" key={m} aria-pressed={method === m} onClick={() => { setMethod(m); if (m === 'cash' && noShift && !cashBlockedOffline) setAskShift(true) }}
+                  disabled={(m === 'card' && !navigator.onLine) || (m === 'cash' && cashBlockedOffline)}
+                  title={m === 'card' && !navigator.onLine ? 'Card payments need a connection' : m === 'cash' && cashBlockedOffline ? 'Open a shift before going offline to take cash.' : undefined}
                   className={`flex-1 rounded-md border px-4 py-3 text-sm font-medium ${method === m ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white'}`}>{m === 'cash' ? 'Cash' : 'Card'}</button>
               ))}
             </div>
+            {method === 'cash' && noShift && (
+              <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">
+                Cash needs an open shift. {!cashBlockedOffline && <button type="button" className="font-medium underline" onClick={() => setAskShift(true)}>Open shift</button>}
+              </p>
+            )}
             <Field label="Amount"><MoneyInput value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
             <div className="flex flex-wrap gap-2">
               <Button type="button" variant="secondary" onClick={() => setAmount(fromCents(remainingC))}>Full balance</Button>
@@ -166,6 +186,10 @@ export default function PayModal({ branchId, order, canVoid, onClose, onTaken, o
         </Button>
       </div>
 
+      {askShift && (
+        <OpenShiftModal branchId={branchId} onClose={() => setAskShift(false)}
+          onOpened={() => { setAskShift(false); setMethod('cash') }} />
+      )}
       {voiding && (
         <VoidPaymentModal branchId={branchId} payment={voiding} onClose={() => setVoiding(null)}
           onDone={(res) => { setVoiding(null); setBill((b) => ({ ...b, ...res.bill })); setTaken((t) => t.filter((p) => p.id !== voiding.id)); setAmount(res.bill.balance_due); setVersion((v) => v + 1) }} />

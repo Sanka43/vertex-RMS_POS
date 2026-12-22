@@ -1,4 +1,4 @@
-# Universal RMS: Handoff (2026-12-21)
+# Universal RMS: Handoff (2026-12-22)
 
 Read first: `CLAUDE.md`, `docs/spec.md` (§17.1 = first release), `docs/decisions.md`, `docs/setup.md`.
 Scope: first release only. Sri Lanka, LKR, English UI, Windows native dev. One milestone at a time: finish, tests pass, commit.
@@ -15,10 +15,51 @@ Scope: first release only. Sri Lanka, LKR, English UI, Windows native dev. One m
 | M7 | Inventory, stock deduction on pay, refund restock, adjustments, low stock, offline Dismiss | `956dda7` |
 | M8 | Customers, reports, dashboard, platform admin API + UI | `04682af`, `b69582a` |
 | M9 | Backup/restore, platform 2FA, Docker/Nginx, load seed + load test, security review | see `git log` |
+| M10a | In progress (uncommitted): §1 shifts/cash-up, §2 transfer/merge/move, §3 hold/resume: schema (Dax) + API (Forge) + UI (Pixel) done | — |
 
-Last checks (2026-12-21): backend 289/289 pass, Pint clean, oxlint clean, `npm run build` clean, `composer audit` / `npm audit` clean, runbook restore passed on scratch tenant `qarestore`.
+Last checks (2026-12-22, M10a §1–3 API + UI): backend 303/303 pass, Pint clean, oxlint clean, `npm run build` clean.
+Earlier checks (2026-12-21): backend 289/289 pass, Pint clean, oxlint clean, `npm run build` clean, `composer audit` / `npm audit` clean, runbook restore passed on scratch tenant `qarestore`.
+
+## M10a §1 shifts API (Forge, 2026-12-22)
+All under `/api/v1/branches/{branch}/`: `GET|POST cash-drawers`, `PATCH cash-drawers/{id}` (write = `branches.manage`),
+`GET shifts` (own; all with `pos.shift.view_all`), `GET shifts/current`, `POST shifts {cash_drawer_id, opening_float}`,
+`POST shifts/{id}/movements {type in|out, amount, reason}`, `POST shifts/{id}/close {counted_cash, variance_reason?}`, `GET shifts/{id}/report`.
+Aegis fixes: movements on another user's shift → 403 `shift_not_owned` unless `pos.shift.approve` (audited `shift_movement_override`). Offline `payment.cash` older than device last sync or 24h → recorded on the user's current open shift + sync conflict `occurred_at_stale`; offline cash with no shift → conflict `offline_cash_no_shift`; stale `order.held` → rejected `occurred_at_stale`.
+Codes: `shift_required` 422 (cash pay/refund with no open shift), `shift_already_open` 409, `shift_closed` 409,
+`variance_approval_required` 422 (needs `pos.shift.approve`), `variance_reason_required` 422. Other users' shifts are 404 to a cashier.
+New permissions `pos.shift` (Cashier, Manager), `pos.shift.approve`, `pos.shift.view_all` (Manager). Branch PATCH takes `cash_variance_threshold`.
+Offline cash ignores the device's `shift_id` and joins the user's shift open at `occurred_at`; if that shift is closed it shows as a post-close adjustment.
+Code: `Pos/ShiftService.php`, `ShiftController.php`, `CashDrawerController.php`; tests `tests/Feature/M10/ShiftTest.php`.
+
+## M10a §2 / §3 orders API (Forge, 2026-12-22)
+All `POST /api/v1/branches/{branch}/orders/{order}/...`, body always has `version` (stale = 409 `order_version_conflict`). Online only except hold/resume.
+- `hold {version, label?≤60}` / `resume {version}` (`orders.manage`). Order JSON now has `held_at`, `held_by {id,name}`, `hold_label`.
+  `GET orders?held=1` lists parked orders (`held=0` excludes them). Codes: `order_not_holdable` (not open), `order_held`, `order_not_held`.
+  A held order: send to kitchen and bill (incl. pay-from-open) give 422 `order_held`. Resume does not auto-send.
+- `transfer {version, table_id}` (`orders.manage`): open dine-in only. Codes: `order_not_transferable`, `order_not_dine_in`, `table_unavailable`;
+  other-branch/same table = `validation_failed`. Old table goes available if nothing else is on it; KDS tickets get the new `table_code`.
+- `merge {version, source_order_ids[]≤20}` (`orders.manage` + `orders.cancel`): lines move into this order, sources cancelled `merged_into:<id>`.
+  Kitchen status kept, nothing re-sent. Source order and line discounts are dropped: `meta.warnings[] {code: discount_dropped, order_id, order_number, message}`.
+  Codes: `order_not_mergeable` (billed/closed/paid), `order_held`, `validation_failed` (other branch).
+- `lines/move {version, line_ids[], target_order_id}` (`orders.manage`): returns `{source, target}` orders. Line discounts stay.
+  `ticket_split` 422 if a sent line shares a kitchen ticket with lines not being moved (move them together); `move_all_lines` 422 (use merge).
+- KDS: `kitchen.ticket.updated` now also carries `order_id`, `order_number`, `table_code` after transfer/merge/move.
+- Offline sync: new event types `order.held {label?}` and `order.resumed`; `order.sent` on a held order is rejected `order_held`.
+- Schema (in the M10 tenant migration): kitchen ticket/item order FKs made DEFERRABLE, and the `order_lines` freeze trigger now lets `order_id`
+  change only between two open orders of one branch. Code: `Pos/OrderMoveController.php`; tests `tests/Feature/M10/TransferMergeTest.php`, `M6/SyncTest.php` (hold).
+
+## M10a §1–3 UI (Pixel, 2026-12-22)
+- POS header: `ShiftPill` (pos.shift; open shift, cash in/out, close, report) and `Parked (n)` drawer (orders.manage). Code: `features/pos/shift/`, `ParkedDrawer.tsx`.
+- Close shift `/pos/shift/close` (count by notes or a single total, variance badge, reason, confirm) and cash-up report `/pos/shift/:id/report` (80mm print).
+- Cash pay / cash refund with no shift opens the open-shift dialog; `shift_required` handled. Offline: cash only with a cached shift.
+- Order `⋯` menu: Park/Resume, Transfer table, Merge (discount warning + confirm), Move items (`OrderMoves.tsx`). 409 version conflict reloads the order.
+- Admin `/admin/cash-drawers`: drawers CRUD + `cash_variance_threshold`.
+- Not built vs `docs/m10-ui.md`: other-user variance approval (backend has none: an approver closes on the till), `/admin/shifts` history, per-cashier report section, Parked badge on table tiles (no held flag on tables), offline "Not synced" chip. Resume does not auto-send.
+- Not verified: browser run against the real API (dev tenants not migrated), phone widths, real 80mm print.
 
 ## Next
+- M10a: Aegis + Vera diff review, browser check on a migrated tenant, then one commit.
+- Existing tenants need `rms:tenant:migrate` (shift tables) and a permission sync so Cashier/Manager get `pos.shift*`; until a drawer exists and a shift is opened, **cash payments are refused**.
 - Plan the next milestone. First items: reports page shows "Narrow the dates or download the CSV" + CSV button on `range_too_large` (Pixel); the "Open from M8" list below.
 - Before launch (Sanka): off-site backup location and key holders; server and domain; accountant review of VAT/SSCL/service charge; privacy text review.
 
@@ -42,4 +83,6 @@ Last checks (2026-12-21): backend 289/289 pass, Pint clean, oxlint clean, `npm r
 - Offline sync rules (device ownership, `user_mismatch`, `occurred_at` window, dependency blocking) are in `docs/decisions.md` "Offline sync".
 - Only one test run at a time: all runs share `rms_control_test` / `rms_test_*`. Full suite takes ~9 min.
 - Demo tenant has leftover test rejections from 2026-12-18/19 in the POS review list.
+- M10 H1: tests that take cash need an open shift. `m3Setup`/`m4Setup` open one per demo user by default; pass `openShifts: false` to start without.
+- Shift timestamps are stored to the second: a post-close adjustment is `received_at > closed_at`.
 - More gotchas: `CLAUDE.md` → Gotchas.

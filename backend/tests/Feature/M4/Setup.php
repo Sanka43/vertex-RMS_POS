@@ -11,9 +11,9 @@ use Illuminate\Support\Str;
 require_once __DIR__.'/../M3/Setup.php';
 
 /** M3 demo tenant plus ids the POS tests use and a request helper that can send extra headers. */
-function m4Setup(object $t): void
+function m4Setup(object $t, bool $openShifts = true): void
 {
-    m3Setup($t);
+    m3Setup($t, $openShifts);
     $t->ids = ($t->in)(function () use ($t) {
         $variant = fn (string $sku, string $name) => ItemVariant::query()->where('name', $name)
             ->whereHas('item', fn ($q) => $q->where('sku', $sku))->value('id');

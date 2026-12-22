@@ -8,6 +8,8 @@ import { Badge, Button, Card, Field, FormError, Input, Modal, MoneyInput, Notice
 import { ReasonField } from './ReasonField'
 import { cents, orderGoneMessage, fromCents, newKey, ORDER_STATUS, orderTypeText, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
 import { useInventoryModule } from '../inventory/inventoryShared'
+import { OpenShiftModal } from './shift/ShiftModals'
+import { useCurrentShift } from './shift/useShift'
 
 const row = (label: string, value: string, strong = false) => (
   <div className={`flex justify-between gap-2 ${strong ? 'font-semibold' : ''}`}><dt>{label}</dt><dd className="tabular-nums">{value}</dd></div>
@@ -148,7 +150,12 @@ function RefundModal({ branchId, order, lines, onClose, onDone }: { branchId: st
   const [reason, setReason] = useState('')
   const [confirming, setConfirming] = useState(false)
   const [key] = useState(newKey)
-  const { busy, error, fields, run } = usePosSubmit()
+  const { busy, error, fields, code, run, clear } = usePosSubmit()
+  // M10a §2.7: a cash refund needs the user's open shift.
+  const needsShift = useBranchCan(branchId)('pos.shift')
+  const { shift, loading: shiftLoading } = useCurrentShift(branchId, needsShift)
+  const noShift = needsShift && !shiftLoading && !shift
+  const [askShift, setAskShift] = useState(false)
 
   const maxC = cents(order.paid_total) - cents(order.refunded_total)
   const left = (l: BillLine) => Number(l.quantity) - Number(l.refunded_quantity ?? 0)
@@ -158,6 +165,7 @@ function RefundModal({ branchId, order, lines, onClose, onDone }: { branchId: st
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    if (method === 'cash' && noShift) { setAskShift(true); return }
     if (!confirming) { setConfirming(true); return }
     const body: Record<string, unknown> = { method, reference: method === 'card' ? reference.trim() : null, reason: reason.trim() }
     if (mode === 'items') body.lines = lines.filter((l) => qty[l.id]).map((l) => ({ bill_line_id: l.id, quantity: qty[l.id], restock: inventoryOn && !!restock[l.id] }))
@@ -165,6 +173,7 @@ function RefundModal({ branchId, order, lines, onClose, onDone }: { branchId: st
     if (await run(() => api(`/branches/${branchId}/orders/${order.id}/refunds`, { method: 'POST', body, headers: { 'Idempotency-Key': key } }))) onDone()
     else setConfirming(false)
   }
+  if (code === 'shift_required' && !askShift) { clear(); setAskShift(true) }
 
   return (
     <Modal title="Refund" onClose={onClose} wide>
@@ -211,6 +220,7 @@ function RefundModal({ branchId, order, lines, onClose, onDone }: { branchId: st
               className={`flex-1 rounded-md border px-4 py-2.5 text-sm ${method === m ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white'}`}>{m === 'cash' ? 'Cash' : 'Card'}</button>
           ))}
         </div>
+        {method === 'cash' && noShift && <Notice>Cash refunds need an open shift. <button type="button" className="font-medium underline" onClick={() => setAskShift(true)}>Open shift</button></Notice>}
         {method === 'card' && <Field label="Card reference" error={fields.reference}><Input maxLength={40} value={reference} onChange={(e) => setReference(e.target.value)} /></Field>}
         <ReasonField value={reason} onChange={setReason} chips={['Cold food', 'Wrong item', 'Overcharged']} error={fields.reason} />
         {totalC > maxC && <p className="text-sm text-red-700">The refund is more than what’s left to refund ({formatRs(fromCents(maxC))}).</p>}
@@ -221,6 +231,7 @@ function RefundModal({ branchId, order, lines, onClose, onDone }: { branchId: st
           <Button type="submit" variant="danger" size="lg" disabled={busy || !valid}>{busy ? 'Saving…' : confirming ? `Confirm refund ${formatRs(fromCents(totalC))}` : `Refund ${formatRs(fromCents(totalC))}`}</Button>
         </div>
       </form>
+      {askShift && <OpenShiftModal branchId={branchId} reason="Cash refunds need an open shift. Card refunds work without one." onClose={() => setAskShift(false)} onOpened={() => setAskShift(false)} />}
     </Modal>
   )
 }

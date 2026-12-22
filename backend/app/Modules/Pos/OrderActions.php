@@ -16,7 +16,7 @@ use Brick\Math\BigDecimal;
  */
 class OrderActions
 {
-    public function __construct(private PosService $pos, private KitchenService $kitchen, private InventoryService $inventory) {}
+    public function __construct(private PosService $pos, private KitchenService $kitchen, private InventoryService $inventory, private ShiftService $shifts) {}
 
     /** Open a new order (m4-spec §5.1). $data: order_type, table_id?, guest_count?, note?, customer_name?, customer_phone?, client_order_id? */
     public function open(Branch $branch, array $data): Order
@@ -69,6 +69,7 @@ class OrderActions
         if ($order->status !== 'open' || $result['models']->isEmpty()) {
             throw new RuleViolation('order_not_billable', 'Only an open order with at least one line can be billed.');
         }
+        $this->pos->requireNotHeld($order);
         $this->kitchen->send($branch, $order, $user);
         $t = $result['totals'];
         $date = $this->pos->businessDate($branch);
@@ -124,6 +125,11 @@ class OrderActions
             throw new RuleViolation('payment_exceeds_balance', "Payments total {$total} but only {$balance} is due.");
         }
 
+        // M10 H1: online cash needs the user's open shift; card joins it when there is one. Offline sync resolves its own.
+        if (! array_key_exists('shift_id', $extra)) {
+            $hasCash = in_array('cash', array_column($payments, 'method'), true);
+            $extra['shift_id'] = ($hasCash ? $this->shifts->requireOpen($user, $branch) : $this->shifts->openFor($user, $branch))?->id;
+        }
         $created = [];
         foreach ($payments as $p) {
             $amount = Money::round(Money::of($p['amount']));

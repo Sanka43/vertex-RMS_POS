@@ -9,8 +9,9 @@ import ConnectionPill from '../kds/ConnectionPill'
 import { Badge, Button, ConfirmModal, Field, FormError, Input, Modal, MoneyInput, Notice, Status, Textarea } from '../../shared/ui'
 import CustomerChip from '../customers/CustomerChip'
 import PayModal from './PayModal'
+import { HoldModal, MergeModal, MoveLinesModal, TransferModal } from './OrderMoves'
 import { ReasonField } from './ReasonField'
-import { cents, newKey, orderGoneMessage, fromCents, ORDER_STATUS, orderTypeText, posErrorText, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
+import { cents, formatTime, newKey, orderGoneMessage, fromCents, ORDER_STATUS, orderTypeText, posErrorText, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
 
 type TrayLine = {
   tmp: string; item_variant_id: string; label: string; quantity: number; modifier_option_ids: string[]
@@ -73,7 +74,7 @@ export default function OrderScreen() {
   const [tab, setTab] = useState<'menu' | 'order'>('menu')
   const [picking, setPicking] = useState<BranchMenuItem | null>(null)
   const [lineSheet, setLineSheet] = useState<OrderLine | null>(null)
-  const [modal, setModal] = useState<null | 'discount' | 'cancel' | 'reopen' | 'bill' | 'pay' | 'details' | { voidLine: OrderLine } | { lineDiscount: OrderLine }>(null)
+  const [modal, setModal] = useState<null | 'discount' | 'cancel' | 'reopen' | 'bill' | 'pay' | 'details' | 'hold' | 'transfer' | 'merge' | 'move' | { voidLine: OrderLine } | { lineDiscount: OrderLine }>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [showVoided, setShowVoided] = useState(false)
   // After issuing a bill, open Pay once the reloaded order carries the bill.
@@ -89,7 +90,7 @@ export default function OrderScreen() {
   const showError = useCallback((e: unknown, item?: string) => {
     if (!(e instanceof ApiError)) { setBanner('Something went wrong.'); return }
     setBanner(posErrorText(e, { item }))
-    if (['order_version_conflict', 'order_not_open', 'line_already_voided'].includes(e.code)) reload()
+    if (['order_version_conflict', 'order_not_open', 'line_already_voided', 'order_held'].includes(e.code)) reload()
     if (e.code === 'item_unavailable') refreshMenu()
   }, [reload])
 
@@ -104,7 +105,7 @@ export default function OrderScreen() {
       reload()
       return true
     } catch (e) {
-      if (e instanceof ApiError && ['order_version_conflict', 'nothing_to_send', 'order_not_sendable'].includes(e.code)) reload()
+      if (e instanceof ApiError && ['order_version_conflict', 'nothing_to_send', 'order_not_sendable', 'order_held'].includes(e.code)) reload()
       setBanner(e instanceof ApiError ? posErrorText(e) : 'Something went wrong.')
       return false
     } finally {
@@ -144,8 +145,10 @@ export default function OrderScreen() {
 
   // Leaving the page sends the tray first; if that fails, stay.
   // With kds.send, unsent kitchen lines ask "Send now / Leave unsent" after the tray is saved.
+  // A parked order (M10a §3) is left unsent on purpose: don't ask to send it.
+  const held = !!order?.held_at
   const blocker = useBlocker(({ currentLocation, nextLocation }) =>
-    (tray.length > 0 || (canSend && pendingCount > 0)) && currentLocation.pathname !== nextLocation.pathname)
+    (tray.length > 0 || (canSend && !held && pendingCount > 0)) && currentLocation.pathname !== nextLocation.pathname)
   const blockedRef = useRef(false)
   useEffect(() => {
     if (blocker.state !== 'blocked') { blockedRef.current = false; return }
@@ -154,10 +157,32 @@ export default function OrderScreen() {
     const hadTray = trayRef.current.length > 0
     void sendTray().then((ok) => {
       if (!ok) blocker.reset()
-      else if (canSend && (hadTray || pendingRef.current > 0)) setLeaveAsk(true)
+      else if (canSend && !held && (hadTray || pendingRef.current > 0)) setLeaveAsk(true)
       else blocker.proceed()
     })
-  }, [blocker, sendTray, canSend])
+  }, [blocker, sendTray, canSend, held])
+
+  // M10a §3.4: a stale version closes the dialog, reloads, and says why. Never retried.
+  const onMoveConflict = useCallback(() => {
+    setModal(null)
+    setBanner("Someone else changed this order. We reloaded it — check and try again.")
+    reload()
+  }, [reload])
+  const [resuming, setResuming] = useState(false)
+  const resume = useCallback(async () => {
+    if (!order) return
+    setResuming(true); setBanner(null)
+    try {
+      const res = await api<Order>(`/branches/${branchId}/orders/${order.id}/resume`, { method: 'POST', body: { version: order.version } })
+      setOrder(res)
+      setKitchenNote(canSend && pendingRef.current > 0 ? 'Resumed. Send the items to the kitchen when ready.' : 'Resumed.')
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'order_version_conflict') onMoveConflict()
+      else showError(e)
+    } finally {
+      setResuming(false)
+    }
+  }, [order, branchId, canSend, onMoveConflict, showError])
   useEffect(() => {
     if (!tray.length) return
     const warn = (e: BeforeUnloadEvent) => e.preventDefault()
@@ -190,6 +215,7 @@ export default function OrderScreen() {
   }
 
   const editable = isOpen && canManage
+  const online = navigator.onLine
   const lines = order.lines ?? []
   const live = lines.filter(lineIsLive)
   const voided = lines.filter((l) => !lineIsLive(l))
@@ -232,6 +258,9 @@ export default function OrderScreen() {
                 {menuOpen && (
                   <div className="absolute right-0 z-10 mt-1 w-44 rounded-md border border-slate-200 bg-white py-1 text-sm shadow-lg" onClick={() => setMenuOpen(false)}>
                     {editable && <button className="block w-full px-4 py-2.5 text-left hover:bg-slate-100" onClick={() => setModal('details')}>Edit details</button>}
+                    {editable && order.order_type === 'dine_in' && <MenuItem label="Transfer table" online={online} onClick={() => setModal('transfer')} />}
+                    {editable && can('orders.cancel') && <MenuItem label="Merge orders" online={online} disabled={held} onClick={() => setModal('merge')} />}
+                    {editable && <MenuItem label="Move items" online={online} disabled={held || live.length < 2} onClick={() => setModal('move')} />}
                     {can('orders.cancel') && <button className="block w-full px-4 py-2.5 text-left text-red-700 hover:bg-slate-100" onClick={() => setModal('cancel')}>Cancel order</button>}
                     <button className="block w-full px-4 py-2.5 text-left hover:bg-slate-100" onClick={() => { reload(); refreshMenu() }}>Refresh</button>
                   </div>
@@ -241,6 +270,13 @@ export default function OrderScreen() {
           </div>
           {order.note && <p className="mt-1 text-xs italic text-slate-500">{order.note}</p>}
         </div>
+
+        {held && (
+          <div role="status" className="flex items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            <span>⏸ Parked{order.held_by ? ` by ${order.held_by.name}` : ''}{order.held_at ? ` at ${formatTime(order.held_at)}` : ''}{order.hold_label ? ` · ${order.hold_label}` : ''} — kitchen not sent.</span>
+            {canManage && <Button size="lg" disabled={resuming || busy} onClick={() => void resume()}>{resuming ? 'Resuming…' : 'Resume'}</Button>}
+          </div>
+        )}
 
         {kitchenNote && (
           <div role="status" className="flex items-start justify-between gap-2 border-b border-green-200 bg-green-50 p-3 text-sm text-green-800">
@@ -288,10 +324,10 @@ export default function OrderScreen() {
           <div className="mt-3 grid gap-2">
             {(isOpen || isBilled) && canSend && (
               <div className="relative flex gap-1">
-                <Button size="lg" className="flex-1" disabled={busy || kSending || pendingCount === 0} onClick={() => void sendKitchen('normal')}>
+                <Button size="lg" className="flex-1" disabled={busy || kSending || pendingCount === 0 || held} title={held ? 'Resume the order first.' : undefined} onClick={() => void sendKitchen('normal')}>
                   {kSending ? 'Sending…' : pendingCount === 0 ? 'All sent' : `Send to kitchen (${pendingCount})`}
                 </Button>
-                <Button size="lg" variant="secondary" aria-label="More send options" aria-expanded={rushMenu} disabled={busy || kSending || pendingCount === 0} onClick={() => setRushMenu((o) => !o)}>▾</Button>
+                <Button size="lg" variant="secondary" aria-label="More send options" aria-expanded={rushMenu} disabled={busy || kSending || pendingCount === 0 || held} onClick={() => setRushMenu((o) => !o)}>▾</Button>
                 {rushMenu && (
                   <div className="absolute bottom-full right-0 z-10 mb-1 w-44 rounded-md border border-slate-200 bg-white py-1 text-sm shadow-lg">
                     <button className="block w-full px-4 py-2.5 text-left font-medium text-red-700 hover:bg-slate-100" onClick={() => { setRushMenu(false); void sendKitchen('rush') }}>Send as rush</button>
@@ -302,8 +338,9 @@ export default function OrderScreen() {
             {isOpen && canManage && (
               <>
                 {can('pos.discount') && <Button variant="secondary" size="lg" disabled={busy} onClick={() => setModal('discount')}>Order discount</Button>}
-                <Button size="lg" disabled={busy || (!live.length && !tray.length)}
+                <Button size="lg" disabled={busy || held || (!live.length && !tray.length)} title={held ? 'Resume the order first.' : undefined}
                   onClick={() => void sendTray().then((ok) => ok && setModal('bill'))}>Issue bill</Button>
+                {!held && <Button variant="secondary" size="lg" disabled={busy} onClick={() => setModal('hold')}>Park order</Button>}
               </>
             )}
             {isBilled && (
@@ -389,11 +426,34 @@ export default function OrderScreen() {
           </div>
         </Modal>
       )}
+      {modal === 'hold' && <HoldModal branchId={branchId} order={order} onClose={() => setModal(null)} onConflict={onMoveConflict} onDone={(res) => { setOrder(res); setModal(null) }} />}
+      {modal === 'transfer' && (
+        <TransferModal branchId={branchId} order={order} onClose={() => setModal(null)} onConflict={onMoveConflict} onMerge={() => setModal('merge')}
+          onDone={(res) => { setOrder(res); setModal(null); setKitchenNote(`Order moved to ${res.table?.code ?? 'the new table'}. Kitchen updated.`) }} />
+      )}
+      {modal === 'merge' && (
+        <MergeModal branchId={branchId} order={order} onClose={() => setModal(null)} onConflict={onMoveConflict}
+          onDone={(res, warnings) => {
+            setOrder(res); setModal(null)
+            setKitchenNote([`Merged.${res.table ? ` Kitchen tickets now show ${res.table.code}.` : ''}`, ...warnings.map((w) => w.message)].join(' '))
+          }} />
+      )}
+      {modal === 'move' && (
+        <MoveLinesModal branchId={branchId} order={order} onClose={() => setModal(null)} onConflict={onMoveConflict}
+          onDone={(source, target) => { setOrder(source); setModal(null); setKitchenNote(`Items moved to #${target.order_number}.`) }} />
+      )}
       {modal === 'pay' && order.bill && (
         <PayModal branchId={branchId} order={order} canVoid={can('pos.payment.void')}
           onClose={() => { setModal(null); reload() }} onTaken={reload} onPaid={() => navigate(`/pos${q}`)} />
       )}
     </div>
+  )
+}
+
+function MenuItem({ label, online, disabled, onClick }: { label: string; online: boolean; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button className="block w-full px-4 py-2.5 text-left hover:bg-slate-100 disabled:text-slate-400 disabled:hover:bg-transparent" disabled={!online || disabled}
+      title={!online ? 'Needs a connection' : undefined} onClick={onClick}>{label}</button>
   )
 }
 

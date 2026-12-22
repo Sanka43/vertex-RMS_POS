@@ -21,10 +21,13 @@ use App\Modules\Menu\MenuCategoryController;
 use App\Modules\Menu\MenuItemController;
 use App\Modules\Menu\ModifierGroupController;
 use App\Modules\Pos\BillController;
+use App\Modules\Pos\CashDrawerController;
 use App\Modules\Pos\OrderController;
+use App\Modules\Pos\OrderMoveController;
 use App\Modules\Pos\PaymentController;
 use App\Modules\Pos\ReceiptController;
 use App\Modules\Pos\RefundController;
+use App\Modules\Pos\ShiftController;
 use App\Modules\Reports\DashboardController;
 use App\Modules\Reports\ReportController;
 use App\Modules\Sync\SyncController;
@@ -166,6 +169,12 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
         Route::put('/branches/{branch}/orders/{order}/discount', [OrderController::class, 'discount'])->middleware('permission:pos.discount')->whereUuid($o);
         Route::put('/branches/{branch}/orders/{order}/lines/{line}/discount', [OrderController::class, 'lineDiscount'])->middleware('permission:pos.discount')->whereUuid([...$o, 'line']);
         Route::post('/branches/{branch}/orders/{order}/cancel', [OrderController::class, 'cancel'])->middleware('permission:orders.cancel')->whereUuid($o);
+        // M10 §2 / §3
+        Route::post('/branches/{branch}/orders/{order}/hold', [OrderMoveController::class, 'hold'])->middleware('permission:orders.manage')->whereUuid($o);
+        Route::post('/branches/{branch}/orders/{order}/resume', [OrderMoveController::class, 'resume'])->middleware('permission:orders.manage')->whereUuid($o);
+        Route::post('/branches/{branch}/orders/{order}/transfer', [OrderMoveController::class, 'transfer'])->middleware('permission:orders.manage')->whereUuid($o);
+        Route::post('/branches/{branch}/orders/{order}/merge', [OrderMoveController::class, 'merge'])->middleware(['permission:orders.manage', 'permission:orders.cancel'])->whereUuid($o);
+        Route::post('/branches/{branch}/orders/{order}/lines/move', [OrderMoveController::class, 'moveLines'])->middleware('permission:orders.manage')->whereUuid($o);
         Route::post('/branches/{branch}/orders/{order}/bill', [BillController::class, 'issue'])->middleware('permission:orders.manage')->whereUuid($o);
         Route::post('/branches/{branch}/orders/{order}/reopen', [BillController::class, 'reopen'])->middleware('permission:orders.cancel')->whereUuid($o);
         Route::get('/branches/{branch}/bills/{bill}', [BillController::class, 'show'])->middleware('permission:orders.view')->whereUuid(['branch', 'bill']);
@@ -175,6 +184,18 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
         Route::post('/branches/{branch}/orders/{order}/refunds', [RefundController::class, 'store'])->middleware('permission:pos.refund')->whereUuid($o);
         Route::get('/branches/{branch}/bills/{bill}/receipt', [ReceiptController::class, 'show'])->middleware('permission:orders.view')->whereUuid(['branch', 'bill']);
         Route::post('/branches/{branch}/bills/{bill}/receipt/printed', [ReceiptController::class, 'printed'])->middleware('permission:orders.view')->whereUuid(['branch', 'bill']);
+
+        // M10a shifts and cash-up (docs/m10-spec.md §1). Own-shift vs view_all scope is checked in ShiftController.
+        $sh = ['branch', 'shift'];
+        Route::get('/branches/{branch}/cash-drawers', [CashDrawerController::class, 'index'])->middleware('permission:pos.shift')->whereUuid('branch');
+        Route::post('/branches/{branch}/cash-drawers', [CashDrawerController::class, 'store'])->middleware('permission:branches.manage')->whereUuid('branch');
+        Route::patch('/branches/{branch}/cash-drawers/{drawer}', [CashDrawerController::class, 'update'])->middleware('permission:branches.manage')->whereUuid(['branch', 'drawer']);
+        Route::get('/branches/{branch}/shifts', [ShiftController::class, 'index'])->middleware('permission:pos.shift')->whereUuid('branch');
+        Route::get('/branches/{branch}/shifts/current', [ShiftController::class, 'current'])->middleware('permission:pos.shift')->whereUuid('branch');
+        Route::post('/branches/{branch}/shifts', [ShiftController::class, 'store'])->middleware('permission:pos.shift')->whereUuid('branch');
+        Route::get('/branches/{branch}/shifts/{shift}/report', [ShiftController::class, 'show'])->middleware('permission:pos.shift')->whereUuid($sh);
+        Route::post('/branches/{branch}/shifts/{shift}/movements', [ShiftController::class, 'movement'])->middleware('permission:pos.shift')->whereUuid($sh);
+        Route::post('/branches/{branch}/shifts/{shift}/close', [ShiftController::class, 'close'])->middleware('permission:pos.shift')->whereUuid($sh);
 
         // M6 offline sync (docs/m6-spec.md). Device and branch scope are checked in SyncController.
         Route::post('/sync/devices', [SyncController::class, 'register'])->middleware('permission:pos.offline');

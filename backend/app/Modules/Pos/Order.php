@@ -18,7 +18,7 @@ class Order extends TenantModel
         'business_date' => 'date:Y-m-d', 'guest_count' => 'integer', 'version' => 'integer',
         'subtotal' => 'decimal:2', 'discount_total' => 'decimal:2', 'service_charge_total' => 'decimal:2', 'tax_total' => 'decimal:2',
         'grand_total' => 'decimal:2', 'paid_total' => 'decimal:2', 'refunded_total' => 'decimal:2', 'discount_value' => 'decimal:2',
-        'opened_at' => 'datetime', 'closed_at' => 'datetime', 'cancelled_at' => 'datetime',
+        'opened_at' => 'datetime', 'closed_at' => 'datetime', 'cancelled_at' => 'datetime', 'held_at' => 'datetime',
     ];
 
     public function lines(): HasMany

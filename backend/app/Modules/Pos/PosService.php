@@ -73,6 +73,14 @@ class PosService
         return $order;
     }
 
+    /** M10 §3: a held order is not sent to the kitchen or billed until resumed. */
+    public function requireNotHeld(Order $order): void
+    {
+        if ($order->held_at !== null) {
+            throw new RuleViolation('order_held', 'This order is on hold. Resume it first.');
+        }
+    }
+
     public function requireStatus(Order $order, array $statuses, string $code, string $message): void
     {
         if (! in_array($order->status, $statuses, true)) {

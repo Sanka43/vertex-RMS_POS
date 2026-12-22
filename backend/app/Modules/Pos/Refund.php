@@ -3,6 +3,7 @@
 namespace App\Modules\Pos;
 
 use App\Core\Tenant\TenantModel;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /** Append-only (D23). */
@@ -17,5 +18,10 @@ class Refund extends TenantModel
     public function lines(): HasMany
     {
         return $this->hasMany(RefundLine::class)->orderBy('created_at')->orderBy('id');
+    }
+
+    public function shift(): BelongsTo
+    {
+        return $this->belongsTo(Shift::class);
     }
 }

@@ -6,6 +6,9 @@ import { BRANCH_KEY, usePosBranch } from './posShared'
 import { useOfflineSync } from './offline/useOfflineSync'
 import { problemLabel } from './offline/sync'
 import ReviewModal from './offline/ReviewModal'
+import ParkedButton from './ParkedDrawer'
+import ShiftPill from './shift/ShiftPill'
+import { useBranchCan } from './posShared'
 
 const ADMIN_PERMS = ['branches.view', 'menu.view', 'tables.view', 'users.view', 'audit.view']
 
@@ -15,6 +18,7 @@ export default function PosLayout() {
   const navigate = useNavigate()
   const sync = useOfflineSync()
   const [reviewing, setReviewing] = useState(false)
+  const canAt = useBranchCan(branchId)
 
   useEffect(() => { if (branchId) localStorage.setItem(BRANCH_KEY, branchId) }, [branchId])
 
@@ -39,6 +43,8 @@ export default function PosLayout() {
           <NavLink to={`/pos/offline${q}`} className={pill}>Offline sale</NavLink>
         </nav>
         <div className="flex items-center gap-3 text-sm">
+          {branchId && canAt('orders.manage') && <ParkedButton key={branchId} branchId={branchId} />}
+          {branchId && canAt('pos.shift') && <ShiftPill key={branchId} branchId={branchId} online={sync.online} canManageDrawers={canAt('branches.manage')} />}
           <span role="status" aria-live="polite" className="flex items-center gap-2">
             <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${sync.online ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>{sync.online ? 'Online' : 'Offline'}</span>
             {sync.pending > 0 && <span className="text-xs text-slate-600">{sync.syncing ? 'Syncing' : `${sync.pending} pending`}</span>}

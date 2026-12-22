@@ -9,6 +9,8 @@ export type Branch = {
   timezone?: string
   currency: string
   status?: 'active' | 'inactive'
+  /** M10 H2: cash-up variance above this needs a manager (default 500). */
+  cash_variance_threshold?: string | null
 }
 
 export type Business = { id: string; name: string; business_code: string; base_currency: string; status: string }
@@ -140,6 +142,8 @@ export type Order = {
   paid_total: string; refunded_total: string; discount: Discount; totals_are_estimate?: boolean
   lines?: OrderLine[]; bill?: Bill | null; payments?: Payment[]; refunds?: Refund[]
   opened_by: UserRef | null; opened_at: string; closed_at: string | null; cancelled_at: string | null; cancel_reason: string | null
+  /** M10a §3 hold / resume. */
+  held_at?: string | null; held_by?: UserRef | null; hold_label?: string | null
 }
 
 export type Receipt = {
@@ -186,3 +190,27 @@ export type SendResult = {
   tickets: { id: string; station_id: string; station_name: string; item_count: number }[]
   lines: { id: string; kitchen_status: string; station_name: string | null }[]
 }
+
+// M10a shifts and cash-up (docs/m10-spec.md §1)
+export type CashDrawer = { id: string; branch_id: string; name: string; active: boolean; in_use?: boolean }
+
+export type ShiftTotals = { float: string; cash_sales: string; cash_refunds: string; cash_in: string; cash_out: string; expected: string; post_close: string }
+
+export type Shift = {
+  id: string; branch_id: string; cash_drawer_id: string; user: UserRef | null; status: 'open' | 'closed'
+  opened_at: string; opening_float: string; closed_at: string | null; closed_by: UserRef | null
+  expected_cash: string | null; counted_cash: string | null; variance: string | null; variance_reason: string | null; approved_by: UserRef | null
+  totals?: ShiftTotals
+}
+
+export type CashMovement = { id: string; type: 'in' | 'out'; amount: string; reason: string; user: UserRef | null; created_at: string }
+
+export type ShiftReport = Shift & {
+  totals: ShiftTotals
+  payments_by_method: { method: 'cash' | 'card'; count: number; total: string }[]
+  refunds_by_method: { method: 'cash' | 'card'; count: number; total: string }[]
+  movements: CashMovement[]
+  post_close_adjustments: { payment_id: string; order_id: string; amount: string; received_at: string; is_offline: boolean }[]
+}
+
+export type MergeWarning = { code: string; order_id: string; order_number: string; message: string }

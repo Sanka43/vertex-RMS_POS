@@ -41,6 +41,7 @@ class Presenter
             'opened_by' => $this->user($order->opened_by), 'opened_at' => $order->opened_at?->toIso8601String(),
             'closed_at' => $order->closed_at?->toIso8601String(), 'cancelled_at' => $order->cancelled_at?->toIso8601String(),
             'cancel_reason' => $order->cancel_reason,
+            'held_at' => $order->held_at?->toIso8601String(), 'held_by' => $this->user($order->held_by), 'hold_label' => $order->hold_label,
         ];
     }
 

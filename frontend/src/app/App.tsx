@@ -26,6 +26,9 @@ const StockPage = lazy(() => import('../features/inventory/StockPage'))
 const AdjustPage = lazy(() => import('../features/inventory/AdjustPage'))
 const InventoryGate = lazy(() => import('../features/inventory/InventoryGate'))
 const ConflictsPage = lazy(() => import('../features/admin/ConflictsPage'))
+const CloseShiftPage = lazy(() => import('../features/pos/shift/CloseShiftPage'))
+const CashUpReport = lazy(() => import('../features/pos/shift/CashUpReport'))
+const CashDrawersPage = lazy(() => import('../features/admin/CashDrawersPage'))
 const OfflineSale = lazy(() => import('../features/pos/offline/OfflineSale'))
 const CustomersPage = lazy(() => import('../features/customers/CustomersPage'))
 const CustomerDetailPage = lazy(() => import('../features/customers/CustomerDetailPage'))
@@ -69,6 +72,7 @@ export default function App() {
             <Route path="inventory/low" element={<Guard permission="inventory.view"><InventoryGate><StockPage key="low" lowOnly /></InventoryGate></Guard>} />
             <Route path="inventory/adjust" element={<Guard permission="inventory.adjust"><InventoryGate><AdjustPage /></InventoryGate></Guard>} />
             <Route path="sync-conflicts" element={<Guard permission="sync.conflicts.manage"><ConflictsPage /></Guard>} />
+            <Route path="cash-drawers" element={<Guard permission="branches.manage"><CashDrawersPage /></Guard>} />
             <Route path="audit" element={<Guard permission="audit.view"><AuditLogPage /></Guard>} />
             <Route path="customers" element={<Guard permission="customers.view" module="customers"><CustomersPage /></Guard>} />
             <Route path="customers/:customerId" element={<Guard permission="customers.view" module="customers"><CustomerDetailPage /></Guard>} />
@@ -82,6 +86,8 @@ export default function App() {
             <Route path="orders/:orderId" element={<OrderScreen />} />
             <Route path="offline" element={<OfflineSale />} />
             <Route path="history/:orderId" element={<OrderDetailPage />} />
+            <Route path="shift/close" element={<Guard permission="pos.shift"><CloseShiftPage /></Guard>} />
+            <Route path="shift/:shiftId/report" element={<Guard permission="pos.shift"><CashUpReport /></Guard>} />
           </Route>
           <Route path="/kds" element={<RequireAuth><Guard permission="kds.view"><StationPicker /></Guard></RequireAuth>} />
           <Route path="/kds/:stationId" element={<RequireAuth><Guard permission="kds.view"><TicketBoard /></Guard></RequireAuth>} />

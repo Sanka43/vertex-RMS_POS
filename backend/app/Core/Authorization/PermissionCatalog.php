@@ -42,6 +42,9 @@ class PermissionCatalog
             'receipts.reprint' => 'Reprint a receipt after the first print',
             'pos.offline' => 'Use the POS offline and sync offline sales',
             'sync.conflicts.manage' => 'Review and resolve offline sync conflicts',
+            'pos.shift' => 'Open and close own shift, record cash in/out',
+            'pos.shift.approve' => 'Close a shift with a cash variance above the branch limit',
+            'pos.shift.view_all' => 'See and close every shift of the branch',
         ],
         'kds' => [
             'kds.view' => 'See kitchen tickets and stations',
@@ -70,8 +73,8 @@ class PermissionCatalog
 
     /** Built-in roles besides Owner, which always holds everything. */
     public const ROLES = [
-        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view', 'menu.view', 'menu.manage', 'tables.view', 'tables.manage', 'orders.view', 'orders.manage', 'orders.cancel', 'pos.discount', 'pos.discount.approve', 'payments.take', 'pos.payment.void', 'pos.refund', 'receipts.reprint', 'kds.view', 'kds.update', 'kds.stations.manage', 'kds.send', 'pos.offline', 'sync.conflicts.manage', 'inventory.view', 'inventory.manage', 'inventory.adjust', 'customers.view', 'customers.manage', 'customers.erase', 'reports.view', 'reports.export', 'dashboard.view'],
-        'Cashier' => ['branches.view', 'menu.view', 'tables.view', 'orders.view', 'orders.manage', 'pos.discount', 'payments.take', 'kds.view', 'kds.send', 'pos.offline', 'customers.view', 'customers.manage'],
+        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view', 'menu.view', 'menu.manage', 'tables.view', 'tables.manage', 'orders.view', 'orders.manage', 'orders.cancel', 'pos.discount', 'pos.discount.approve', 'payments.take', 'pos.payment.void', 'pos.refund', 'receipts.reprint', 'kds.view', 'kds.update', 'kds.stations.manage', 'kds.send', 'pos.offline', 'sync.conflicts.manage', 'pos.shift', 'pos.shift.approve', 'pos.shift.view_all', 'inventory.view', 'inventory.manage', 'inventory.adjust', 'customers.view', 'customers.manage', 'customers.erase', 'reports.view', 'reports.export', 'dashboard.view'],
+        'Cashier' => ['branches.view', 'menu.view', 'tables.view', 'orders.view', 'orders.manage', 'pos.discount', 'payments.take', 'kds.view', 'kds.send', 'pos.offline', 'pos.shift', 'customers.view', 'customers.manage'],
         'Kitchen' => ['branches.view', 'menu.view', 'orders.view', 'kds.view', 'kds.update'],
     ];
 

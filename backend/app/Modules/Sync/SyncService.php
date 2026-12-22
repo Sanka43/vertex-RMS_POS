@@ -12,6 +12,7 @@ use App\Modules\Pos\Order;
 use App\Modules\Pos\OrderActions;
 use App\Modules\Pos\OrderLine;
 use App\Modules\Pos\PosService;
+use App\Modules\Pos\ShiftService;
 use App\Modules\Users\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -28,9 +29,9 @@ use Illuminate\Validation\ValidationException;
  */
 class SyncService
 {
-    public const TYPES = ['order.created', 'order.item_added', 'order.item_voided', 'order.sent', 'payment.cash'];
+    public const TYPES = ['order.created', 'order.item_added', 'order.item_voided', 'order.sent', 'order.held', 'order.resumed', 'payment.cash'];
 
-    public function __construct(private PosService $pos, private OrderActions $actions, private KitchenService $kitchen) {}
+    public function __construct(private PosService $pos, private OrderActions $actions, private KitchenService $kitchen, private ShiftService $shifts) {}
 
     public static function hash(string $type, array $payload): string
     {
@@ -162,6 +163,7 @@ class SyncService
         return match ($type) {
             'order.item_added' => $this->itemAdded($device, $branch, $user, $event, $hash, $p, $order),
             'order.item_voided' => $this->itemVoided($device, $branch, $user, $event, $hash, $p, $order),
+            'order.held', 'order.resumed' => $this->hold($device, $branch, $user, $event, $hash, $p, $order, $type === 'order.held'),
             'order.sent' => $this->sent($device, $branch, $user, $event, $hash, $order),
             'payment.cash' => $this->cash($device, $branch, $user, $event, $hash, $p, $order),
         };
@@ -186,6 +188,8 @@ class SyncService
             ],
             'order.item_voided' => ['client_line_id' => ['required', 'uuid'], 'reason' => ['nullable', 'string', 'min:3', 'max:255']],
             'order.sent' => [],
+            'order.held' => ['label' => ['nullable', 'string', 'max:60']],
+            'order.resumed' => [],
             'payment.cash' => [
                 'amount' => ['required', ...$money, 'gt:0'], 'tendered' => ['nullable', ...$money],
                 'tax_total' => ['nullable', ...$money], 'grand_total' => ['nullable', ...$money], 'shift_id' => ['nullable', 'uuid'],
@@ -268,10 +272,29 @@ class SyncService
         return $this->accepted($device, $user, $event, $hash, $order, 'order_line', $line->id);
     }
 
+    /** M10 §3: the hold flag syncs from offline devices (held_at = when it happened on the device). */
+    private function hold(SyncDevice $device, Branch $branch, User $user, array $event, string $hash, array $p, Order $order, bool $hold): array
+    {
+        $this->pos->authorize($user, 'orders.manage', $branch);
+        if ($this->stale($device, $event) !== null) {
+            throw new RuleViolation('occurred_at_stale', 'The hold time is before this device last synced or more than 24 hours old.');
+        }
+        $this->pos->requireStatus($order, ['open'], 'order_not_holdable', 'Only an open order can be held.');
+        if ($hold === ($order->held_at !== null)) {
+            throw new RuleViolation($hold ? 'order_held' : 'order_not_held', $hold ? 'This order is already on hold.' : 'This order is not on hold.');
+        }
+        $order->fill($hold ? ['held_at' => $event['occurred_at'] ?? now(), 'held_by' => $user->id, 'hold_label' => $p['label'] ?? null]
+            : ['held_at' => null, 'held_by' => null, 'hold_label' => null]);
+        $this->pos->saveOrder($order, $hold ? 'held' : 'resumed');
+
+        return $this->accepted($device, $user, $event, $hash, $order, 'order', $order->id);
+    }
+
     private function sent(SyncDevice $device, Branch $branch, User $user, array $event, string $hash, Order $order): array
     {
         $this->pos->authorize($user, 'kds.send', $branch);
         $this->pos->requireStatus($order, ['open', 'billed'], 'order_not_sendable', 'Only open or billed orders can be sent to the kitchen.');
+        $this->pos->requireNotHeld($order);
         // Nothing left to send (e.g. only non-kitchen items) is fine offline: the device sends what it believed was new.
         if ($this->kitchen->send($branch, $order, $user)) {
             $order->version++;
@@ -301,10 +324,37 @@ class SyncService
                 'bill', $bill->id, ['payment_held' => true]);
         }
 
+        // Aegis M10a: the device clock cannot pick an old shift. A stale time goes to the user's current open shift and is flagged.
+        $stale = $this->stale($device, $event);
+        $at = isset($event['occurred_at']) ? Carbon::parse($event['occurred_at']) : null;
+        $shiftId = $stale !== null ? $this->shifts->openFor($user, $branch)?->id : $this->shifts->forOffline($user, $branch, $at);
         [$payment] = $this->actions->takePayments($branch, $order, $bill, [['method' => 'cash', 'amount' => $p['amount'], 'tendered' => $p['tendered'] ?? null]], $user,
-            ['device_id' => $device->id, 'shift_id' => $p['shift_id'] ?? null, 'is_offline' => true]);
+            ['device_id' => $device->id, 'shift_id' => $shiftId, 'is_offline' => true]);
+
+        // The cash was taken, so it is recorded, but a manager sees it: never silently shiftless or on a guessed shift.
+        if ($stale !== null || $shiftId === null) {
+            return $this->conflicted($device, $user, $event, $hash, $order, true, $stale ?? 'offline_cash_no_shift',
+                ['payment_id' => $payment->id, 'shift_id' => $shiftId, 'last_sync_at' => $device->last_sync_at?->toIso8601String()],
+                ['occurred_at' => $event['occurred_at'] ?? null, 'amount' => Money::str($amount), 'shift_id' => $p['shift_id'] ?? null],
+                'payment', $payment->id, ['bill_id' => $bill->id]);
+        }
 
         return $this->accepted($device, $user, $event, $hash, $order, 'payment', $payment->id, ['bill_id' => $bill->id]);
+    }
+
+    /** 'occurred_at_stale' when the event time is before the device's last sync or more than 24h old; null when fine. */
+    private function stale(SyncDevice $device, array $event): ?string
+    {
+        if (! isset($event['occurred_at'])) {
+            return null;
+        }
+        $at = Carbon::parse($event['occurred_at']);
+        $floor = now()->subHours(24);
+        if ($device->last_sync_at !== null && $device->last_sync_at->gt($floor)) {
+            $floor = $device->last_sync_at;
+        }
+
+        return $at->lt($floor) ? 'occurred_at_stale' : null;
     }
 
     /**
@@ -329,7 +379,7 @@ class SyncService
             $this->actions->takePayments($branch, $order, $bill, [[
                 'method' => 'cash', 'amount' => (string) $due,
                 'tendered' => $tendered !== null && Money::of($tendered)->isGreaterThanOrEqualTo($due) ? $tendered : null,
-            ]], $user, ['device_id' => $conflict->device_id, 'shift_id' => $conflict->client_version['shift_id'] ?? null, 'is_offline' => true]);
+            ]], $user, ['device_id' => $conflict->device_id, 'shift_id' => $this->shifts->forOffline(User::query()->findOrFail($event->processed_by), $branch, $event->occurred_at), 'is_offline' => true]);
         }
 
         $old = ['resolution_status' => 'open'];

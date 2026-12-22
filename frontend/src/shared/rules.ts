@@ -44,6 +44,21 @@ const MESSAGES: Record<string, string> = {
   default_station_required: 'Every branch needs a default station. Make another station default first.',
   station_archived: 'That station is archived. Restore it first.',
   kitchen_status_conflict: 'Already changed on another screen. Showing the latest.',
+  // M10a (docs/m10-ui.md §7)
+  shift_required: 'Open your shift to take cash. Card payments work without a shift.',
+  shift_already_open: 'This drawer or your account already has an open shift.',
+  shift_closed: 'This shift is already closed.',
+  drawer_inactive: 'This cash drawer is not active. Pick another drawer.',
+  variance_approval_required: "This variance is over the branch limit. A manager must close this shift.",
+  variance_reason_required: 'Give a reason for the cash variance.',
+  order_held: 'This order is parked. Resume it before sending, billing or payment.',
+  order_not_held: 'This order is not parked.',
+  order_not_holdable: 'Only an open order can be parked.',
+  order_not_transferable: 'Only open orders can be moved to another table.',
+  order_not_dine_in: 'Only dine-in orders can change table.',
+  order_not_mergeable: 'Only open orders with no payments or bill can be merged.',
+  ticket_split: 'Some picked items share a kitchen ticket with items you did not pick. Pick them together.',
+  move_all_lines: 'You picked every item. Use Merge orders to move the whole order.',
   max_select_exceeds_options: 'Max choices is more than the number of active options. Lower max choices or add options.',
 }
 
