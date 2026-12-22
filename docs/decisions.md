@@ -56,3 +56,4 @@ Full definitions in `docs/m9-spec.md`; review in `docs/m9-security-review.md`. A
 - Dependencies patched to clear `composer audit` (Laravel 13.48, Symfony 8.2.2, Guzzle 8.8.1).
 - Accepted by Sanka 2026-12-21: F3 (allowlist, login limits and audit IP rely on Nginx being the edge; a LB/CDN needs `set_real_ip_from` + `TRUSTED_PROXIES` first), F4 (Docker hardening proven only by reading until a real-host run), F5 (tokens in `localStorage`, protected by CSP).
 - JSON reports over the range limit refuse with `range_too_large` (422); the UI message for it is next-milestone work.
+- M10 (Sanka, 2026-12-22): cash payments need an open shift; cash variance > LKR 500 (branch-editable) needs manager approval; merge drops source discounts; QR order cap LKR 50,000 per submit (branch-editable); QR orders need staff approval by default. QR code waits for Aegis + Sanka security sign-off.
