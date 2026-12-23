@@ -22,7 +22,7 @@ Create a restaurant account:
 cd backend; php artisan rms:tenant:create "Demo Cafe" --slug=demo
 ```
 
-Run (two terminals): `php artisan serve` in `backend`, `npm run dev` in `frontend`. Open http://localhost:5173.
+Run (two terminals): `php artisan serve` in `backend`, `npm run dev` in `frontend`. Open http://127.0.0.1:5173 (Vite listens on 127.0.0.1; `localhost` also works where it resolves to IPv4).
 
 Tests: `php artisan test` in `backend`. They use `rms_control_test` and `rms_test_*` databases only.
 

@@ -42,7 +42,7 @@ function Editor({ itemId, businessId, canEdit, initial }: { itemId: string; busi
 
   return (
     <div>
-      <FormError error={fields.schedules?.[0] ?? error} />
+      <FormError error={fields.schedules?.[0] ?? (error && Object.keys(fields).length ? 'Fix the highlighted rows.' : error)} />
       {saved && !error && <p className="mb-3 text-sm text-emerald-700" role="status">Schedule saved.</p>}
       {!rows.length && <p className="text-sm text-slate-600">Always available. Add a time window to limit when this item can be ordered.</p>}
       <div className="space-y-2">

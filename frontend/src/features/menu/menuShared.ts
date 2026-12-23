@@ -37,9 +37,11 @@ export const itemTypeLabel = { food: 'Food', beverage: 'Beverage', other: 'Other
 
 /** Businesses whose menu the user can see, plus whether they can edit the selected one. */
 export function useMenuBusinesses() {
-  const { me, canBusiness, branchesFor } = useAuth()
+  const { me, can, canBusiness, branchesFor } = useAuth()
+  // Only users with business.view may list businesses (Cashier would get a 403); others get generic names.
+  const canList = can('business.view')
   const ids = [...new Set([...(me?.scopes?.['menu.view']?.business_ids ?? []), ...branchesFor('menu.view').map((b) => b.business_id), ...(me?.branches ?? []).map((b) => b.business_id)])]
-  const names = useLoad(useCallback(() => api<Business[]>('/businesses').catch(() => [] as Business[]), []))
+  const names = useLoad(useCallback(() => (canList ? api<Business[]>('/businesses').catch(() => [] as Business[]) : Promise.resolve([] as Business[])), [canList]))
   const options = ids.map((id, i) => ({ id, name: names.data?.find((b) => b.id === id)?.name ?? `Business ${i + 1}` }))
   return { options, canBusiness }
 }

@@ -49,7 +49,7 @@ function qrDevEntry(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), serviceWorker(), qrDevEntry()],
-  server: { port: 5173, proxy: { '/api': 'http://127.0.0.1:8000' } },
+  server: { host: '127.0.0.1', port: 5173, proxy: { '/api': 'http://127.0.0.1:8000' } },
   // M10b §10: the customer QR page is its own entry (dist/assets/qr-*.js) with no auth/admin/POS code.
   build: { manifest: true, rollupOptions: { input: { main: 'index.html', qr: 'qr.html' } } },
 })
