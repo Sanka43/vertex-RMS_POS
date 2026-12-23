@@ -10,6 +10,7 @@ import CompletedDrawer from './CompletedDrawer'
 import ConnectionPill from './ConnectionPill'
 import KdsLayout from './KdsLayout'
 import TicketCard from './TicketCard'
+import { printKots } from './kot'
 import { ACTIVE, beep, deriveStatus, isNewer, ITEM_WORD, MUTE_KEY, nextStatus, prevStatus, saveChoice, sortTickets, unlockAudio } from './kdsShared'
 
 const DEFAULT_SETTINGS: KitchenSettings = { warn_minutes: 10, late_minutes: 20, recall_minutes: 30 }
@@ -24,6 +25,8 @@ export default function TicketBoard() {
   const branchId = params.get('branch') ?? ''
   const branch = branchesFor('kds.view').find((b) => b.id === branchId)
   const canUpdate = branchesFor('kds.update').some((b) => b.id === branchId)
+  const canSend = branchesFor('kds.send').some((b) => b.id === branchId)
+  const [showHeld, setShowHeld] = useState(true)
   const filter = stationId === 'all' ? undefined : stationId
 
   const [offset, setOffset] = useState(0)
@@ -52,11 +55,15 @@ export default function TicketBoard() {
   const { markServerTime } = channel
 
   const board = useLoad(useCallback(async () => {
-    const res = await apiPage<KitchenTicket>(`/branches/${branchId}/kitchen/tickets`, { query: { station_id: filter } })
+    // M10c c4: held tickets are not in the active list; load them alongside (a failure there keeps the board working).
+    const [res, held] = await Promise.all([
+      apiPage<KitchenTicket>(`/branches/${branchId}/kitchen/tickets`, { query: { station_id: filter } }),
+      apiPage<KitchenTicket>(`/branches/${branchId}/kitchen/tickets`, { query: { station_id: filter, status: 'held' } }).then((r) => r.items).catch(() => [] as KitchenTicket[]),
+    ])
     const serverTime = (res.meta as unknown as { server_time?: string }).server_time
     markServerTime(serverTime)
     if (serverTime) setOffset(new Date(serverTime).getTime() - Date.now())
-    return res.items
+    return [...res.items.filter((t) => !held.some((h) => h.id === t.id)), ...held]
   }, [branchId, filter, markServerTime]))
   const [seen, setSeen] = useState(board.data)
   if (board.data !== seen) { setSeen(board.data); setTickets(board.data ?? []) }
@@ -70,7 +77,7 @@ export default function TicketBoard() {
   /** Replace or insert a ticket; completed ones fade out (D16). Events/polls apply only if newer; responses force. */
   function upsert(t: KitchenTicket, force = false) {
     if (filter && t.station_id !== filter) return
-    if (t.status === 'completed' || (!ACTIVE.includes(t.status) && t.status !== 'cancelled')) {
+    if (t.status === 'completed' || (!ACTIVE.includes(t.status) && t.status !== 'cancelled' && t.status !== 'held')) {
       setLeaving((s) => new Set(s).add(t.id))
       window.setTimeout(() => {
         setTickets((list) => list.filter((x) => x.id !== t.id))
@@ -89,6 +96,16 @@ export default function TicketBoard() {
 
   function onEvent(name: KitchenEventName, p: Record<string, unknown>) {
     if (name === 'kitchen.station.updated') { stations.reload(); return }
+    if (name === 'kitchen.ticket.held') { const id = p.id as string; if (!filter || p.station_id === undefined || p.station_id === filter) void refetch(id); return }
+    if (name === 'kitchen.ticket.fired') {
+      const id = p.id as string
+      if (filter && p.station_id !== undefined && p.station_id !== filter) return
+      void refetch(id)
+      mark(setHighlight, id, 2000)
+      setAnnounce('Held ticket fired')
+      if (!muted && soundReady) beep()
+      return
+    }
     if (name === 'kitchen.ticket.created') {
       const t = p as unknown as KitchenTicket
       if (filter && t.station_id !== filter) return
@@ -140,7 +157,7 @@ export default function TicketBoard() {
     } catch (e) {
       if (opts.rollback) upsert(opts.rollback, true)
       showToast(errorText(e))
-      if (e instanceof ApiError && (e.code === 'kitchen_status_conflict' || e.code === 'invalid_kitchen_transition')) void refetch(ticketId, true)
+      if (e instanceof ApiError && (['kitchen_status_conflict', 'invalid_kitchen_transition', 'ticket_not_held', 'ticket_not_holdable'].includes(e.code))) void refetch(ticketId, true)
       return false
     } finally {
       if (opts.itemId) setBusy((s) => { const n = new Set(s); n.delete(opts.itemId!); return n })
@@ -167,13 +184,17 @@ export default function TicketBoard() {
 
   const recallTicket = (t: KitchenTicket) => act(t.id, () => api<KitchenTicket>(`${base}/tickets/${t.id}/recall`, { method: 'POST', body: {} }))
   const toggleRush = (t: KitchenTicket) => act(t.id, () => api<KitchenTicket>(`${base}/tickets/${t.id}/priority`, { method: 'PATCH', body: { priority: t.priority === 'rush' ? 'normal' : 'rush' } }))
+  const holdTicket = (t: KitchenTicket) => act(t.id, () => api<KitchenTicket>(`${base}/tickets/${t.id}/hold`, { method: 'POST', body: {} }))
+  const fireTicket = async (t: KitchenTicket) => { if (await act(t.id, () => api<KitchenTicket>(`${base}/tickets/${t.id}/fire`, { method: 'POST', body: {} }))) showToast(`Fired #${t.ticket_number}`) }
+  const printTicket = async (t: KitchenTicket) => { const [done] = await printKots(branchId, branch?.name ?? '', [t]); if (done) upsert(done, true) }
   const touch = (id: string, index: number) => setPinned({ id, index, until: Date.now() + 3000 })
 
   if (!branch) return <Navigate to="/kds?pick=1" replace />
   const changeStation = () => { saveChoice(null); navigate(`/kds?branch=${branchId}&pick=1`) }
 
   // Don't move a card the cook touched in the last 3 s (§2.4).
-  const sorted = [...tickets].sort(sortTickets)
+  const heldList = tickets.filter((t) => t.status === 'held').sort((a, b) => (a.held_at ?? a.received_at).localeCompare(b.held_at ?? b.received_at))
+  const sorted = tickets.filter((t) => t.status !== 'held').sort(sortTickets)
   let shown = sorted
   if (pinned && now < pinned.until && sorted.some((t) => t.id === pinned.id)) {
     const card = sorted.find((t) => t.id === pinned.id)!
@@ -189,7 +210,7 @@ export default function TicketBoard() {
   return (
     <KdsLayout title={title} subtitle={branch.name} muted={muted}
       onToggleMute={() => { const m = !muted; setMuted(m); localStorage.setItem(MUTE_KEY, m ? '1' : '0') }}
-      centre={<span>New {counts.new} · Cooking {counts.in_progress} · Ready {counts.ready}</span>}
+      centre={<span>{heldList.length ? `Held ${heldList.length} · ` : ''}New {counts.new} · Cooking {counts.in_progress} · Ready {counts.ready}</span>}
       right={<>
         {!canUpdate && <span className="rounded-full bg-slate-700 px-3 py-1.5 text-sm">View only</span>}
         {!soundReady && !muted && <span className="rounded-full border border-slate-600 px-3 py-1.5 text-sm">Tap to enable sound</span>}
@@ -212,7 +233,25 @@ export default function TicketBoard() {
             <p className="text-3xl">{board.error}</p>
             <button type="button" onClick={board.reload} className="mt-6 min-h-14 rounded-lg bg-slate-100 px-6 text-xl font-semibold text-slate-900">Retry</button>
           </div>
-        ) : !shown.length ? (
+        ) : (<>
+        {heldList.length > 0 && (
+          <section className="mb-6 rounded-xl border border-violet-700/60 bg-violet-950/30 p-3" aria-label="Held tickets">
+            <button type="button" aria-expanded={showHeld} onClick={() => setShowHeld((v) => !v)} className="mb-2 min-h-12 text-xl font-semibold text-violet-200">
+              {showHeld ? '▾' : '▸'} Held ({heldList.length}) <span className="text-base font-normal text-violet-300">· not cooking until fired</span>
+            </button>
+            {showHeld && (
+              <div className="flex flex-wrap items-start gap-4">
+                {heldList.map((t) => (
+                  <TicketCard key={t.id} ticket={t} now={serverNow} settings={settings} canUpdate={canUpdate} canSend={canSend} busy={busy}
+                    flash={(flash[t.id] ?? 0) > now} highlight={(highlight[t.id] ?? 0) > now} leaving={leaving.has(t.id)} showStation={stationId === 'all'}
+                    onTouch={() => {}} onBumpItem={() => {}} onRecallItem={() => {}} onBumpTicket={() => {}} onRecallTicket={() => {}} onRush={() => {}} onClear={() => {}}
+                    onHold={() => {}} onFire={() => void fireTicket(t)} onPrint={() => void printTicket(t)} />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+        {!shown.length ? (
           <div className="py-24 text-center">
             <p className="text-4xl font-semibold">No open tickets</p>
             <p className="mt-2 text-xl text-slate-400">New orders appear here automatically.</p>
@@ -229,10 +268,12 @@ export default function TicketBoard() {
                 onBumpTicket={() => void bumpTicket(t)}
                 onRecallTicket={() => void recallTicket(t)}
                 onRush={() => void toggleRush(t)}
-                onClear={() => (t.status === 'cancelled' ? setTickets((l) => l.filter((x) => x.id !== t.id)) : void bumpTicket(t))} />
+                onClear={() => (t.status === 'cancelled' ? setTickets((l) => l.filter((x) => x.id !== t.id)) : void bumpTicket(t))}
+                canSend={canSend} onHold={() => void holdTicket(t)} onFire={() => void fireTicket(t)} onPrint={() => void printTicket(t)} />
             ))}
           </div>
         )}
+        </>)}
       </div>
 
       {toast && (

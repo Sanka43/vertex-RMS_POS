@@ -24,13 +24,14 @@ class TicketController
     public function send(Request $request, Branch $branch, string $order): JsonResponse
     {
         $this->access->authorizeBranch($request->user(), 'kds.send', $branch);
-        $data = $request->validate(['version' => ['required', 'integer'], 'priority' => ['sometimes', Rule::in(['normal', 'rush'])]]);
+        $data = $request->validate(['version' => ['required', 'integer'], 'priority' => ['sometimes', Rule::in(['normal', 'rush'])],
+            'hold' => ['sometimes', 'boolean']]);
 
         return $this->idempotency->run($request, 'kitchen.send:'.$branch->id, function () use ($request, $branch, $order, $data) {
             $model = $this->pos->lockOrder($branch, $order, $data['version']);
             $this->pos->requireStatus($model, ['open', 'billed'], 'order_not_sendable', 'Only open or billed orders can be sent to the kitchen.');
             $this->pos->requireNotHeld($model);
-            $sent = $this->kitchen->send($branch, $model, $request->user(), $data['priority'] ?? 'normal')
+            $sent = $this->kitchen->send($branch, $model, $request->user(), $data['priority'] ?? 'normal', (bool) ($data['hold'] ?? false))
                 ?? throw new RuleViolation('nothing_to_send', 'There are no new lines to send to the kitchen.');
             $model->version++;
             $model->save(); // the batch audit row is written by KitchenService::send
@@ -40,7 +41,7 @@ class TicketController
 
             return ApiResponse::ok([
                 'send_batch_id' => $sent['send_batch_id'], 'ticket_number' => $sent['ticket_number'], 'order_version' => $model->version,
-                'tickets' => $sent['tickets']->map(fn ($t) => ['id' => $t->id, 'station_id' => $t->station_id, 'station_name' => $stations[$t->id],
+                'tickets' => $sent['tickets']->map(fn ($t) => ['id' => $t->id, 'station_id' => $t->station_id, 'station_name' => $stations[$t->id], 'status' => $t->status,
                     'item_count' => $t->items()->count()])->values()->all(),
                 'lines' => $sent['lines']->map(fn ($l) => ['id' => $l->id, 'kitchen_status' => $l->kitchen_status, 'station_name' => $byLine[$l->id] ?? null])->values()->all(),
             ], 'Sent to kitchen', 201);
@@ -52,7 +53,7 @@ class TicketController
         $this->access->authorizeBranch($request->user(), 'kds.view', $branch);
         $serverTime = now();
         $f = $request->validate([
-            'station_id' => ['nullable', 'uuid'], 'status' => ['nullable', 'string', 'max:100'],
+            'station_id' => ['nullable', 'uuid'], 'order_id' => ['nullable', 'uuid'], 'status' => ['nullable', 'string', 'max:100'],
             'updated_since' => ['nullable', 'date'], 'page' => ['nullable', 'integer', 'min:1'],
         ]);
         $statuses = array_values(array_filter(explode(',', $f['status'] ?? '')));
@@ -63,6 +64,7 @@ class TicketController
 
         $page = KitchenTicket::query()->where('branch_id', $branch->id)->with(['items', 'station'])
             ->when($f['station_id'] ?? null, fn ($q, $s) => $q->where('station_id', $s))
+            ->when($f['order_id'] ?? null, fn ($q, $o) => $q->where('order_id', $o))
             // D12: polling sees every change since the last call, whatever the status; otherwise today's active tickets.
             ->when($since, fn ($q) => $q->where('updated_at', '>=', $since),
                 fn ($q) => $q->where('business_date', $this->pos->businessDate($branch))->whereIn('status', $statuses ?: KitchenTicket::ACTIVE))
@@ -119,6 +121,45 @@ class TicketController
         });
 
         return ApiResponse::ok($this->present->ticket($model->refresh()->load('items', 'station')), 'Priority saved');
+    }
+
+    /** c4: release a held ticket to the board (kds.send). */
+    public function fire(Request $request, Branch $branch, string $ticket): JsonResponse
+    {
+        return $this->holdOrFire($request, $branch, $ticket, 'kds.send', fn ($m) => $this->kitchen->fire($branch, $m, $request->user()), 'Fired');
+    }
+
+    /** c4: put a not-started ticket back on hold (kds.update). */
+    public function hold(Request $request, Branch $branch, string $ticket): JsonResponse
+    {
+        return $this->holdOrFire($request, $branch, $ticket, 'kds.update', fn ($m) => $this->kitchen->hold($branch, $m, $request->user()), 'Held');
+    }
+
+    /** c4: count a KOT print; a count above 1 means the slip prints "REPRINT". */
+    public function kotPrinted(Request $request, Branch $branch, string $ticket): JsonResponse
+    {
+        $this->access->authorizeBranch($request->user(), 'kds.view', $branch);
+        $model = PosService::db()->transaction(function () use ($branch, $ticket) {
+            $model = KitchenTicket::query()->where('branch_id', $branch->id)->lockForUpdate()->findOrFail($ticket);
+            $model->increment('kot_print_count');
+
+            return $model;
+        });
+
+        return ApiResponse::ok($this->present->ticket($model->refresh()->load('items', 'station')), 'KOT printed');
+    }
+
+    private function holdOrFire(Request $request, Branch $branch, string $ticket, string $permission, \Closure $action, string $message): JsonResponse
+    {
+        $this->access->authorizeBranch($request->user(), $permission, $branch);
+        $model = PosService::db()->transaction(function () use ($branch, $ticket, $action) {
+            $model = $this->find($branch, $ticket, lock: true);
+            $action($model);
+
+            return $model;
+        });
+
+        return ApiResponse::ok($this->present->ticket($model->refresh()->load('items', 'station')), $message);
     }
 
     /** D5: whole ticket. Bump moves the items at the lowest live status; recall the ones at the highest. */

@@ -18,6 +18,8 @@ const MESSAGES: Record<string, string> = {
   table_not_on_floor: 'A table is not on this floor any more (moved or archived). Discard and reload the layout.',
   layout_out_of_bounds: 'A table is outside the floor plan. Move it inside the grid.',
   layout_overlap: 'Two tables overlap. Move them apart and save again.',
+  ticket_not_held: 'This ticket is not on hold any more. It may already have been fired.',
+  ticket_not_holdable: 'Only tickets the kitchen has not started can be put on hold.',
   parent_archived: 'Its parent is archived. Restore it first.',
   last_active_variant: 'An item needs at least one active size. Add or turn on another size first.',
   order_version_conflict: "This order was changed on another device. We've loaded the latest version — check it and try again.",

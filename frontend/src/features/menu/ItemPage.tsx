@@ -9,7 +9,7 @@ import ReadOnlyNote from './ReadOnlyNote'
 import StockUsagePanel from '../inventory/StockUsagePanel'
 import { MENU_BUSINESS_KEY, markMenuForbidden, ruleText, useMenuBusinesses, useMenuForbidden } from './menuShared'
 
-type Details = { name: string; category_id: string; sku: string; description: string; item_type: ItemType; is_kitchen_item: boolean; sort_order: string }
+type Details = { name: string; category_id: string; sku: string; description: string; item_type: ItemType; is_kitchen_item: boolean; sort_order: string; prep_minutes: string }
 
 const toDetails = (item?: MenuItem, categoryId = ''): Details => ({
   name: item?.name ?? '',
@@ -19,9 +19,10 @@ const toDetails = (item?: MenuItem, categoryId = ''): Details => ({
   item_type: item?.item_type ?? 'food',
   is_kitchen_item: item?.is_kitchen_item ?? true,
   sort_order: String(item?.sort_order ?? 0),
+  prep_minutes: item?.prep_minutes ? String(item.prep_minutes) : '',
 })
 
-const detailsBody = (d: Details) => ({ ...d, sku: d.sku || null, description: d.description || null, sort_order: Number(d.sort_order) })
+const detailsBody = (d: Details) => ({ ...d, sku: d.sku || null, description: d.description || null, sort_order: Number(d.sort_order), prep_minutes: d.prep_minutes ? Number(d.prep_minutes) : null })
 
 export default function ItemPage() {
   const { itemId = 'new' } = useParams()
@@ -71,6 +72,7 @@ function DetailsFields({ value, onChange, categories, fields, readOnly }: { valu
       ['Type', { food: 'Food', beverage: 'Beverage', other: 'Other' }[value.item_type]],
       ['Sent to kitchen', value.is_kitchen_item ? 'Yes' : 'No'],
       ['Sort order', value.sort_order],
+      ['Prep time', value.prep_minutes ? `${value.prep_minutes} min` : '—'],
     ]
     return <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[10rem_1fr]">{rows.map(([k, v]) => <div key={k} className="contents"><dt className="text-slate-500">{k}</dt><dd>{v}</dd></div>)}</dl>
   }
@@ -92,6 +94,7 @@ function DetailsFields({ value, onChange, categories, fields, readOnly }: { valu
       </Field>
       <div className="sm:col-span-2"><Field label="Description" error={fields.description}><Textarea value={value.description} onChange={(e) => set('description', e.target.value)} maxLength={1000} /></Field></div>
       <Field label="Sort order" error={fields.sort_order}><Input type="number" min={0} max={9999} value={value.sort_order} onChange={(e) => set('sort_order', e.target.value)} /></Field>
+      <Field label="Prep time, minutes (optional)" error={fields.prep_minutes}><Input type="number" min={1} max={240} value={value.prep_minutes} onChange={(e) => set('prep_minutes', e.target.value)} placeholder="Branch late time" /></Field>
       <div className="flex items-end pb-2"><Toggle label="Sent to kitchen" checked={value.is_kitchen_item} onChange={(v) => set('is_kitchen_item', v)} /></div>
     </div>
   )

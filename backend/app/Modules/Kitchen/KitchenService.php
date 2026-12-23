@@ -35,7 +35,7 @@ class KitchenService
      *
      * @return array{send_batch_id:?string, ticket_number:?int, tickets:Collection, lines:Collection}|null
      */
-    public function send(Branch $branch, Order $order, ?User $user, string $priority = 'normal'): ?array
+    public function send(Branch $branch, Order $order, ?User $user, string $priority = 'normal', bool $hold = false): ?array
     {
         $lines = OrderLine::query()->where('order_id', $order->id)->whereNull('voided_at')->whereNotNull('approved_at')->where('kitchen_status', 'pending')
             ->with('modifiers')->orderBy('created_at')->orderBy('id')->lockForUpdate()->get();
@@ -44,7 +44,9 @@ class KitchenService
         }
 
         $kitchen = DB::connection('tenant')->table('menu_items')->whereIn('id', $lines->pluck('menu_item_id')->unique())
-            ->pluck('is_kitchen_item', 'id');
+            ->get(['id', 'is_kitchen_item', 'prep_minutes'])->keyBy('id');
+        $prep = $kitchen->map(fn ($m) => $m->prep_minutes);
+        $kitchen = $kitchen->map(fn ($m) => $m->is_kitchen_item);
         $routes = DB::connection('tenant')->table('kitchen_station_menu_items as r')
             ->join('kitchen_stations as s', 's.id', '=', 'r.station_id')
             ->where('r.branch_id', $branch->id)->whereNull('s.archived_at')->pluck('r.station_id', 'r.menu_item_id');
@@ -69,29 +71,30 @@ class KitchenService
                 $ticket = KitchenTicket::create([
                     'business_id' => $order->business_id, 'branch_id' => $branch->id, 'order_id' => $order->id, 'station_id' => $stationId,
                     'send_batch_id' => $batch, 'ticket_number' => $number, 'business_date' => $date,
-                    'status' => 'new', 'priority' => $priority, 'order_number' => $order->order_number, 'order_type' => $order->order_type,
+                    'status' => $hold ? 'held' : 'new', 'held_at' => $hold ? $now : null, 'priority' => $priority, 'order_number' => $order->order_number, 'order_type' => $order->order_type,
                     'table_code' => $order->table?->code, 'note' => $order->note, 'sent_by' => $user?->id, 'received_at' => $now,
                 ]);
                 foreach ($group as $line) {
                     KitchenTicketItem::create([
                         'ticket_id' => $ticket->id, 'order_id' => $order->id, 'order_line_id' => $line->id,
                         'item_name' => mb_substr($line->item_name, 0, 120), 'variant_name' => $line->variant_name ? mb_substr($line->variant_name, 0, 60) : null,
-                        'quantity' => $line->quantity, 'line_note' => $line->note, 'status' => 'pending',
+                        'quantity' => $line->quantity, 'line_note' => $line->note, 'status' => 'pending', 'prep_minutes' => $prep[$line->menu_item_id] ?? null,
                         'modifiers' => $line->modifiers->map(fn ($m) => ['group_name' => $m->group_name, 'option_name' => $m->option_name])->values()->all(),
                     ]);
                     $line->forceFill(['kitchen_status' => 'sent', 'kitchen_updated_at' => $now])->save();
                 }
-                $this->event($ticket, null, 'sent', null, 'new', $user);
+                $this->event($ticket, null, 'sent', null, $ticket->status, $user);
                 $ticket->setRelation('station', $stations[$stationId]);
                 $tickets->push($ticket);
             }
             foreach ($tickets as $ticket) {
-                $this->broadcast($branch, 'kitchen.ticket.created', fn () => $this->present->ticket($ticket->refresh()->load('items', 'station')));
+                // c4: a held ticket is announced as `held` (POS sees it; the active board ignores it until `fired`).
+                $this->broadcast($branch, $hold ? 'kitchen.ticket.held' : 'kitchen.ticket.created', fn () => $this->present->ticket($ticket->refresh()->load('items', 'station')));
             }
         }
 
         Audit::record('sent_to_kitchen', $order, null, ['send_batch_id' => $batch, 'ticket_number' => $number,
-            'ticket_ids' => $tickets->pluck('id')->all(), 'served_line_ids' => $notKitchen->pluck('id')->values()->all()], $branch->id);
+            'ticket_ids' => $tickets->pluck('id')->all(), 'served_line_ids' => $notKitchen->pluck('id')->values()->all(), 'held' => $hold], $branch->id);
 
         return ['send_batch_id' => $tickets->isEmpty() ? null : $batch, 'ticket_number' => $number, 'tickets' => $tickets, 'lines' => $lines];
     }
@@ -139,7 +142,8 @@ class KitchenService
         $statuses = $ticket->items()->pluck('status')->reject(fn ($s) => $s === 'cancelled');
         $status = match (true) {
             $statuses->isEmpty() => 'cancelled',
-            $statuses->every(fn ($s) => $s === 'pending') => 'new',
+            // c4: a held ticket stays held until fired (only pending items can be on it).
+            $statuses->every(fn ($s) => $s === 'pending') => $ticket->status === 'held' ? 'held' : 'new',
             $statuses->every(fn ($s) => $s === 'served') => 'completed',
             $statuses->every(fn ($s) => in_array($s, ['ready', 'served'], true)) => 'ready',
             default => 'in_progress',
@@ -157,9 +161,40 @@ class KitchenService
         }
     }
 
+    /** c4: held -> new. Timers count from fire, so received_at moves to now. Broadcast as a new ticket. */
+    public function fire(Branch $branch, KitchenTicket $ticket, User $user): void
+    {
+        if ($ticket->status !== 'held') {
+            throw new RuleViolation('ticket_not_held', 'This ticket is not held.', 409);
+        }
+        $now = now();
+        $ticket->forceFill(['status' => 'new', 'fired_at' => $now, 'received_at' => $now, 'updated_at' => $now])->save();
+        $this->event($ticket, null, 'fired', 'held', 'new', $user);
+        Audit::record('kitchen_ticket.fired', $ticket, null, ['ticket_number' => $ticket->ticket_number], $branch->id);
+        $this->broadcast($branch, 'kitchen.ticket.created', fn () => $this->present->ticket($ticket->refresh()->load('items', 'station')));
+    }
+
+    /** c4: new -> held, only while nothing on it has started. */
+    public function hold(Branch $branch, KitchenTicket $ticket, User $user): void
+    {
+        if ($ticket->status !== 'new') {
+            throw new RuleViolation('ticket_not_holdable', 'Only a ticket that has not been started can be held.', 409);
+        }
+        $now = now();
+        $ticket->forceFill(['status' => 'held', 'held_at' => $now, 'updated_at' => $now])->save();
+        $this->event($ticket, null, 'held', 'new', 'held', $user);
+        Audit::record('kitchen_ticket.held', $ticket, null, ['ticket_number' => $ticket->ticket_number], $branch->id);
+        $payload = ['id' => $ticket->id, 'station_id' => $ticket->station_id, 'status' => 'held', 'priority' => $ticket->priority,
+            'completed_at' => null, 'updated_at' => $now->toIso8601String()];
+        $this->broadcast($branch, 'kitchen.ticket.updated', fn () => $payload);
+    }
+
     /** D5: one step forward or back, with the D15 from_status check and the recall window. */
     public function step(Branch $branch, KitchenTicket $ticket, KitchenTicketItem $item, int $dir, User $user): void
     {
+        if ($ticket->status === 'held') {
+            throw new RuleViolation('ticket_held', 'This ticket is held. Fire it first.', 409);
+        }
         $at = array_search($item->status, KitchenTicketItem::FLOW, true);
         $to = $at === false ? null : (KitchenTicketItem::FLOW[$at + $dir] ?? null);
         if ($to === null) {

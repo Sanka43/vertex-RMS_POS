@@ -163,7 +163,7 @@ class MenuItemController
     {
         $item->loadMissing(['variants', 'category:id,name']);
         $data = $item->only(['id', 'business_id', 'category_id']) + ['category_name' => $item->category?->name]
-            + $item->only(['name', 'sku', 'description', 'item_type', 'is_kitchen_item', 'sort_order', 'archived_at'])
+            + $item->only(['name', 'sku', 'description', 'item_type', 'is_kitchen_item', 'sort_order', 'prep_minutes', 'archived_at'])
             + ['variants' => $item->variants->map(fn ($v) => $v->only(['id', 'name', 'base_price', 'sort_order', 'is_active']))->all()];
 
         if ($withGroups) {
@@ -182,7 +182,7 @@ class MenuItemController
             'options' => $options->map(fn ($o) => $o->only(['id', 'name', 'price_delta', 'sort_order', 'is_active']))->values()->all()];
     }
 
-    private const FIELDS = ['category_id', 'name', 'sku', 'description', 'item_type', 'is_kitchen_item', 'sort_order'];
+    private const FIELDS = ['category_id', 'name', 'sku', 'description', 'item_type', 'is_kitchen_item', 'sort_order', 'prep_minutes'];
 
     private function rules(string $businessId, ?MenuItem $item): array
     {
@@ -196,6 +196,7 @@ class MenuItemController
             'description' => ['nullable', 'string', 'max:1000'],
             'item_type' => ['sometimes', Rule::in(['food', 'beverage', 'other'])],
             'is_kitchen_item' => ['sometimes', 'boolean'],
+            'prep_minutes' => ['sometimes', 'nullable', 'integer', 'between:1,240'],
             'sort_order' => ['sometimes', 'integer', 'between:0,9999'],
         ];
     }

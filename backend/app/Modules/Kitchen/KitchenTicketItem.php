@@ -18,7 +18,7 @@ class KitchenTicketItem extends TenantModel
 
     protected $guarded = ['id'];
 
-    protected $casts = ['quantity' => 'decimal:3', 'modifiers' => 'array', 'started_at' => 'datetime', 'ready_at' => 'datetime',
+    protected $casts = ['prep_minutes' => 'integer', 'quantity' => 'decimal:3', 'modifiers' => 'array', 'started_at' => 'datetime', 'ready_at' => 'datetime',
         'served_at' => 'datetime', 'cancelled_at' => 'datetime'];
 
     public function ticket(): BelongsTo

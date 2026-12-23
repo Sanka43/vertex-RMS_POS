@@ -15,6 +15,9 @@ import { ReasonField } from './ReasonField'
 import { QrWaitingGroup } from './qr/QrInbox'
 import { useModule } from '../../shared/modules'
 import { cents, formatTime, loadWaiters, newKey, orderGoneMessage, fromCents, ORDER_STATUS, orderTypeText, posErrorText, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
+import OrderKot from './OrderKot'
+import { autoPrintSent } from './orderKotApi'
+import { readKotAuto } from '../kds/kot'
 
 type TrayLine = {
   tmp: string; item_variant_id: string; label: string; quantity: number; modifier_option_ids: string[]
@@ -31,7 +34,9 @@ const lineIsLive = (l: OrderLine) => !l.voided_at
 
 export default function OrderScreen() {
   const { orderId = '' } = useParams()
-  const { branchId, q } = usePosBranch()
+  const { branchId, branch, q } = usePosBranch()
+  const [kotKey, setKotKey] = useState(0)
+  const branchName = branch?.name ?? ''
   const can = useBranchCan(branchId)
   const navigate = useNavigate()
   const canManage = can('orders.manage')
@@ -99,15 +104,19 @@ export default function OrderScreen() {
     if (e.code === 'item_unavailable') refreshMenu()
   }, [reload])
 
-  const sendKitchen = useCallback(async (priority: 'normal' | 'rush'): Promise<boolean> => {
+  const sendKitchen = useCallback(async (priority: 'normal' | 'rush', hold = false): Promise<boolean> => {
     if (!order) return false
     setKSending(true); setBanner(null); setKitchenNote(null)
     try {
-      const res = await api<SendResult>(`/branches/${branchId}/orders/${order.id}/send`, { method: 'POST', body: { version: order.version, priority }, headers: { 'Idempotency-Key': newKey() } })
+      const res = await api<SendResult>(`/branches/${branchId}/orders/${order.id}/send`, { method: 'POST', body: { version: order.version, priority, ...(hold ? { hold: true } : {}) }, headers: { 'Idempotency-Key': newKey() } })
       setKitchenNote(res.tickets.length
-        ? `Ticket #${res.ticket_number ?? ''} sent: ${res.tickets.map((t) => `${t.station_name} (${t.item_count})`).join(', ')}`
+        ? `Ticket #${res.ticket_number ?? ''} ${hold ? 'sent and held' : 'sent'}: ${res.tickets.map((t) => `${t.station_name} (${t.item_count})`).join(', ')}`
         : 'Sent. None of these items go to the kitchen.')
       reload()
+      setKotKey((k) => k + 1)
+      if (readKotAuto() && res.tickets.length) {
+        void autoPrintSent(branchId, branchName, res.tickets.map((t) => t.id)).then((err) => { if (err) setBanner(err); setKotKey((k) => k + 1) })
+      }
       return true
     } catch (e) {
       if (e instanceof ApiError && ['order_version_conflict', 'nothing_to_send', 'order_not_sendable', 'order_held'].includes(e.code)) reload()
@@ -116,7 +125,7 @@ export default function OrderScreen() {
     } finally {
       setKSending(false)
     }
-  }, [order, branchId, reload])
+  }, [order, branchId, branchName, reload])
 
   // Sends the tray in one call. Keeps the tray on failure so nothing typed is lost.
   const trayRef = useRef(tray)
@@ -343,10 +352,12 @@ export default function OrderScreen() {
                 {rushMenu && (
                   <div className="absolute bottom-full right-0 z-10 mb-1 w-44 rounded-md border border-slate-200 bg-white py-1 text-sm shadow-lg">
                     <button className="block w-full px-4 py-2.5 text-left font-medium text-red-700 hover:bg-slate-100" onClick={() => { setRushMenu(false); void sendKitchen('rush') }}>Send as rush</button>
+                    <button className="block w-full px-4 py-2.5 text-left hover:bg-slate-100" onClick={() => { setRushMenu(false); void sendKitchen('normal', true) }}>Send &amp; hold</button>
                   </div>
                 )}
               </div>
             )}
+            {(isOpen || isBilled) && <OrderKot key={kotKey} branchId={branchId} branchName={branchName} orderId={order.id} canSend={canSend} />}
             {isOpen && canManage && (
               <>
                 {can('pos.discount') && <Button variant="secondary" size="lg" disabled={busy} onClick={() => setModal('discount')}>Order discount</Button>}

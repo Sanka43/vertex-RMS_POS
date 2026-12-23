@@ -234,6 +234,9 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
         Route::get('/branches/{branch}/kitchen/tickets/{ticket}', [TicketController::class, 'show'])->middleware('permission:kds.view')->whereUuid([$b, 'ticket']);
         Route::post('/branches/{branch}/kitchen/tickets/{ticket}/bump', [TicketController::class, 'bump'])->middleware('permission:kds.update')->whereUuid([$b, 'ticket']);
         Route::post('/branches/{branch}/kitchen/tickets/{ticket}/recall', [TicketController::class, 'recall'])->middleware('permission:kds.update')->whereUuid([$b, 'ticket']);
+        Route::post('/branches/{branch}/kitchen/tickets/{ticket}/fire', [TicketController::class, 'fire'])->middleware('permission:kds.send')->whereUuid([$b, 'ticket']);
+        Route::post('/branches/{branch}/kitchen/tickets/{ticket}/hold', [TicketController::class, 'hold'])->middleware('permission:kds.update')->whereUuid([$b, 'ticket']);
+        Route::post('/branches/{branch}/kitchen/tickets/{ticket}/kot-printed', [TicketController::class, 'kotPrinted'])->middleware('permission:kds.view')->whereUuid([$b, 'ticket']);
         Route::patch('/branches/{branch}/kitchen/tickets/{ticket}/priority', [TicketController::class, 'priority'])->middleware('permission:kds.update')->whereUuid([$b, 'ticket']);
         Route::post('/branches/{branch}/kitchen/ticket-items/{item}/bump', [TicketController::class, 'bumpItem'])->middleware('permission:kds.update')->whereUuid([$b, 'item']);
         Route::post('/branches/{branch}/kitchen/ticket-items/{item}/recall', [TicketController::class, 'recallItem'])->middleware('permission:kds.update')->whereUuid([$b, 'item']);

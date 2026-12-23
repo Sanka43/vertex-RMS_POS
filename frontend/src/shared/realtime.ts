@@ -8,7 +8,7 @@ import { useAuth } from './use-auth'
 /** Live kitchen updates (docs/m5-spec.md D11, D12, §5.4): Reverb first, 5 s polling when the socket is not up. */
 export type ChannelMode = 'connecting' | 'live' | 'polling' | 'offline'
 
-export type KitchenEventName = 'kitchen.ticket.created' | 'kitchen.ticket.updated' | 'kitchen.item.updated' | 'kitchen.station.updated'
+export type KitchenEventName = 'kitchen.ticket.created' | 'kitchen.ticket.updated' | 'kitchen.item.updated' | 'kitchen.station.updated' | 'kitchen.ticket.held' | 'kitchen.ticket.fired'
 
 export type KitchenHandlers = {
   /** A socket event (a hint: apply only if newer). */
@@ -21,7 +21,7 @@ export type KitchenHandlers = {
 
 const env = import.meta.env
 const KEY = env.VITE_REVERB_APP_KEY as string | undefined
-const EVENTS: KitchenEventName[] = ['kitchen.ticket.created', 'kitchen.ticket.updated', 'kitchen.item.updated', 'kitchen.station.updated']
+const EVENTS: KitchenEventName[] = ['kitchen.ticket.created', 'kitchen.ticket.updated', 'kitchen.item.updated', 'kitchen.station.updated', 'kitchen.ticket.held', 'kitchen.ticket.fired']
 const GRACE_MS = 10_000
 const POLL_MS = 5_000
 

@@ -93,3 +93,27 @@ Spec §6.5 (`restaurant_tables`: pos_x, pos_y, width, height, shape). Scope: per
 - Through `shared/api.ts`; types in `shared/types.ts`. Works at 768 px wide.
 
 **Out of scope:** walls/decor objects, table combinations drawn on plan, multi-select drag.
+
+## c4. KDS hold, timers, KOT (decisions, Atlas)
+
+Builds on M5 (`docs/m5-spec.md` §5). Existing ticket-level warn/late timers (branch `warn_minutes` / `late_minutes`) stay.
+
+**Hold / fire (course control)**
+- `kitchen_tickets.status` gains `held` (not in `ACTIVE`). Add `held_at`, `fired_at` (nullable timestamps).
+- `POST /branches/{b}/orders/{o}/send` accepts optional `hold: bool` (default false). Held tickets are created but not shown on the active board.
+- `POST /branches/{b}/kitchen/tickets/{t}/fire` (`kds.send`): `held` → `new`, sets `fired_at`, resets `received_at` to now (timers count from fire), broadcasts as a new ticket. Fire on a non-held ticket: 409 `ticket_not_held`.
+- `POST /branches/{b}/kitchen/tickets/{t}/hold` (`kds.update`): only from `new` (nothing started); else 409 `ticket_not_holdable`.
+- `GET …/kitchen/tickets?status=held` lists them. Kitchen events: `held`, `fired`. Audit both.
+
+**Timers**
+- `menu_items.prep_minutes` (smallint nullable, 1–240). Ticket payload adds `target_minutes` = max `prep_minutes` of its live items, else branch `late_minutes`.
+- KDS card: late when elapsed ≥ `target_minutes`; warn at 75 % of target. Held tickets show "Held" and no timer.
+
+**KOT print**
+- Browser print of an 80 mm ticket (no ESC/POS). One KOT per station ticket: branch, station, ticket no., order no., table/order type, waiter, time, lines with qty, modifiers, notes, seat; "HELD" or "REPRINT" banner when applicable.
+- `POST …/kitchen/tickets/{t}/kot-printed` (`kds.view`) increments `kot_print_count`, returns the ticket; count > 1 prints "REPRINT". Payload adds `kot_print_count`.
+- POS: after Send, optional auto-print (per-device setting in localStorage) plus "Print KOT" on the order; KDS: "Print KOT" in the card's ⋯ menu.
+
+**Out of scope:** auto-fire by timer, per-course numbering, printer drivers.
+
+**Tests (Forge):** send with hold, fire/hold transitions + 409s, held hidden from active list, target_minutes calc, kot-printed count, permissions, branch scope.

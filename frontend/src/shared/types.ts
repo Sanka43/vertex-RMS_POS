@@ -73,6 +73,8 @@ export type ItemType = 'food' | 'beverage' | 'other'
 export type MenuItem = {
   id: string; business_id: string; category_id: string; category_name: string; name: string; sku: string | null
   description: string | null; item_type: ItemType; is_kitchen_item: boolean; sort_order: number; archived_at: string | null
+  /** M10c c4: minutes to prepare (1–240), drives the KDS late timer. */
+  prep_minutes?: number | null
   variants: ItemVariant[]; modifier_groups?: ModifierGroup[]
 }
 
@@ -186,12 +188,14 @@ export type KitchenStation = {
 export type KitchenRoute = { menu_item_id: string; item_name: string; station_id: string; station_name: string }
 export type KitchenRoutes = { default_station_id: string; routes: KitchenRoute[] }
 export type KitchenItemStatus = 'pending' | 'preparing' | 'ready' | 'served' | 'cancelled'
-export type KitchenTicketStatus = 'new' | 'in_progress' | 'ready' | 'completed' | 'cancelled'
+export type KitchenTicketStatus = 'held' | 'new' | 'in_progress' | 'ready' | 'completed' | 'cancelled'
 export type KitchenTicketItem = {
   id: string; order_line_id: string; item_name: string; variant_name: string; quantity: string
   modifiers: { group_name: string; option_name: string }[]; line_note: string | null; status: KitchenItemStatus
   started_at: string | null; ready_at: string | null; served_at: string | null; cancelled_at: string | null
   updated_at?: string
+  /** M10c c2 seat number, when the line has one (printed on the KOT). */
+  seat?: number | null
 }
 export type KitchenTicket = {
   id: string; branch_id: string; station_id: string; station_name: string; ticket_number: number; send_batch_id: string
@@ -199,6 +203,10 @@ export type KitchenTicket = {
   customer_name?: string | null
   status: KitchenTicketStatus; priority: 'normal' | 'rush'; received_at: string; completed_at: string | null
   sent_by: UserRef | null; items: KitchenTicketItem[]; updated_at: string
+  /** M10c c4: hold/fire, prep-time target (max prep_minutes, else branch late_minutes), KOT print count. */
+  held_at?: string | null; fired_at?: string | null; target_minutes?: number | null; kot_print_count?: number
+  /** Order waiter, when the API sends it; the KOT falls back to sent_by. */
+  waiter?: UserRef | null
 }
 export type SendResult = {
   send_batch_id: string | null; ticket_number: number | null; order_version: number

@@ -10,11 +10,12 @@ class KitchenTicket extends TenantModel
 {
     public const ACTIVE = ['new', 'in_progress', 'ready'];
 
-    public const STATUSES = ['new', 'in_progress', 'ready', 'completed', 'cancelled'];
+    public const STATUSES = ['held', 'new', 'in_progress', 'ready', 'completed', 'cancelled'];
 
     protected $guarded = ['id'];
 
-    protected $casts = ['ticket_number' => 'integer', 'business_date' => 'date:Y-m-d', 'received_at' => 'datetime', 'completed_at' => 'datetime'];
+    protected $casts = ['ticket_number' => 'integer', 'business_date' => 'date:Y-m-d', 'received_at' => 'datetime', 'completed_at' => 'datetime',
+        'held_at' => 'datetime', 'fired_at' => 'datetime', 'kot_print_count' => 'integer'];
 
     public function items(): HasMany
     {

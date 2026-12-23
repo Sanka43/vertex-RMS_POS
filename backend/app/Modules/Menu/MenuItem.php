@@ -9,9 +9,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class MenuItem extends TenantModel
 {
-    protected $fillable = ['business_id', 'category_id', 'name', 'sku', 'description', 'item_type', 'is_kitchen_item', 'sort_order'];
+    protected $fillable = ['business_id', 'category_id', 'name', 'sku', 'description', 'item_type', 'is_kitchen_item', 'sort_order', 'prep_minutes'];
 
-    protected $casts = ['is_kitchen_item' => 'boolean', 'sort_order' => 'integer', 'archived_at' => 'datetime'];
+    protected $casts = ['is_kitchen_item' => 'boolean', 'sort_order' => 'integer', 'prep_minutes' => 'integer', 'archived_at' => 'datetime'];
 
     public function category(): BelongsTo
     {
