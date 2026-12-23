@@ -130,7 +130,7 @@ class FloorController
             }
 
             // Overlap is checked against the final floor, including placed tables that were not sent.
-            $all = DiningTable::query()->where('floor_id', $floor->id)->whereNull('archived_at')->whereNotIn('id', $input->keys())
+            $all = DiningTable::query()->where('branch_id', $branch->id)->where('floor_id', $floor->id)->whereNull('archived_at')->whereNotIn('id', $input->keys())
                 ->whereNotNull('pos_x')->get()->concat($rows->values());
             $boxes = $all->filter(fn ($t) => $t->pos_x !== null)->map(function ($t) {
                 [$w, $h] = in_array($t->rotation, [90, 270], true) ? [$t->height, $t->width] : [$t->width, $t->height];

@@ -103,6 +103,7 @@ Builds on M5 (`docs/m5-spec.md` §5). Existing ticket-level warn/late timers (br
 - `POST /branches/{b}/orders/{o}/send` accepts optional `hold: bool` (default false). Held tickets are created but not shown on the active board.
 - `POST /branches/{b}/kitchen/tickets/{t}/fire` (`kds.send`): `held` → `new`, sets `fired_at`, resets `received_at` to now (timers count from fire), broadcasts as a new ticket. Fire on a non-held ticket: 409 `ticket_not_held`.
 - `POST /branches/{b}/kitchen/tickets/{t}/hold` (`kds.update`): only from `new` (nothing started); else 409 `ticket_not_holdable`.
+- Permissions are intentional: hold is a kitchen action (`kds.update`), fire is a front-of-house send (`kds.send`).
 - `GET …/kitchen/tickets?status=held` lists them. Kitchen events: `held`, `fired`. Audit both.
 
 **Timers**

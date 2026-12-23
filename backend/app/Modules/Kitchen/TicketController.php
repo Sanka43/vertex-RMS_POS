@@ -2,6 +2,7 @@
 
 namespace App\Modules\Kitchen;
 
+use App\Core\Audit\Audit;
 use App\Core\Authorization\Access;
 use App\Core\Http\ApiResponse;
 use App\Core\Http\RuleViolation;
@@ -142,6 +143,7 @@ class TicketController
         $model = PosService::db()->transaction(function () use ($branch, $ticket) {
             $model = KitchenTicket::query()->where('branch_id', $branch->id)->lockForUpdate()->findOrFail($ticket);
             $model->increment('kot_print_count');
+            Audit::record('kitchen_ticket.kot_printed', $model, null, ['count' => $model->kot_print_count], $branch->id);
 
             return $model;
         });

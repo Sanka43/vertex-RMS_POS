@@ -222,7 +222,7 @@ class OrderActions
     public function applyTotals(Bill $bill, Order $order, BigDecimal $delta, string $userId, ?string $splitId = null): void
     {
         if ($splitId !== null) {
-            $split = BillSplit::query()->lockForUpdate()->findOrFail($splitId);
+            $split = BillSplit::query()->where('bill_id', $bill->id)->lockForUpdate()->findOrFail($splitId);
             $paid = Money::of($split->paid_total)->plus($delta);
             $split->fill(['paid_total' => (string) $paid, 'balance_due' => (string) Money::of($split->grand_total)->minus($paid)]);
             $split->status = Money::of($split->balance_due)->isZero() ? 'paid' : 'issued';

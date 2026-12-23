@@ -86,3 +86,21 @@ it('ignores offline client discount fields and uses the server promotion', funct
         ->where('orders.client_order_id', $c)->first(['order_lines.unit_price', 'promotion_name', 'promotion_discount']));
     expect((string) $l->unit_price)->toBe('250.00')->and($l->promotion_name)->toBe('Half tea')->and((string) $l->promotion_discount)->toBe('250.00');
 });
+
+it('prices a backdated offline line at the start of today, so an ended promotion window does not apply', function () {
+    $p = ($this->make)(['name' => 'Eve tea', 'type' => 'percent', 'value' => '50', 'item_ids' => [$this->ids['teaItem']]]);
+    ($this->in)(fn () => DB::connection('tenant')->table('promotions')->where('id', $p['id'])->update(['ends_at' => '2026-12-24'])); // ended yesterday
+    $device = ($this->req)('cashier', 'POST', '/sync/devices', ['branch_id' => $this->main->id, 'name' => 'Till 3'])->assertCreated()->json('data.device_id');
+    $uid = ($this->in)(fn () => DB::connection('tenant')->table('users')->where('email', "cashier@{$this->tenant->slug}.test")->value('id'));
+    $c = (string) Str::uuid();
+    $ev = fn (string $type, array $p) => ['event_uuid' => (string) Str::uuid(), 'event_type' => $type,
+        'occurred_at' => Carbon::parse('2026-12-24 15:00', 'Asia/Colombo')->toIso8601String(), 'user_id' => $uid, 'payload' => $p];
+    ($this->req)('cashier', 'POST', '/sync/push', ['device_id' => $device, 'events' => [
+        $ev('order.created', ['client_order_id' => $c, 'branch_id' => $this->main->id, 'order_type' => 'takeaway', 'tax_total' => '0.00', 'grand_total' => '0.00']),
+        $ev('order.item_added', ['client_order_id' => $c, 'client_line_id' => (string) Str::uuid(), 'menu_item_id' => $this->ids['teaItem'],
+            'variant_id' => $this->ids['tea'], 'quantity' => 1, 'unit_price' => '250.00']),
+    ]])->assertOk();
+    $l = ($this->in)(fn () => DB::connection('tenant')->table('order_lines')->join('orders', 'orders.id', '=', 'order_lines.order_id')
+        ->where('orders.client_order_id', $c)->first(['promotion_name', 'promotion_discount']));
+    expect($l->promotion_name)->toBeNull()->and((string) $l->promotion_discount)->toBe('0.00');
+});

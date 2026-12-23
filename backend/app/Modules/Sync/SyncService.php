@@ -238,11 +238,13 @@ class SyncService
     }
 
     /** M10c §c3.4: promotions run at the line's client time, capped at sync time (a future time counts as now). */
-    private static function pricedAt(array $event): Carbon
+    /** Promotion pricing time: the client's occurred_at, capped at now and floored at the start of today's business date (branch timezone), so a backdated event cannot reach an ended promotion window. */
+    private function pricedAt(Branch $branch, array $event): Carbon
     {
         $at = isset($event['occurred_at']) ? Carbon::parse($event['occurred_at']) : now();
+        $floor = Carbon::parse($this->pos->businessDate($branch), $branch->timezone ?: config('rms.default_timezone'))->startOfDay();
 
-        return $at->isFuture() ? now() : $at;
+        return $at->isFuture() ? now() : ($at->lt($floor) ? $floor : $at);
     }
 
     private function itemAdded(SyncDevice $device, Branch $branch, User $user, array $event, string $hash, array $p, Order $order): array
@@ -252,7 +254,7 @@ class SyncService
         [$line] = $this->pos->addLines($branch, $order, [[
             'item_variant_id' => $p['variant_id'], 'quantity' => $p['quantity'],
             'modifier_option_ids' => $p['modifier_option_ids'] ?? [], 'note' => $p['note'] ?? null,
-        ]], 'payload', [], self::pricedAt($event));
+        ]], 'payload', [], $this->pricedAt($branch, $event));
         if ($line->menu_item_id !== $p['menu_item_id']) {
             throw ValidationException::withMessages(['payload.menu_item_id' => 'The variant does not belong to this menu item.']);
         }

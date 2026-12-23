@@ -86,6 +86,8 @@ it('counts KOT prints and enforces permissions and branch scope', function () {
 
     ($this->req)('cashier', 'POST', "{$this->b}/kitchen/tickets/$id/kot-printed")->assertOk()->assertJsonPath('data.kot_print_count', 1);
     ($this->req)('kitchen', 'POST', "{$this->b}/kitchen/tickets/$id/kot-printed")->assertOk()->assertJsonPath('data.kot_print_count', 2);
+    $audit = ($this->in)(fn () => DB::connection('tenant')->table('audit_logs')->where('action', 'kitchen_ticket.kot_printed')->where('entity_id', $id)->orderByDesc('id')->get());
+    expect($audit)->toHaveCount(2)->and(json_decode($audit->first()->new_values, true)['count'])->toBe(2);
 
     ($this->req)('kitchen', 'POST', "{$this->b}/kitchen/tickets/$id/fire")->assertForbidden();
     ($this->req)('kandy.manager', 'POST', "{$this->b}/kitchen/tickets/$id/fire")->assertForbidden();

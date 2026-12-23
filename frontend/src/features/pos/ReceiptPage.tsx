@@ -48,6 +48,8 @@ export default function ReceiptPage() {
   if (!r) return <div className="p-8"><Status loading={load.loading} error={load.error} onRetry={load.reload} /></div>
   const unpaid = r.bill.status === 'issued' && !r.payments.length
   const balance = r.bill.balance_due ?? r.totals.balance_due ?? r.totals.grand_total
+  // discount_total already includes promotion_total (M10c c3); show only the manual part here. Integer cents, no float drift.
+  const manualDiscount = Math.max(0, cents(r.totals.discount_total) - cents(r.totals.promotion_total ?? '0'))
 
   return (
     <div className="min-h-screen bg-slate-200 py-6">
@@ -87,7 +89,7 @@ export default function ReceiptPage() {
         <hr />
         <R l="Subtotal" r={num(r.totals.subtotal)} />
         {cents(r.totals.promotion_total ?? '0') > 0 && <R l="Promotions" r={`-${num(r.totals.promotion_total!)}`} />}
-        {cents(r.totals.discount_total) > 0 && <R l="Discount" r={`-${num(r.totals.discount_total)}`} />}
+        {manualDiscount > 0 && <R l="Discount" r={`-${num(manualDiscount / 100)}`} />}
         {cents(r.totals.service_charge_total) > 0 && <R l="Service charge" r={num(r.totals.service_charge_total)} />}
         {r.taxes.map((t, i) => <R key={i} l={t.name} r={num(t.amount)} />)}
         <div className="text-[14px]"><R l="TOTAL" r={formatRs(r.totals.grand_total)} b /></div>
