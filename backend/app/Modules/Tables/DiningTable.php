@@ -11,7 +11,7 @@ class DiningTable extends TenantModel
 {
     public const STATUSES = ['available', 'occupied', 'reserved', 'out_of_service'];
 
-    protected $fillable = ['branch_id', 'floor_id', 'code', 'seats', 'status', 'sort_order'];
+    protected $fillable = ['branch_id', 'floor_id', 'code', 'seats', 'status', 'sort_order', 'assigned_user_id'];
 
     protected $casts = ['seats' => 'integer', 'sort_order' => 'integer', 'archived_at' => 'datetime'];
 

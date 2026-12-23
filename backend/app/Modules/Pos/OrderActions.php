@@ -3,12 +3,14 @@
 namespace App\Modules\Pos;
 
 use App\Core\Audit\Audit;
+use App\Core\Authorization\Access;
 use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
 use App\Modules\Inventory\InventoryService;
 use App\Modules\Kitchen\KitchenService;
 use App\Modules\Users\User;
 use Brick\Math\BigDecimal;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Order writes shared by the online controllers (m4-spec §5) and offline sync (m6-spec), so both apply the same rules.
@@ -16,13 +18,18 @@ use Brick\Math\BigDecimal;
  */
 class OrderActions
 {
-    public function __construct(private PosService $pos, private KitchenService $kitchen, private InventoryService $inventory, private ShiftService $shifts) {}
+    public function __construct(private PosService $pos, private KitchenService $kitchen, private InventoryService $inventory, private ShiftService $shifts, private Access $access) {}
 
     /** Open a new order (m4-spec §5.1). $data: order_type, table_id?, guest_count?, note?, customer_name?, customer_phone?, client_order_id? */
     public function open(Branch $branch, array $data): Order
     {
         $date = $this->pos->businessDate($branch);
         $table = $data['order_type'] === 'dine_in' ? $this->pos->claimTable($branch, $data['table_id']) : null;
+        // M10c §c1.4-5: the table's waiter, else the opener when they can take orders here.
+        $opener = auth()->user();
+        $assigned = $table?->assigned_user_id
+            ?? ($opener instanceof User && $this->access->allows($opener, 'orders.manage', $branch->business_id, $branch->id) ? $opener->id : null);
+        $delivery = $data['order_type'] === 'delivery';
 
         $order = Order::create([
             'business_id' => $branch->business_id, 'branch_id' => $branch->id,
@@ -31,6 +38,10 @@ class OrderActions
             'guest_count' => $data['guest_count'] ?? null, 'note' => $data['note'] ?? null,
             'customer_name' => $data['customer_name'] ?? null, 'customer_phone' => $data['customer_phone'] ?? null,
             'client_order_id' => $data['client_order_id'] ?? null,
+            'pickup_at' => $data['order_type'] === 'pickup' ? ($data['pickup_at'] ?? null) : null,
+            'delivery_address' => $delivery ? ($data['delivery_address'] ?? null) : null,
+            'delivery_fee' => $delivery ? (string) Money::round(Money::of($data['delivery_fee'] ?? '0')) : '0.00',
+            'assigned_user_id' => $assigned,
             'status' => 'open', 'currency_code' => $branch->currency ?: config('rms.default_currency'),
             'version' => 1, 'opened_by' => auth()->id(), 'opened_at' => now(),
         ]);
@@ -38,6 +49,32 @@ class OrderActions
         Audit::created($order, $branch->id);
 
         return $order;
+    }
+
+    /**
+     * M10c §c1.4: an assignee must be an active user who can take orders in this branch.
+     * Anything else is a 422 on $field (never reveals whether the user exists elsewhere).
+     */
+    public function assignee(Branch $branch, string $userId, string $field = 'assigned_user_id'): User
+    {
+        $user = User::query()->whereKey($userId)->where('status', 'active')->first();
+        if (! $user || ! $this->access->allows($user, 'orders.manage', $branch->business_id, $branch->id)) {
+            throw ValidationException::withMessages([$field => 'Choose an active staff member of this branch.']);
+        }
+
+        return $user;
+    }
+
+    /** Set or clear the waiter of an order (M10c §c1.4). Saves the order and audits the change. */
+    public function assign(Branch $branch, Order $order, ?string $userId): void
+    {
+        $this->pos->requireStatus($order, ['open', 'billed'], 'order_closed', 'Only open or billed orders can be reassigned.');
+        $to = $userId === null ? null : $this->assignee($branch, $userId)->id;
+        if ($order->assigned_user_id === $to) {
+            return;
+        }
+        $order->assigned_user_id = $to;
+        $this->pos->saveOrder($order, 'order_assigned');
     }
 
     /** Void one line of an open order (m4-spec §3, M5 D8). Saves the order. */
@@ -80,7 +117,7 @@ class OrderActions
             'status' => 'issued', 'subtotal' => (string) $t['subtotal'], 'discount_total' => (string) $t['discount_total'],
             'service_charge_total' => (string) $t['service_charge_total'], 'tax_total' => (string) $t['tax_total'],
             'tax_inclusive_total' => (string) $t['tax_inclusive_total'], 'grand_total' => (string) $t['grand_total'],
-            'paid_total' => '0.00', 'balance_due' => (string) $t['grand_total'],
+            'paid_total' => '0.00', 'balance_due' => (string) $t['grand_total'], 'delivery_fee' => (string) $t['delivery_fee'],
             'issued_by' => $user->id, 'issued_at' => now(),
         ]);
 

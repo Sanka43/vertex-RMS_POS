@@ -285,6 +285,10 @@ class PosService
             ['type' => $order->discount_type, 'value' => $order->discount_value],
         );
         $result['models'] = $lines;
+        // M10c c1.2: the delivery fee is its own untaxed bill line, added after tax.
+        $fee = Money::round(Money::of($order->delivery_fee ?? '0'));
+        $result['totals']['delivery_fee'] = $fee;
+        $result['totals']['grand_total'] = Money::round(Money::of($result['totals']['grand_total'])->plus($fee));
 
         return $result;
     }

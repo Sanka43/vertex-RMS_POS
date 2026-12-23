@@ -33,6 +33,7 @@ class PermissionCatalog
         'pos' => [
             'orders.view' => 'See orders and bills of the branch',
             'orders.manage' => 'Create orders, add/void lines, issue bills, move table',
+            'pos.order.assign' => 'Assign the waiter of an order (M10c)',
             'orders.cancel' => 'Cancel orders and reopen bills',
             'pos.discount' => 'Discounts up to the approval limit',
             'pos.discount.approve' => 'Discounts above the limit',
@@ -77,7 +78,7 @@ class PermissionCatalog
 
     /** Built-in roles besides Owner, which always holds everything. */
     public const ROLES = [
-        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view', 'menu.view', 'menu.manage', 'tables.view', 'tables.manage', 'orders.view', 'orders.manage', 'orders.cancel', 'pos.discount', 'pos.discount.approve', 'payments.take', 'pos.payment.void', 'pos.refund', 'receipts.reprint', 'kds.view', 'kds.update', 'kds.stations.manage', 'kds.send', 'pos.offline', 'sync.conflicts.manage', 'pos.shift', 'pos.shift.approve', 'pos.shift.view_all', 'inventory.view', 'inventory.manage', 'inventory.adjust', 'customers.view', 'customers.manage', 'customers.erase', 'reports.view', 'reports.export', 'dashboard.view', 'qr.approve', 'qr.manage'],
+        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view', 'menu.view', 'menu.manage', 'tables.view', 'tables.manage', 'orders.view', 'orders.manage', 'pos.order.assign', 'orders.cancel', 'pos.discount', 'pos.discount.approve', 'payments.take', 'pos.payment.void', 'pos.refund', 'receipts.reprint', 'kds.view', 'kds.update', 'kds.stations.manage', 'kds.send', 'pos.offline', 'sync.conflicts.manage', 'pos.shift', 'pos.shift.approve', 'pos.shift.view_all', 'inventory.view', 'inventory.manage', 'inventory.adjust', 'customers.view', 'customers.manage', 'customers.erase', 'reports.view', 'reports.export', 'dashboard.view', 'qr.approve', 'qr.manage'],
         'Cashier' => ['branches.view', 'menu.view', 'tables.view', 'orders.view', 'orders.manage', 'pos.discount', 'payments.take', 'kds.view', 'kds.send', 'pos.offline', 'pos.shift', 'customers.view', 'customers.manage', 'qr.approve'],
         'Kitchen' => ['branches.view', 'menu.view', 'orders.view', 'kds.view', 'kds.update'],
     ];

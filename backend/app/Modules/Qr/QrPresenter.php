@@ -78,6 +78,17 @@ class QrPresenter
         ];
     }
 
+    /** M10c §c1.8: id, rolled-up status and line count of each order this session sent. No prices or names of other guests. */
+    public function sessionOrders(Collection $orders): array
+    {
+        return $orders->map(function (QrOrder $o) {
+            $statuses = $o->lines->map(fn (OrderLine $l) => self::lineStatus($l))->unique();
+            $status = collect(['pending', 'preparing', 'approved', 'served'])->first(fn ($s) => $statuses->contains($s)) ?? 'rejected';
+
+            return ['id' => $o->id, 'status' => $status, 'line_count' => $o->lines->count(), 'created_at' => $o->created_at?->toIso8601String()];
+        })->values()->all();
+    }
+
     public static function lineStatus(OrderLine $l): string
     {
         return match (true) {

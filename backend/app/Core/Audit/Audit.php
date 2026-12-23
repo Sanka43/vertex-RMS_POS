@@ -11,7 +11,7 @@ class Audit
     private const SECRET = ['password', 'password_hash'];
 
     /** Customer details: audit rows can never be rewritten, so anonymise could not clear them. The key stays, the value does not. */
-    private const PERSONAL = ['customer_name', 'customer_phone'];
+    private const PERSONAL = ['customer_name', 'customer_phone', 'delivery_address'];
 
     /** Call inside the same transaction as the change being recorded. */
     public static function record(string $action, Model $entity, ?array $old = null, ?array $new = null, ?string $branchId = null): void

@@ -47,6 +47,8 @@ export default function QrApp() {
       setMenu(m)
       setCart(loadCart(m.table.name))
       setView({ kind: 'menu' })
+      // c1: after a reload the cookie session may already have orders; show "Your orders" at once.
+      client.status().then((s) => { if (live) { setStatus(s); setUpdatedAt(new Date()); if (!s.session.open) setClosed(true) } }, () => {})
     }).catch((e: unknown) => {
       if (!live) return
       if (e instanceof QrError && e.code === 'rate_limited') {

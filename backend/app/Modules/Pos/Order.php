@@ -12,12 +12,14 @@ class Order extends TenantModel
 {
     public const STATUSES = ['open', 'billed', 'paid', 'partially_refunded', 'refunded', 'cancelled'];
 
+    public const TYPES = ['dine_in', 'takeaway', 'pickup', 'delivery'];
+
     protected $guarded = ['id'];
 
     protected $casts = [
         'business_date' => 'date:Y-m-d', 'guest_count' => 'integer', 'version' => 'integer',
         'subtotal' => 'decimal:2', 'discount_total' => 'decimal:2', 'service_charge_total' => 'decimal:2', 'tax_total' => 'decimal:2',
-        'grand_total' => 'decimal:2', 'paid_total' => 'decimal:2', 'refunded_total' => 'decimal:2', 'discount_value' => 'decimal:2',
+        'grand_total' => 'decimal:2', 'paid_total' => 'decimal:2', 'refunded_total' => 'decimal:2', 'discount_value' => 'decimal:2', 'delivery_fee' => 'decimal:2', 'pickup_at' => 'datetime',
         'opened_at' => 'datetime', 'closed_at' => 'datetime', 'cancelled_at' => 'datetime', 'held_at' => 'datetime',
     ];
 

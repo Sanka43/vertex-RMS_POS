@@ -32,6 +32,8 @@ class Presenter
             'business_date' => $order->business_date->format('Y-m-d'), 'order_type' => $order->order_type,
             'table' => $order->table ? ['id' => $order->table->id, 'code' => $order->table->code] : null,
             'guest_count' => $order->guest_count, 'customer_id' => $order->customer_id, 'customer_name' => $order->customer_name, 'customer_phone' => $order->customer_phone,
+            'pickup_at' => $order->pickup_at?->toIso8601String(), 'delivery_address' => $order->delivery_address, 'delivery_fee' => $order->delivery_fee,
+            'assigned_user' => $this->user($order->assigned_user_id),
             'note' => $order->note, 'status' => $order->status, 'version' => $order->version, 'currency_code' => $order->currency_code,
             'subtotal' => $order->subtotal, 'discount_total' => $order->discount_total, 'service_charge_total' => $order->service_charge_total,
             'tax_total' => $order->tax_total, 'grand_total' => $order->grand_total, 'paid_total' => $order->paid_total,
@@ -88,7 +90,7 @@ class Presenter
             'id' => $bill->id, 'order_id' => $bill->order_id, 'bill_number' => $bill->bill_number, 'status' => $bill->status,
             'subtotal' => $bill->subtotal, 'discount_total' => $bill->discount_total, 'service_charge_total' => $bill->service_charge_total,
             'tax_total' => $bill->tax_total, 'tax_inclusive_total' => $bill->tax_inclusive_total, 'grand_total' => $bill->grand_total,
-            'paid_total' => $bill->paid_total, 'balance_due' => $bill->balance_due,
+            'paid_total' => $bill->paid_total, 'balance_due' => $bill->balance_due, 'delivery_fee' => $bill->delivery_fee,
             'lines' => $bill->lines()->get()->map(fn (BillLine $l) => [
                 'refunded_quantity' => Money::of($refunded[$l->id] ?? '0')->toScale(3)->__toString(),
                 'id' => $l->id, 'order_line_id' => $l->order_line_id, 'description' => $l->description,

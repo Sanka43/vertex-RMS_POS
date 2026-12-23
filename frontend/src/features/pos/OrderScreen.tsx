@@ -6,14 +6,14 @@ import { useLoad } from '../../shared/hooks'
 import { useKitchenChannel } from '../../shared/realtime'
 import type { BranchMenu, BranchMenuItem, Discount, KitchenTicket, ModifierGroup, Order, OrderLine, PosFloor, SendResult } from '../../shared/types'
 import ConnectionPill from '../kds/ConnectionPill'
-import { Badge, Button, ConfirmModal, Field, FormError, Input, Modal, MoneyInput, Notice, Status, Textarea } from '../../shared/ui'
+import { Badge, Button, ConfirmModal, Field, FormError, Input, Modal, MoneyInput, Notice, Select, Status, Textarea } from '../../shared/ui'
 import CustomerChip from '../customers/CustomerChip'
 import PayModal from './PayModal'
 import { HoldModal, MergeModal, MoveLinesModal, TransferModal } from './OrderMoves'
 import { ReasonField } from './ReasonField'
 import { QrWaitingGroup } from './qr/QrInbox'
 import { useModule } from '../../shared/modules'
-import { cents, formatTime, newKey, orderGoneMessage, fromCents, ORDER_STATUS, orderTypeText, posErrorText, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
+import { cents, formatTime, loadWaiters, newKey, orderGoneMessage, fromCents, ORDER_STATUS, orderTypeText, posErrorText, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
 
 type TrayLine = {
   tmp: string; item_variant_id: string; label: string; quantity: number; modifier_option_ids: string[]
@@ -78,7 +78,7 @@ export default function OrderScreen() {
   const [tab, setTab] = useState<'menu' | 'order'>('menu')
   const [picking, setPicking] = useState<BranchMenuItem | null>(null)
   const [lineSheet, setLineSheet] = useState<OrderLine | null>(null)
-  const [modal, setModal] = useState<null | 'discount' | 'cancel' | 'reopen' | 'bill' | 'pay' | 'details' | 'hold' | 'transfer' | 'merge' | 'move' | 'qrClose' | { voidLine: OrderLine } | { lineDiscount: OrderLine }>(null)
+  const [modal, setModal] = useState<null | 'discount' | 'cancel' | 'reopen' | 'bill' | 'pay' | 'details' | 'hold' | 'transfer' | 'merge' | 'move' | 'qrClose' | 'assign' | { voidLine: OrderLine } | { lineDiscount: OrderLine }>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [showVoided, setShowVoided] = useState(false)
   // After issuing a bill, open Pay once the reloaded order carries the bill.
@@ -251,7 +251,8 @@ export default function OrderScreen() {
           <div className="flex items-start justify-between gap-2">
             <div>
               <p className="text-lg font-semibold">#<span className="font-mono">{order.order_number}</span></p>
-              <p className="text-sm text-slate-600">{orderTypeText(order)}</p>
+              <p className="text-sm text-slate-600">{orderTypeText(order)}{order.assigned_user && ` · Waiter ${order.assigned_user.name}`}</p>
+              {order.order_type === 'delivery' && order.delivery_address && <DeliveryAddress address={order.delivery_address} />}
               <CustomerChip branchId={branchId} order={order} canEdit={canManage && (order.status === 'open' || order.status === 'billed')} onChanged={applyOrder} />
             </div>
             <div className="flex items-center gap-2">
@@ -265,6 +266,7 @@ export default function OrderScreen() {
                     {editable && order.order_type === 'dine_in' && <MenuItem label="Transfer table" online={online} onClick={() => setModal('transfer')} />}
                     {editable && can('orders.cancel') && <MenuItem label="Merge orders" online={online} disabled={held} onClick={() => setModal('merge')} />}
                     {editable && <MenuItem label="Move items" online={online} disabled={held || live.length < 2} onClick={() => setModal('move')} />}
+                    {can('pos.order.assign') && (order.status === 'open' || order.status === 'billed') && <MenuItem label="Assign waiter…" online={online} onClick={() => setModal('assign')} />}
                     {qrStaff && order.order_type === 'dine_in' && order.table && <MenuItem label="Close QR session" online={online} onClick={() => setModal('qrClose')} />}
                     {can('orders.cancel') && <button className="block w-full px-4 py-2.5 text-left text-red-700 hover:bg-slate-100" onClick={() => setModal('cancel')}>Cancel order</button>}
                     <button className="block w-full px-4 py-2.5 text-left hover:bg-slate-100" onClick={() => { reload(); refreshMenu() }}>Refresh</button>
@@ -433,6 +435,7 @@ export default function OrderScreen() {
           </div>
         </Modal>
       )}
+      {modal === 'assign' && <AssignWaiterModal branchId={branchId} order={order} onClose={() => setModal(null)} onDone={(res) => { applyOrder(res); setModal(null); setKitchenNote(`Waiter set to ${res.assigned_user?.name ?? 'nobody'}.`) }} />}
       {modal === 'qrClose' && (
         <ConfirmModal title="Close QR session" confirmLabel="Close session" busy={qrClose.busy} error={qrClose.error}
           body="Guests at this table can no longer order or call staff from their phones. They need to scan the code again to start a new session."
@@ -540,6 +543,7 @@ function Totals({ order, onEditDiscount }: { order: Order; onEditDiscount?: () =
         {row('Subtotal', formatRs(order.subtotal))}
         {cents(order.discount_total) > 0 && row(<>Discount{order.discount?.reason && ` (${order.discount.reason})`}</>, `− ${formatRs(order.discount_total)}`,
           onEditDiscount && <button className="ml-2 text-xs underline" onClick={onEditDiscount}>edit</button>)}
+        {cents(order.delivery_fee) > 0 && row('Delivery fee', formatRs(order.delivery_fee ?? '0'))}
         {cents(order.service_charge_total) > 0 && row('Service charge', formatRs(order.service_charge_total))}
         {cents(order.tax_total) > 0 && row('Tax', formatRs(order.tax_total))}
         <div className="flex justify-between gap-2 pt-1 text-xl font-semibold"><dt>Total</dt><dd className="tabular-nums">{formatRs(order.grand_total)}</dd></div>
@@ -828,5 +832,47 @@ function IssueBillModal({ branchId, order, pending, onDone, onClose, onConflict 
     <ConfirmModal title="Issue bill" confirmLabel="Issue bill" busy={busy} error={error}
       body={`Issue bill for ${formatRs(order.grand_total)}${order.totals_are_estimate ? ' (estimate)' : ''}? Items can't be changed after this unless a manager reopens it.${pending > 0 ? ` ${pending} ${pending === 1 ? "item hasn't" : "items haven't"} gone to the kitchen. They will be sent now.` : ''}`}
       onConfirm={() => void issue()} onClose={onClose} />
+  )
+}
+
+/** M10c c1: one line, tap to show the whole address. */
+function DeliveryAddress({ address }: { address: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
+      className={`block max-w-full text-left text-sm text-slate-700 ${open ? 'whitespace-pre-line' : 'truncate'}`} title={open ? undefined : address}>
+      📍 {address}
+    </button>
+  )
+}
+
+/** M10c c1: PATCH orders/{id}/assign (pos.order.assign). The server checks the waiter is active and in this branch. */
+function AssignWaiterModal({ branchId, order, onClose, onDone }: { branchId: string; order: Order; onClose: () => void; onDone: (o: Order) => void }) {
+  const waiters = useLoad(useCallback(() => loadWaiters(branchId), [branchId]))
+  const [id, setId] = useState(order.assigned_user?.id ?? '')
+  const { busy, error, fields, run } = usePosSubmit()
+  const save = async () => {
+    let res: Order | null = null
+    const ok = await run(async () => { res = await api<Order>(`/branches/${branchId}/orders/${order.id}/assign`, { method: 'PATCH', body: { assigned_user_id: id || null, version: order.version } }) })
+    if (ok && res) onDone(res)
+  }
+  return (
+    <Modal title="Assign waiter" onClose={onClose}>
+      <Status loading={waiters.loading} error={waiters.error} onRetry={waiters.reload} />
+      {waiters.data && (
+        <Field label="Waiter" error={fields.assigned_user_id}>
+          <Select value={id} onChange={(e) => setId(e.target.value)}>
+            <option value="">Nobody</option>
+            {order.assigned_user && !waiters.data.some((w) => w.id === order.assigned_user?.id) && <option value={order.assigned_user.id}>{order.assigned_user.name}</option>}
+            {waiters.data.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+          </Select>
+        </Field>
+      )}
+      <FormError error={error} />
+      <div className="mt-4 flex justify-end gap-2">
+        <Button variant="secondary" size="lg" onClick={onClose}>Cancel</Button>
+        <Button size="lg" disabled={busy || !waiters.data || id === (order.assigned_user?.id ?? '')} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</Button>
+      </div>
+    </Modal>
   )
 }

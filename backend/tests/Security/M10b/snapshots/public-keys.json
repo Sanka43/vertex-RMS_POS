@@ -28,7 +28,8 @@
         "categories[].items[].modifier_groups[].options",
         "categories[].items[].modifier_groups[].options[].id",
         "categories[].items[].modifier_groups[].options[].name",
-        "categories[].items[].modifier_groups[].options[].price"
+        "categories[].items[].modifier_groups[].options[].price",
+        "orders"
     ],
     "status": [
         "table",

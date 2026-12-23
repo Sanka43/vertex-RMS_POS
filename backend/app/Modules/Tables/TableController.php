@@ -8,6 +8,7 @@ use App\Core\Http\ApiResponse;
 use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
 use App\Modules\Menu\MenuScope;
+use App\Modules\Pos\OrderActions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -131,12 +132,19 @@ class TableController
         }
         $required = $table ? 'sometimes' : 'required';
 
-        return $request->validate([
+        $data = $request->validate([
             // Another branch's floor is "invalid" (422), never 403/404.
             'floor_id' => [$required, 'uuid', Rule::exists('tenant.floors', 'id')->where('branch_id', $branch->id)],
             'code' => [$required, 'alpha_dash', 'max:20', Rule::unique('tenant.dining_tables', 'code')->where('branch_id', $branch->id)->ignore($table?->id)],
             'seats' => [$required, 'integer', 'between:1,50'],
             'sort_order' => ['sometimes', 'integer', 'between:0,9999'],
+            // M10c: default waiter for new dine-in orders on this table; checked against the branch in update/store.
+            'assigned_user_id' => ['sometimes', 'nullable', 'uuid'],
         ]);
+        if ($data['assigned_user_id'] ?? null) {
+            app(OrderActions::class)->assignee($branch, $data['assigned_user_id'], 'assigned_user_id');
+        }
+
+        return $data;
     }
 }

@@ -12,7 +12,7 @@ class Bill extends TenantModel
 
     protected $casts = [
         'subtotal' => 'decimal:2', 'discount_total' => 'decimal:2', 'service_charge_total' => 'decimal:2', 'tax_total' => 'decimal:2',
-        'tax_inclusive_total' => 'decimal:2', 'grand_total' => 'decimal:2', 'paid_total' => 'decimal:2', 'balance_due' => 'decimal:2',
+        'tax_inclusive_total' => 'decimal:2', 'grand_total' => 'decimal:2', 'paid_total' => 'decimal:2', 'balance_due' => 'decimal:2', 'delivery_fee' => 'decimal:2',
         'print_count' => 'integer', 'issued_at' => 'datetime', 'voided_at' => 'datetime',
     ];
 

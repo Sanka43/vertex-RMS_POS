@@ -1,0 +1,44 @@
+# M10c: Professional pack, part 2
+
+Source: `docs/m10-spec.md` "Out of scope" (line 17), `docs/feature-roadmap.md`. First release only (spec §17.1): Sri Lanka, LKR, English UI.
+
+Status: **draft by Atlas 2026-12-23**, approved in scope by Sanka ("do it and start next").
+
+Process: one slice at a time. Each slice ends with Pint + lint + build + full `php artisan test` green, Vera tests, Aegis reviews the diff only, then commit. **No push without Sanka.**
+
+## Slices
+
+| Slice | Content | Owners | Aegis focus |
+|---|---|---|---|
+| **c1** | Pickup/delivery order types, waiter assignment, QR "Your orders" after reload | Forge (schema+API), Pixel (UI) | delivery PII, assignment authz |
+| **c2** | Split bill by item / by seat | Forge, Pixel | money totals, refunds, offline |
+| **c3** | Promotions (item + time based) | Forge, Pixel | price tampering, stacking |
+| **c4** | KDS hold, timers, KOT print | Forge, Pixel | none special |
+| **c5** | Floor plan editor, scheduled menus | Pixel, Forge | none special |
+| **c6** | Menu import/export (CSV) | Forge, Pixel | CSV injection, upload limits |
+
+## c1. Order types, waiter assignment, QR reload
+
+**Decisions (Atlas)**
+1. `order_type` gains `pickup` and `delivery` (keep `dine_in`, `takeaway`). `pickup` and `delivery` have no table, same rule as `takeaway`.
+2. `pickup` needs `customer_name` + `customer_phone`; optional `pickup_at`. `delivery` needs name, phone and `delivery_address` (text, max 500); optional `delivery_fee` (decimal ≥ 0, `BigDecimal`), added to the bill as its own line, not taxed in this release.
+3. No rider/driver tracking, no aggregator integration (out of scope).
+4. Orders get nullable `assigned_user_id` (waiter). Set on open (default: the opener if they have `pos.order`), changed via `PATCH /branches/{b}/orders/{id}/assign` with body `{version, assigned_user_id: uuid|null}` (`version` is the order's current version; a stale one is 409) and `pos.order.assign` (Manager; there is no Supervisor role, Owner holds everything). The assignee must be active and hold `orders.manage` in the order's branch (else 422 on `assigned_user_id`). Allowed on open or billed orders. Audited as `order_assigned`. Candidates: `GET /branches/{b}/waiters` (`orders.view`, branch scope) returns `[{id, name}]` of those users.
+5. Tables get nullable `assigned_user_id` (section waiter). A new dine-in order on that table defaults its assignee to it.
+6. Order list filter `assigned_user_id`; `mine=1` shortcut.
+7. Phone and address appear only to users with `orders.view` on that branch; never in broadcasts or logs.
+8. QR reload: `GET /api/public/qr/{token}` returns the session's existing orders (ids, status, line count) when the cookie session is still open, so the customer page shows "Your orders" after a reload. No prices beyond what the page already shows.
+
+**Schema (tenant migration)**: `orders.order_type` check widened; `orders.pickup_at`, `orders.delivery_address`, `orders.delivery_fee`, `orders.assigned_user_id` (FK users); `dining_tables.assigned_user_id`. Index `(branch_id, assigned_user_id, status)`.
+
+**Offline**: offline-queued orders accept the new types; validation is re-run on sync and a refusal follows the existing M6 conflict path.
+
+**Tests (Vera)** under `tests/Feature/M10c/`: each type's required fields, takeaway-style no-table rule, delivery fee on bill, assignment authz + branch scope + audit, filter, PII absent from broadcast payload, QR reload returns orders only for the same open session.
+
+## c2–c6
+
+Detailed decisions are written at the start of each slice (same format), so they reflect what c1 teaches. Fixed now:
+- **c2**: a split creates child bills from one order; sum of child bills must equal the order total exactly (`BigDecimal`, rounding remainder on the last bill). Seat = optional `seat_no` on order lines.
+- **c3**: promotions computed server-side only; client price is never trusted. No stacking in this release: best single promotion per line.
+- **c4**: KOT is a browser print of an 80 mm ticket; no ESC/POS driver.
+- **c6**: CSV only (no Excel); formula-leading cells escaped on export.

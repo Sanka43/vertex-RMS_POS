@@ -165,6 +165,8 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
         Route::post('/branches/{branch}/orders', [OrderController::class, 'store'])->middleware('permission:orders.manage')->whereUuid('branch');
         Route::get('/branches/{branch}/orders/{order}', [OrderController::class, 'show'])->middleware('permission:orders.view')->whereUuid($o);
         Route::patch('/branches/{branch}/orders/{order}', [OrderController::class, 'update'])->middleware('permission:orders.manage')->whereUuid($o);
+        Route::get('/branches/{branch}/waiters', [OrderController::class, 'waiters'])->middleware('permission:orders.view')->whereUuid('branch');
+        Route::patch('/branches/{branch}/orders/{order}/assign', [OrderController::class, 'assign'])->middleware('permission:pos.order.assign')->whereUuid($o);
         Route::post('/branches/{branch}/orders/{order}/lines', [OrderController::class, 'addLines'])->middleware('permission:orders.manage')->whereUuid($o);
         Route::post('/branches/{branch}/orders/{order}/lines/{line}/void', [OrderController::class, 'voidLine'])->middleware('permission:orders.manage')->whereUuid([...$o, 'line']);
         Route::put('/branches/{branch}/orders/{order}/discount', [OrderController::class, 'discount'])->middleware('permission:pos.discount')->whereUuid($o);

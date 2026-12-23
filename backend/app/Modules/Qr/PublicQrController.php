@@ -40,13 +40,17 @@ class PublicQrController
 
         $session = $this->sessionFromCookie($request);
         $cookie = null;
+        $orders = [];
         if (! $session || ! $session->isOpen() || $session->table_id !== $table->id || $session->qr_token_id !== $qrToken->id) {
             [$session, $cookie] = $this->openSession($request, $qrToken, $table);
         } else {
             $session->forceFill(['last_seen_at' => now()])->save();
+            // M10c §c1.8: a reload with the same open session sees what it already sent. Only this session's orders.
+            $orders = $this->present->sessionOrders(QrOrder::query()->where('qr_session_id', $session->id)
+                ->with(['lines' => fn ($q) => $q->with('modifiers')])->orderBy('created_at')->orderBy('id')->get());
         }
 
-        $response = ApiResponse::ok($this->present->menu($branch, $table));
+        $response = ApiResponse::ok($this->present->menu($branch, $table) + ['orders' => $orders]);
         if ($cookie !== null) {
             $response->withCookie(cookie(QrSessions::COOKIE, $cookie, QrSession::ABSOLUTE_HOURS * 60, '/api/public/qr', null,
                 app()->environment('production') || $request->isSecure(), true, false, 'lax'));

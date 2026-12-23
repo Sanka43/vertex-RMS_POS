@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, apiPage } from '../../shared/api'
 import { formatRs } from '../../shared/format'
 import { useLoad } from '../../shared/hooks'
-import type { Order, PosFloor, PosTable } from '../../shared/types'
-import { Badge, Button, Field, FormError, Input, Modal, Status, Textarea } from '../../shared/ui'
-import { formatTime, minutesSince, newKey, ORDER_STATUS, shortNo, TABLE_BORDER, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
+import type { Order, PosFloor, PosTable, UserRef } from '../../shared/types'
+import { useAuth } from '../../shared/use-auth'
+import { Badge, Button, Field, FormError, Input, Modal, MoneyInput, Select, Status, Textarea } from '../../shared/ui'
+import { formatTime, loadWaiters, minutesSince, newKey, ORDER_TYPE_LABEL, orderTypeText, ORDER_STATUS, shortNo, TABLE_BORDER, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
 
 const TABLE_LABEL = { available: 'Available', occupied: 'Occupied', reserved: 'Reserved', out_of_service: 'Out of service' } as const
 
@@ -20,7 +21,12 @@ export default function PosHome() {
   const [takeaway, setTakeaway] = useState(false)
 
   const tables = useLoad(useCallback(() => api<PosFloor[]>(`/branches/${branchId}/pos/tables`).then((d) => { setUpdatedAt(new Date().toISOString()); return d }), [branchId]))
-  const takeaways = useLoad(useCallback(() => apiPage<Order>(`/branches/${branchId}/orders`, { query: { order_type: 'takeaway', status: 'open,billed' } }).then((r) => r.items), [branchId]))
+  // Takeaway, pickup and delivery together; the list API filters one type per call.
+  const takeaways = useLoad(useCallback(() => {
+    const one = (t: string) => apiPage<Order>(`/branches/${branchId}/orders`, { query: { order_type: t, status: 'open,billed' } }).then((r) => r.items)
+    return Promise.all([one('takeaway'), one('pickup').catch(() => []), one('delivery').catch(() => [])])
+      .then((lists) => lists.flat().sort((a, b) => a.opened_at.localeCompare(b.opened_at)))
+  }, [branchId]))
   const { reload: reloadTables } = tables
   const { reload: reloadTakeaways } = takeaways
 
@@ -50,7 +56,7 @@ export default function PosHome() {
         <div className="ml-auto flex items-center gap-3">
           {updatedAt && <span className="text-xs text-slate-500">Updated {formatTime(updatedAt)}</span>}
           <Button variant="secondary" onClick={() => { reloadTables(); reloadTakeaways() }}>Refresh</Button>
-          {canManage && <Button size="lg" onClick={() => setTakeaway(true)}>New takeaway</Button>}
+          {canManage && <Button size="lg" onClick={() => setTakeaway(true)}>New order</Button>}
         </div>
       </div>
 
@@ -91,14 +97,14 @@ export default function PosHome() {
       )}
 
       <section className="mt-6">
-        <h2 className="mb-2 text-sm font-semibold text-slate-700">Open takeaways</h2>
+        <h2 className="mb-2 text-sm font-semibold text-slate-700">Open takeaway, pickup and delivery</h2>
         {takeaways.error ? <Status loading={false} error={takeaways.error} onRetry={reloadTakeaways} />
           : !takeaways.data?.length ? <p className="text-sm text-slate-500">{takeaways.loading ? 'Loading…' : 'None.'}</p> : (
           <div className="flex flex-wrap gap-2">
             {takeaways.data.map((o) => (
               <button key={o.id} onClick={() => open(o.id)} className="flex items-center gap-2 rounded-full border border-slate-300 bg-white px-4 py-2.5 text-sm hover:bg-slate-50">
                 <span className="font-mono">{shortNo(o.order_number)}</span>
-                {o.customer_name && <span>{o.customer_name}</span>}
+                <span>{orderTypeText(o)}</span>
                 <span className="tabular-nums text-slate-600">{formatRs(o.grand_total)}</span>
                 <Badge tone={ORDER_STATUS[o.status].tone}>{ORDER_STATUS[o.status].label}</Badge>
               </button>
@@ -113,27 +119,62 @@ export default function PosHome() {
   )
 }
 
+type AwayType = 'takeaway' | 'pickup' | 'delivery'
+
+/** Today's pickup slots in 15-minute steps from now (Asia/Colombo), as ISO strings. */
+function pickupSlots(now = new Date()) {
+  const step = 15 * 60_000
+  const first = Math.ceil(now.getTime() / step) * step
+  const end = new Date(now); end.setHours(23, 59, 0, 0)
+  const out: string[] = []
+  for (let t = first; t <= end.getTime(); t += step) out.push(new Date(t).toISOString())
+  return out
+}
+
+/** M10c c1: dine-in (from a table) or takeaway / pickup / delivery, with an optional waiter. */
 function StartOrderModal({ branchId, table, onClose, onDone, onTableTaken }: { branchId: string; table?: PosTable; onClose: () => void; onDone: (id: string) => void; onTableTaken?: () => void }) {
+  const { me } = useAuth()
+  const can = useBranchCan(branchId)
+  const canAssign = can('pos.order.assign')
+  const [type, setType] = useState<AwayType>('takeaway')
   const [guests, setGuests] = useState(table ? Math.min(table.seats, 2) : 0)
   const [note, setNote] = useState('')
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
+  const [pickupAt, setPickupAt] = useState('')
+  const [address, setAddress] = useState('')
+  const [fee, setFee] = useState('')
+  const defaultWaiter = table?.assigned_user ?? (me ? { id: me.user.id, name: me.user.name } : null)
+  const [waiterId, setWaiterId] = useState(defaultWaiter?.id ?? '')
+  const waiters = useLoad(useCallback(() => (canAssign ? loadWaiters(branchId) : Promise.resolve([] as UserRef[])), [branchId, canAssign]))
+  const slots = useMemo(() => pickupSlots(), [])
   // One key per opened form, reused if the same submit is retried.
   const [key] = useState(newKey)
   const { busy, error, fields, code, run } = usePosSubmit()
 
+  const needsContact = !table && type !== 'takeaway'
+  const feeBad = fee.trim() !== '' && !/^\d+(\.\d{1,2})?$/.test(fee.trim())
+  const missing = needsContact && (!name.trim() || !phone.trim() || (type === 'delivery' && !address.trim()))
+
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    if (missing || feeBad) return
     let id = ''
+    const assign = canAssign && waiterId ? { assigned_user_id: waiterId } : {}
     const body = table
-      ? { order_type: 'dine_in', table_id: table.id, guest_count: guests || null, note: note.trim() || null }
-      : { order_type: 'takeaway', customer_name: name.trim() || null, customer_phone: phone.trim() || null, note: note.trim() || null }
+      ? { order_type: 'dine_in', table_id: table.id, guest_count: guests || null, note: note.trim() || null, ...assign }
+      : {
+          order_type: type, customer_name: name.trim() || null, customer_phone: phone.trim() || null, note: note.trim() || null, ...assign,
+          ...(type === 'pickup' ? { pickup_at: pickupAt || null } : {}),
+          ...(type === 'delivery' ? { delivery_address: address.trim(), delivery_fee: fee.trim() || null } : {}),
+        }
     const ok = await run(async () => { id = (await api<Order>(`/branches/${branchId}/orders`, { method: 'POST', body, headers: { 'Idempotency-Key': key } })).id })
     if (ok) onDone(id)
   }
 
+  const options = [...(defaultWaiter ? [defaultWaiter] : []), ...(waiters.data ?? []).filter((w) => w.id !== defaultWaiter?.id)]
   return (
-    <Modal title={table ? `New dine-in order · ${table.code}` : 'New takeaway'} onClose={onClose}>
+    <Modal title={table ? `New dine-in order · ${table.code}` : 'New order'} onClose={onClose}>
       <form onSubmit={(e) => void submit(e)} className="space-y-4">
         {table ? (
           <Field label="Guests (optional)" error={fields.guest_count}>
@@ -145,16 +186,48 @@ function StartOrderModal({ branchId, table, onClose, onDone, onTableTaken }: { b
           </Field>
         ) : (
           <>
-            <Field label="Customer name (optional)" error={fields.customer_name}><Input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></Field>
-            <Field label="Phone (optional)" error={fields.customer_phone}><Input value={phone} maxLength={20} inputMode="tel" onChange={(e) => setPhone(e.target.value)} /></Field>
+            <div role="radiogroup" aria-label="Order type" className="grid grid-cols-3 gap-2">
+              {(['takeaway', 'pickup', 'delivery'] as const).map((t) => (
+                <button key={t} type="button" role="radio" aria-checked={type === t} onClick={() => setType(t)}
+                  className={`min-h-12 rounded-md border text-sm font-medium ${type === t ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white'}`}>{ORDER_TYPE_LABEL[t]}</button>
+              ))}
+            </div>
+            <Field label={needsContact ? 'Customer name' : 'Customer name (optional)'} error={fields.customer_name}><Input value={name} maxLength={60} required={needsContact} onChange={(e) => setName(e.target.value)} /></Field>
+            <Field label={needsContact ? 'Phone' : 'Phone (optional)'} error={fields.customer_phone}><Input value={phone} maxLength={20} inputMode="tel" required={needsContact} onChange={(e) => setPhone(e.target.value)} /></Field>
+            {type === 'pickup' && (
+              <Field label="Pickup time (optional)" error={fields.pickup_at}>
+                <Select value={pickupAt} onChange={(e) => setPickupAt(e.target.value)}>
+                  <option value="">As soon as ready</option>
+                  {slots.map((s) => <option key={s} value={s}>{formatTime(s)}</option>)}
+                </Select>
+              </Field>
+            )}
+            {type === 'delivery' && (
+              <>
+                <Field label="Delivery address" error={fields.delivery_address}>
+                  <Textarea rows={3} maxLength={500} required value={address} aria-describedby="addr-count" onChange={(e) => setAddress(e.target.value)} />
+                </Field>
+                <p id="addr-count" className="-mt-3 text-right text-xs text-slate-500">{address.length} / 500</p>
+                <Field label="Delivery fee (LKR, optional)" error={feeBad ? ['Up to 2 decimals'] : fields.delivery_fee}>
+                  <MoneyInput inputMode="decimal" value={fee} invalid={feeBad} onChange={(e) => setFee(e.target.value)} />
+                </Field>
+              </>
+            )}
           </>
         )}
+        {canAssign ? (
+          <Field label="Waiter" error={fields.assigned_user_id}>
+            <Select value={waiterId} onChange={(e) => setWaiterId(e.target.value)}>
+              {options.map((w) => <option key={w.id} value={w.id}>{w.name}{w.id === me?.user.id ? ' (me)' : ''}</option>)}
+            </Select>
+          </Field>
+        ) : defaultWaiter && <p className="text-sm text-slate-600">Waiter: {defaultWaiter.name}</p>}
         <Field label="Note (optional)" error={fields.note}><Textarea rows={2} maxLength={255} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         <FormError error={error} />
         {code === 'table_unavailable' && <Button variant="secondary" onClick={onTableTaken}>Back to tables</Button>}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" size="lg" onClick={onClose}>Cancel</Button>
-          <Button type="submit" size="lg" disabled={busy}>{busy ? 'Starting…' : 'Start order'}</Button>
+          <Button type="submit" size="lg" disabled={busy || missing || feeBad}>{busy ? 'Starting…' : 'Start order'}</Button>
         </div>
       </form>
     </Modal>

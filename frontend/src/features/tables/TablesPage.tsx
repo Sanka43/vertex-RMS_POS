@@ -4,6 +4,7 @@ import { useLoad, useSubmit } from '../../shared/hooks'
 import type { DiningTable, Floor, TableStatus } from '../../shared/types'
 import { Badge, Button, ConfirmModal, Field, FormError, Input, Modal, PageHeader, Pagination, Select, Status, type BadgeTone } from '../../shared/ui'
 import { useAuth } from '../../shared/use-auth'
+import { loadWaiters } from '../pos/posShared'
 
 const STATUSES: { value: TableStatus; label: string; tone: BadgeTone; border: string }[] = [
   { value: 'available', label: 'Available', tone: 'green', border: 'border-l-emerald-500' },
@@ -98,7 +99,7 @@ export default function TablesPage() {
                 const body = (
                   <>
                     <span className="block font-mono text-lg font-semibold">{t.code}</span>
-                    <span className="block text-sm text-slate-500">{t.seats} {t.seats === 1 ? 'seat' : 'seats'}</span>
+                    <span className="block text-sm text-slate-500">{t.seats} {t.seats === 1 ? 'seat' : 'seats'}{t.assigned_user && ` · ${t.assigned_user.name}`}</span>
                     <span className="mt-2 flex flex-wrap gap-1"><Badge tone={s.tone}>{s.label}</Badge>{t.archived_at && <Badge tone="grey">Archived</Badge>}</span>
                   </>
                 )
@@ -169,7 +170,9 @@ function FloorModal({ branchId, floor, onClose, onSaved }: { branchId: string; f
 function TableModal({ branchId, table, floors, defaultFloorId, onClose, onSaved, onStatus }: {
   branchId: string; table: DiningTable | null; floors: Floor[]; defaultFloorId: string; onClose: () => void; onSaved: () => void; onStatus: () => void
 }) {
-  const [form, setForm] = useState({ floor_id: table?.floor_id ?? defaultFloorId, code: table?.code ?? '', seats: String(table?.seats ?? 4), sort_order: String(table?.sort_order ?? 0) })
+  const [form, setForm] = useState({ floor_id: table?.floor_id ?? defaultFloorId, code: table?.code ?? '', seats: String(table?.seats ?? 4), sort_order: String(table?.sort_order ?? 0), assigned_user_id: table?.assigned_user?.id ?? '' })
+  // M10c c1: section waiter. Hidden when the staff list can't be read.
+  const waiters = useLoad(useCallback(() => loadWaiters(branchId).catch(() => null), [branchId]))
   const [current, setCurrent] = useState<TableStatus>(table?.status ?? 'available')
   const [confirming, setConfirming] = useState(false)
   const { busy, error, fields, code, run } = useSubmit()
@@ -181,7 +184,7 @@ function TableModal({ branchId, table, floors, defaultFloorId, onClose, onSaved,
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    const body = { floor_id: form.floor_id, code: form.code.toUpperCase(), seats: Number(form.seats), sort_order: Number(form.sort_order) }
+    const body = { floor_id: form.floor_id, code: form.code.toUpperCase(), seats: Number(form.seats), sort_order: Number(form.sort_order), ...(waiters.data ? { assigned_user_id: form.assigned_user_id || null } : {}) }
     if (await run(() => api(table ? `${base}/${table.id}` : base, { method: table ? 'PATCH' : 'POST', body }))) onSaved()
   }
   const setStatus = async (s: TableStatus) => {
@@ -208,6 +211,15 @@ function TableModal({ branchId, table, floors, defaultFloorId, onClose, onSaved,
           </Field>
           <Field label="Seats" error={fields.seats}><Input type="number" min={1} max={50} value={form.seats} onChange={(e) => setForm({ ...form, seats: e.target.value })} required /></Field>
           <Field label="Sort order" error={fields.sort_order}><Input type="number" min={0} max={9999} value={form.sort_order} onChange={(e) => setForm({ ...form, sort_order: e.target.value })} /></Field>
+          {waiters.data && (
+            <Field label="Section waiter" error={fields.assigned_user_id}>
+              <Select value={form.assigned_user_id} onChange={(e) => setForm({ ...form, assigned_user_id: e.target.value })}>
+                <option value="">None</option>
+                {table?.assigned_user && !waiters.data.some((w) => w.id === table.assigned_user?.id) && <option value={table.assigned_user.id}>{table.assigned_user.name}</option>}
+                {waiters.data.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              </Select>
+            </Field>
+          )}
         </div>
         {table && !table.archived_at && (
           <fieldset className="rounded-md border border-slate-200 p-3">

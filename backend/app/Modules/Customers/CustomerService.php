@@ -122,7 +122,7 @@ class CustomerService
             'date_of_birth' => null, 'notes' => null, 'marketing_consent' => false, 'consent_updated_at' => now(),
             'status' => 'anonymised', 'anonymised_at' => now(), 'updated_at' => now()]);
 
-        return $db->table('orders')->where('customer_id', $customerId)->update(['customer_name' => null, 'customer_phone' => null]);
+        return $db->table('orders')->where('customer_id', $customerId)->update(['customer_name' => null, 'customer_phone' => null, 'delivery_address' => null]);
     }
 
     /** Clear the customer's name and phone from stored Idempotency-Key responses (kept 24 h); the replay itself keeps working. */
@@ -140,7 +140,7 @@ class CustomerService
     private static function scrub(array &$node, string $customerId): void
     {
         if (($node['customer_id'] ?? null) === $customerId) {
-            $node = array_replace($node, array_fill_keys(array_intersect(['customer_name', 'customer_phone'], array_keys($node)), null));
+            $node = array_replace($node, array_fill_keys(array_intersect(['customer_name', 'customer_phone', 'delivery_address'], array_keys($node)), null));
         }
         foreach ($node as &$child) {
             if (is_array($child)) {

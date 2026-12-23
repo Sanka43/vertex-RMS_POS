@@ -10,6 +10,7 @@ use App\Modules\Pos\Bill;
 use App\Modules\Pos\Money;
 use App\Modules\Pos\Order;
 use App\Modules\Pos\OrderActions;
+use App\Modules\Pos\OrderController;
 use App\Modules\Pos\OrderLine;
 use App\Modules\Pos\PosService;
 use App\Modules\Pos\ShiftService;
@@ -174,10 +175,11 @@ class SyncService
         $money = ['numeric', 'min:0', 'max:9999999999.99', 'decimal:0,2'];
         $rules = ['client_order_id' => ['required', 'uuid']] + match ($type) {
             'order.created' => [
-                'branch_id' => ['required', 'uuid'], 'order_type' => ['required', Rule::in(['dine_in', 'takeaway'])],
-                'table_id' => ['required_if:order_type,dine_in', 'prohibited_if:order_type,takeaway', 'nullable', 'uuid'],
+                'branch_id' => ['required', 'uuid'], 'order_type' => ['required', Rule::in(Order::TYPES)],
+                'table_id' => ['required_if:order_type,dine_in', 'prohibited_unless:order_type,dine_in', 'nullable', 'uuid'],
                 'guest_count' => ['nullable', 'integer', 'between:1,99'], 'note' => ['nullable', 'string', 'max:255'],
-                'customer_name' => ['nullable', 'string', 'max:60'], 'customer_phone' => ['nullable', 'string', 'max:20'],
+                'customer_name' => ['required_if:order_type,pickup,delivery', 'nullable', 'string', 'max:60'], 'customer_phone' => ['required_if:order_type,pickup,delivery', 'nullable', 'string', 'max:20'],
+                ...OrderController::fulfilmentRules('order_type'),
                 'tax_total' => ['nullable', ...$money], 'grand_total' => ['nullable', ...$money],
             ],
             'order.item_added' => [

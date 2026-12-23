@@ -1,9 +1,9 @@
 import { useCallback, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ApiError, type FieldErrors } from '../../shared/api'
+import { api, ApiError, apiPage, type FieldErrors } from '../../shared/api'
 import { isRuleCode, ruleMessage } from '../../shared/rules'
 import type { BadgeTone } from '../../shared/ui'
-import type { Order, OrderStatus, TableStatus } from '../../shared/types'
+import type { Order, OrderStatus, TableStatus, UserRef } from '../../shared/types'
 import { useAuth } from '../../shared/use-auth'
 
 export const BRANCH_KEY = 'rms.pos.branch'
@@ -48,8 +48,11 @@ export const TABLE_BORDER: Record<TableStatus, string> = {
 /** "#0042" from "20261207-0042". */
 export const shortNo = (n: string) => `#${n.split('-').pop()}`
 
-export function orderTypeText(o: Pick<Order, 'order_type' | 'table' | 'guest_count' | 'customer_name'>) {
-  if (o.order_type === 'takeaway') return ['Takeaway', o.customer_name].filter(Boolean).join(' · ')
+export const ORDER_TYPE_LABEL = { dine_in: 'Dine-in', takeaway: 'Takeaway', pickup: 'Pickup', delivery: 'Delivery' } as const
+
+export function orderTypeText(o: Pick<Order, 'order_type' | 'table' | 'guest_count' | 'customer_name'> & { pickup_at?: string | null }) {
+  if (o.order_type === 'pickup') return ['Pickup', o.pickup_at ? formatTime(o.pickup_at) : null, o.customer_name].filter(Boolean).join(' · ')
+  if (o.order_type !== 'dine_in') return [ORDER_TYPE_LABEL[o.order_type], o.customer_name].filter(Boolean).join(' · ')
   return ['Dine-in', o.table?.code, o.guest_count ? `${o.guest_count} ${o.guest_count === 1 ? 'guest' : 'guests'}` : null].filter(Boolean).join(' · ')
 }
 
@@ -109,4 +112,18 @@ export function orderGoneMessage(status: number | null): string | null {
   if (status === 404) return 'This order was not found at this branch.'
   if (status === 403) return 'You don’t have access to this order.'
   return null
+}
+
+/**
+ * M10c c1: staff who can be assigned in this branch. Prefers a branch waiter list; until the API has one,
+ * falls back to active users (needs users.view). The server still checks the waiter is active and in the branch.
+ */
+export async function loadWaiters(branchId: string): Promise<UserRef[]> {
+  try {
+    return await api<UserRef[]>(`/branches/${branchId}/waiters`)
+  } catch (e) {
+    if (!(e instanceof ApiError) || (e.status !== 404 && e.status !== 405)) throw e
+    const users = await apiPage<UserRef & { status: string }>('/users', { query: { per_page: 100 } })
+    return users.items.filter((u) => u.status === 'active').map(({ id, name }) => ({ id, name }))
+  }
 }

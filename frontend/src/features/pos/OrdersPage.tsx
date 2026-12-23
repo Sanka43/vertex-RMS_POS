@@ -3,9 +3,9 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { apiPage } from '../../shared/api'
 import { formatRs } from '../../shared/format'
 import { useLoad } from '../../shared/hooks'
-import type { Order } from '../../shared/types'
+import type { Order, UserRef } from '../../shared/types'
 import { Badge, Field, Input, PageHeader, Pagination, Select, Status } from '../../shared/ui'
-import { cents, fromCents, formatTime, ORDER_STATUS, orderTypeText, usePosBranch } from './posShared'
+import { cents, fromCents, formatTime, loadWaiters, ORDER_STATUS, orderTypeText, usePosBranch } from './posShared'
 
 const PILLS = [
   { key: 'open', label: 'Open', value: ['open'] },
@@ -26,6 +26,10 @@ export default function OrdersPage() {
   const date = params.get('date') ?? today()
   const pills = (params.get('status') ?? '').split(',').filter(Boolean)
   const type = params.get('type') ?? ''
+  const waiter = params.get('waiter') ?? ''
+  const mine = params.get('mine') === '1'
+  // M10c c1: the waiter filter lists branch staff; without that list, "My orders" still works.
+  const waiters = useLoad(useCallback(() => loadWaiters(branchId).catch(() => [] as UserRef[]), [branchId]))
   const search = params.get('search') ?? ''
   const page = Number(params.get('page') ?? 1)
 
@@ -50,6 +54,7 @@ export default function OrdersPage() {
     const status = PILLS.filter((x) => keys.includes(x.key)).flatMap((x) => x.value).join(',')
     return apiPage<Order>(`/branches/${branchId}/orders`, { query: {
       business_date: p.get('date') ?? today(), status: status || undefined, order_type: p.get('type') || undefined,
+      mine: p.get('mine') === '1' ? 1 : undefined, assigned_user_id: p.get('mine') === '1' ? undefined : p.get('waiter') || undefined,
       search: p.get('search') || undefined, page: Number(p.get('page') ?? 1), per_page: 50,
     } })
   }, [branchId, search_]))
@@ -82,8 +87,19 @@ export default function OrdersPage() {
         <Field label="Type">
           <Select value={type} onChange={(e) => set({ type: e.target.value || null })}>
             <option value="">All</option><option value="dine_in">Dine-in</option><option value="takeaway">Takeaway</option>
+            <option value="pickup">Pickup</option><option value="delivery">Delivery</option>
           </Select>
         </Field>
+        {!!waiters.data?.length && (
+          <Field label="Waiter">
+            <Select value={waiter} disabled={mine} onChange={(e) => set({ waiter: e.target.value || null })}>
+              <option value="">All</option>
+              {waiters.data.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </Select>
+          </Field>
+        )}
+        <button type="button" aria-pressed={mine} onClick={() => set({ mine: mine ? null : '1', waiter: null })}
+          className={`min-h-10 rounded-full px-4 py-2 text-sm font-medium ${mine ? 'bg-slate-900 text-white' : 'border border-slate-300 bg-white hover:bg-slate-100'}`}>My orders</button>
         <Field label="Search"><Input type="search" placeholder="Order no. or customer" value={term} onChange={(e) => setTerm(e.target.value)} /></Field>
       </div>
 
@@ -93,7 +109,7 @@ export default function OrdersPage() {
             <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
               <table className="w-full text-sm">
                 <thead className="bg-slate-50 text-left text-slate-600">
-                  <tr><th className="px-3 py-2">Order no.</th><th className="px-3 py-2">Time</th><th className="px-3 py-2">Type</th><th className="px-3 py-2">Status</th><th className="px-3 py-2 text-right">Total</th></tr>
+                  <tr><th className="px-3 py-2">Order no.</th><th className="px-3 py-2">Time</th><th className="px-3 py-2">Type</th><th className="px-3 py-2">Waiter</th><th className="px-3 py-2">Status</th><th className="px-3 py-2 text-right">Total</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {items.map((o) => (
@@ -101,6 +117,7 @@ export default function OrdersPage() {
                       <td className="px-3 py-3"><button className={`font-mono underline-offset-2 hover:underline ${o.status === 'cancelled' ? 'line-through' : ''}`} onClick={(e) => { e.stopPropagation(); open(o) }}>{o.order_number}</button></td>
                       <td className="px-3 py-3 tabular-nums">{formatTime(o.opened_at)}</td>
                       <td className="px-3 py-3">{orderTypeText(o)}</td>
+                      <td className="px-3 py-3 text-slate-600">{o.assigned_user?.name ?? '–'}</td>
                       <td className="px-3 py-3"><Badge tone={ORDER_STATUS[o.status].tone}>{ORDER_STATUS[o.status].label}</Badge></td>
                       <td className="px-3 py-3 text-right tabular-nums">{formatRs(o.grand_total)}</td>
                     </tr>

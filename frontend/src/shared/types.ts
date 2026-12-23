@@ -92,11 +92,13 @@ export type TableStatus = 'available' | 'occupied' | 'reserved' | 'out_of_servic
 export type DiningTable = {
   id: string; branch_id: string; floor_id: string; floor_name: string; code: string; seats: number
   status: TableStatus; sort_order: number; archived_at: string | null
+  /** M10c c1: section waiter; new dine-in orders here default to them. */
+  assigned_user?: UserRef | null
 }
 
 // ---- M4: POS (docs/m4-spec.md §5). Money is always a string from the server.
 export type UserRef = { id: string; name: string }
-export type OrderType = 'dine_in' | 'takeaway'
+export type OrderType = 'dine_in' | 'takeaway' | 'pickup' | 'delivery'
 export type OrderStatus = 'open' | 'billed' | 'paid' | 'partially_refunded' | 'refunded' | 'cancelled'
 export type Discount = { type: 'percent' | 'fixed'; value: string; reason: string | null } | null
 
@@ -144,6 +146,9 @@ export type Order = {
   opened_by: UserRef | null; opened_at: string; closed_at: string | null; cancelled_at: string | null; cancel_reason: string | null
   /** M10a §3 hold / resume. */
   held_at?: string | null; held_by?: UserRef | null; hold_label?: string | null
+  /** M10c c1: pickup / delivery details and the assigned waiter. Phone and address only with orders.view. */
+  pickup_at?: string | null; delivery_address?: string | null; delivery_fee?: string | null
+  assigned_user?: UserRef | null
 }
 
 export type Receipt = {
@@ -158,7 +163,7 @@ export type Receipt = {
   currency_code: string; footer: string | null
 }
 
-export type PosTable = { id: string; code: string; seats: number; status: TableStatus; open_order: { id: string; order_number: string; grand_total: string; opened_at: string } | null }
+export type PosTable = { id: string; code: string; seats: number; status: TableStatus; assigned_user?: UserRef | null; open_order: { id: string; order_number: string; grand_total: string; opened_at: string } | null }
 export type PosFloor = { id: string; name: string; tables: PosTable[] }
 
 // M5 kitchen display (docs/m5-spec.md §5.1–5.3)

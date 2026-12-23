@@ -10,6 +10,7 @@ use App\Modules\Customers\CustomerService;
 use App\Modules\Kitchen\KitchenService;
 use App\Modules\Tables\DiningTable;
 use App\Modules\Tables\Floor;
+use App\Modules\Users\User;
 use Brick\Math\BigDecimal;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,11 +34,24 @@ class OrderController
         ];
     }
 
+    /** M10c §c1.2 pickup/delivery fields; $type is the field (store) or a fixed order type (update). */
+    public static function fulfilmentRules(string $typeField, ?string $fixedType = null): array
+    {
+        $only = fn (string $t) => $fixedType === null ? "prohibited_unless:{$typeField},{$t}" : ($fixedType === $t ? 'sometimes' : 'prohibited');
+
+        return [
+            'pickup_at' => [$only('pickup'), 'nullable', 'date'],
+            'delivery_address' => [$fixedType === null ? "required_if:{$typeField},delivery" : $only('delivery'), $only('delivery'), 'nullable', 'string', 'max:500'],
+            'delivery_fee' => [$only('delivery'), 'nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:100000'],
+        ];
+    }
+
     public function index(Request $request, Branch $branch): JsonResponse
     {
         $this->pos->authorize($request->user(), 'orders.view', $branch);
         $f = $request->validate([
-            'status' => ['nullable', 'string', 'max:100'], 'order_type' => ['nullable', Rule::in(['dine_in', 'takeaway'])],
+            'status' => ['nullable', 'string', 'max:100'], 'order_type' => ['nullable', Rule::in(Order::TYPES)],
+            'assigned_user_id' => ['nullable', 'uuid'], 'mine' => ['nullable', 'boolean'],
             'business_date' => ['nullable', 'date_format:Y-m-d'], 'table_id' => ['nullable', 'uuid'],
             'search' => ['nullable', 'string', 'max:60'], 'held' => ['nullable', 'boolean'], 'page' => ['nullable', 'integer', 'min:1'],
         ]);
@@ -52,6 +66,9 @@ class OrderController
             ->when($f['order_type'] ?? null, fn ($q, $t) => $q->where('order_type', $t))
             ->when(isset($f['held']), fn ($q) => filter_var($f['held'], FILTER_VALIDATE_BOOLEAN) ? $q->whereNotNull('held_at') : $q->whereNull('held_at'))
             ->when($f['table_id'] ?? null, fn ($q, $t) => $q->where('table_id', $t))
+            // M10c §c1.6: mine=1 wins over assigned_user_id.
+            ->when(filter_var($f['mine'] ?? false, FILTER_VALIDATE_BOOLEAN) ? $request->user()->id : ($f['assigned_user_id'] ?? null),
+                fn ($q, $u) => $q->where('assigned_user_id', $u))
             ->when(isset($f['search']) ? addcslashes($f['search'], '\\%_') : null, fn ($q, $s) => $q->where(fn ($w) => $w->where('order_number', 'ilike', "%{$s}%")
                 ->orWhere('customer_name', 'ilike', "%{$s}%")->orWhere('customer_phone', 'ilike', "%{$s}%")))
             ->orderByDesc('opened_at')->orderByDesc('id')->paginate(50);
@@ -72,12 +89,14 @@ class OrderController
     {
         $this->pos->authorize($request->user(), 'orders.manage', $branch);
         $data = $request->validate([
-            'order_type' => ['required', Rule::in(['dine_in', 'takeaway'])],
-            'table_id' => ['required_if:order_type,dine_in', 'prohibited_if:order_type,takeaway', 'nullable', 'uuid'],
+            'order_type' => ['required', Rule::in(Order::TYPES)],
+            // M10c §c1.1-2: only dine-in has a table; pickup and delivery need a contact; delivery needs an address.
+            'table_id' => ['required_if:order_type,dine_in', 'prohibited_unless:order_type,dine_in', 'nullable', 'uuid'],
             'guest_count' => ['nullable', 'integer', 'between:1,99'],
             'note' => ['nullable', 'string', 'max:255'],
-            'customer_name' => ['nullable', 'string', 'max:60'],
-            'customer_phone' => ['nullable', 'string', 'max:20'],
+            'customer_name' => ['required_if:order_type,pickup,delivery', 'nullable', 'string', 'max:60'],
+            'customer_phone' => ['required_if:order_type,pickup,delivery', 'nullable', 'string', 'max:20'],
+            ...self::fulfilmentRules('order_type'),
             'customer_id' => ['nullable', 'uuid'],
             'lines' => ['sometimes', 'array', 'max:100'],
             ...self::lineRules(),
@@ -112,6 +131,8 @@ class OrderController
             'customer_phone' => ['sometimes', 'nullable', 'string', 'max:20'],
             'customer_id' => ['sometimes', 'nullable', 'uuid'],
         ]);
+        $type = Order::query()->where('branch_id', $branch->id)->whereKey($order)->value('order_type');
+        $data += $request->validate(self::fulfilmentRules('order_type', $type ?? 'dine_in'));
 
         $model = PosService::db()->transaction(function () use ($request, $branch, $order, $data) {
             $model = $this->pos->lockOrder($branch, $order, $data['version']);
@@ -124,19 +145,65 @@ class OrderController
 
             if (array_key_exists('table_id', $data) && $data['table_id'] !== $model->table_id) {
                 if ($model->order_type !== 'dine_in') {
-                    throw ValidationException::withMessages(['table_id' => 'A takeaway order has no table.']);
+                    throw ValidationException::withMessages(['table_id' => 'Only a dine-in order has a table.']);
                 }
                 $this->pos->claimTable($branch, $data['table_id']);
                 $this->pos->releaseTable($model->table_id);
                 $model->table_id = $data['table_id'];
             }
-            $model->fill(array_intersect_key($data, array_flip(['guest_count', 'note', 'customer_name', 'customer_phone'])));
+            $model->fill(array_intersect_key($data, array_flip(['guest_count', 'note', 'customer_name', 'customer_phone', 'pickup_at', 'delivery_address'])));
+            if (in_array($model->order_type, ['pickup', 'delivery'], true) && (! $model->customer_name || ! $model->customer_phone)) {
+                throw ValidationException::withMessages(['customer_phone' => 'A pickup or delivery order needs a customer name and phone.']);
+            }
+            if ($model->order_type === 'delivery' && ! $model->delivery_address) {
+                throw ValidationException::withMessages(['delivery_address' => 'A delivery order needs an address.']);
+            }
+            if (array_key_exists('delivery_fee', $data)) {
+                $model->delivery_fee = (string) Money::round(Money::of($data['delivery_fee'] ?? '0'));
+                $this->pos->refreshTotals($branch, $model);
+            }
             $this->pos->saveOrder($model);
 
             return $model;
         });
 
         return ApiResponse::ok($this->present->order($model->refresh()), 'Order updated');
+    }
+
+    /**
+     * GET /branches/{branch}/waiters (M10c §c1.4): who an order can be assigned to here. Active users holding orders.manage
+     * on this branch (tenant-, business- or branch-wide grant); id and name only.
+     */
+    public function waiters(Request $request, Branch $branch): JsonResponse
+    {
+        $this->pos->authorize($request->user(), 'orders.view', $branch);
+        $holders = PosService::db()->table('user_roles as ur')
+            ->join('role_permissions as rp', 'rp.role_id', '=', 'ur.role_id')
+            ->join('permissions as p', 'p.id', '=', 'rp.permission_id')
+            ->where('p.permission_code', 'orders.manage')
+            ->where(fn ($q) => $q->whereNull('ur.business_id')->orWhere(fn ($w) => $w->where('ur.business_id', $branch->business_id)
+                ->where(fn ($x) => $x->whereNull('ur.branch_id')->orWhere('ur.branch_id', $branch->id))))
+            ->select('ur.user_id');
+        $users = User::query()->whereIn('id', $holders)->where('status', 'active')
+            ->orderBy('name')->orderBy('id')->get(['id', 'name']);
+
+        return ApiResponse::ok($users->map(fn ($u) => ['id' => $u->id, 'name' => $u->name])->all());
+    }
+
+    /** PATCH /orders/{order}/assign (M10c §c1.4): set or clear the waiter. pos.order.assign; assignee in the same branch. */
+    public function assign(Request $request, Branch $branch, string $order): JsonResponse
+    {
+        $this->pos->authorize($request->user(), 'pos.order.assign', $branch);
+        $data = $request->validate(['version' => ['required', 'integer'], 'assigned_user_id' => ['present', 'nullable', 'uuid']]);
+
+        $model = PosService::db()->transaction(function () use ($branch, $order, $data) {
+            $model = $this->pos->lockOrder($branch, $order, $data['version']);
+            $this->actions->assign($branch, $model, $data['assigned_user_id']);
+
+            return $model;
+        });
+
+        return ApiResponse::ok($this->present->order($model->refresh()), 'Order assigned');
     }
 
     public function addLines(Request $request, Branch $branch, string $order): JsonResponse
