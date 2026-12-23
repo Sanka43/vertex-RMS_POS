@@ -263,3 +263,14 @@ export type Promotion = {
   starts_at: string | null; ends_at: string | null; weekdays: number[] | null; time_from: string | null; time_to: string | null; active: boolean
   business_id: string; item_ids: string[]; category_ids: string[]
 }
+
+/** M10c c6: menu CSV import preview/apply. */
+export type MenuCsvRowStatus = 'create' | 'update' | 'unchanged' | 'error'
+export type MenuCsvRow = { line: number; item_id: string | null; name: string; variant: string | null; status: MenuCsvRowStatus; messages: string[] }
+export type MenuCsvImport = {
+  mode: 'preview' | 'apply'
+  applied: boolean
+  counts: Record<MenuCsvRowStatus, number>
+  result: { items_created: number; items_updated: number } | null
+  rows: MenuCsvRow[]
+}

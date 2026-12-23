@@ -73,7 +73,7 @@ type ApiInit = Omit<RequestInit, 'body'> & {
 function prepare(path: string, init: ApiInit) {
   const headers = new Headers(init.headers)
   headers.set('Accept', 'application/json')
-  if (init.body !== undefined) headers.set('Content-Type', 'application/json')
+  if (init.body !== undefined && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
   // Expired tokens are still sent: the server's 401 is what returns the user to login. Offline, nothing is cleared.
   let unauthorized: (() => void) | null = null
   if (init.platform) {
@@ -98,7 +98,7 @@ function prepare(path: string, init: ApiInit) {
 async function send(url: string, headers: Headers, init: ApiInit): Promise<Response> {
   const { platform: _platform, tenant: _tenant, query: _query, ...rest } = init
   try {
-    return await fetch(url, { ...rest, headers, body: init.body === undefined ? undefined : JSON.stringify(init.body) })
+    return await fetch(url, { ...rest, headers, body: init.body === undefined ? undefined : init.body instanceof FormData ? init.body : JSON.stringify(init.body) })
   } catch {
     throw new ApiError('network_error', 'The server could not be reached. Check your connection and try again.', 0)
   }

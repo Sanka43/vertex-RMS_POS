@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, apiPage } from '../../shared/api'
+import { api, apiDownload, apiPage } from '../../shared/api'
 import { useLoad, useSubmit } from '../../shared/hooks'
 import type { MenuCategory, MenuItem } from '../../shared/types'
 import { Badge, Button, ConfirmModal, Field, FormError, Input, Modal, PageHeader, Pagination, Select, Status, Textarea } from '../../shared/ui'
+import MenuCsvImport from './MenuCsvImport'
 import ReadOnlyNote from './ReadOnlyNote'
 import { MENU_BUSINESS_KEY, itemTypeLabel, markMenuForbidden, priceRange, useMenuBusinesses, useMenuForbidden } from './menuShared'
 
@@ -22,6 +23,8 @@ export default function MenuPage() {
   const [page, setPage] = useState(1)
   const [editing, setEditing] = useState<MenuCategory | 'new' | null>(null)
   const [archiving, setArchiving] = useState<MenuCategory | null>(null)
+  const [importing, setImporting] = useState(false)
+  const exporter = useSubmit(markMenuForbidden)
   const action = useSubmit(markMenuForbidden)
 
   useEffect(() => {
@@ -69,6 +72,9 @@ export default function MenuPage() {
       <PageHeader title="Menu">
         {canManage && <Button onClick={() => navigate(newItemLink)} disabled={!cats.some((c) => !c.archived_at)}>Add item</Button>}
         {canManage && <Button variant="secondary" onClick={() => setEditing('new')}>Add category</Button>}
+        <Button variant="secondary" disabled={exporter.busy || !businessId}
+          onClick={() => void exporter.run(() => apiDownload('/menu-items/export', { query: { business_id: businessId } }, 'menu.csv'))}>{exporter.busy ? 'Exporting…' : 'Export CSV'}</Button>
+        {canManage && <Button variant="secondary" onClick={() => setImporting(true)}>Import CSV</Button>}
         <Link to="/admin/menu/modifiers" className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium hover:bg-slate-100">Modifier groups</Link>
       </PageHeader>
       {!canManage && <ReadOnlyNote />}
@@ -79,6 +85,7 @@ export default function MenuPage() {
           </Select></Field>
         </div>
       )}
+      <FormError error={exporter.error} />
       <FormError error={archiving ? null : action.error} />
       <Status loading={categories.loading && !categories.data} error={categories.error} onRetry={categories.reload} />
       {categories.data && !cats.length && (
@@ -167,6 +174,7 @@ export default function MenuPage() {
         <CategoryForm businessId={businessId} category={editing === 'new' ? null : editing}
           onClose={() => setEditing(null)} onSaved={() => { setEditing(null); categories.reload() }} />
       )}
+      {importing && <MenuCsvImport businessId={businessId} onClose={() => setImporting(false)} onApplied={() => { categories.reload(); items.reload() }} />}
       {archiving && (
         <ConfirmModal title={`Archive ${archiving.name}`} danger confirmLabel="Archive" busy={action.busy} error={action.error}
           body={`Archive ${archiving.name}? It is hidden from menus. You can restore it later.`}

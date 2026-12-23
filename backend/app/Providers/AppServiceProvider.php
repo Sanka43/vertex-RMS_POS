@@ -42,6 +42,11 @@ class AppServiceProvider extends ServiceProvider
 
         // M8 platform console: own guard on the control DB; 5 logins/min per IP+email.
         Auth::viaRequest('platform-token', new PlatformGuard);
+        // Own counter so the group's throttle:120,1 cannot use up the import budget (M10c c6).
+        RateLimiter::for('menu-import', fn (Request $request) => Limit::perMinute(20)->by(implode('|', [
+            'menu-import', $request->header('X-Tenant', $request->getHost()), $request->user()?->id ?? $request->ip(),
+        ])));
+
         RateLimiter::for('platform-login', function (Request $request) {
             $email = $request->input('email');
             $refuse = fn (string $limit) => function (Request $request, array $headers) use ($limit) {

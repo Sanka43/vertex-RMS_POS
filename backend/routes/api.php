@@ -18,6 +18,7 @@ use App\Modules\Kitchen\StationController;
 use App\Modules\Kitchen\TicketController;
 use App\Modules\Menu\BranchMenuController;
 use App\Modules\Menu\MenuCategoryController;
+use App\Modules\Menu\MenuCsvController;
 use App\Modules\Menu\MenuItemController;
 use App\Modules\Menu\ModifierGroupController;
 use App\Modules\Pos\BillController;
@@ -114,6 +115,7 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
             Route::get('/promotions', [PromotionController::class, 'index']);
             Route::get('/promotions/{promotion}', [PromotionController::class, 'show'])->whereUuid('promotion');
             Route::get('/menu-items', [MenuItemController::class, 'index']);
+            Route::get('/menu-items/export', [MenuCsvController::class, 'export']);
             Route::get('/menu-items/{item}', [MenuItemController::class, 'show'])->whereUuid('item');
             Route::get('/modifier-groups', [ModifierGroupController::class, 'index']);
             Route::get('/modifier-groups/{group}', [ModifierGroupController::class, 'show'])->whereUuid('group');
@@ -131,6 +133,7 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
             Route::post('/menu-categories/{category}/restore', [MenuCategoryController::class, 'restore'])->whereUuid('category');
 
             Route::post('/menu-items', [MenuItemController::class, 'store']);
+            Route::post('/menu-items/import', [MenuCsvController::class, 'import'])->middleware('throttle:menu-import');
             Route::patch('/menu-items/{item}', [MenuItemController::class, 'update'])->whereUuid('item');
             Route::post('/menu-items/{item}/archive', [MenuItemController::class, 'archive'])->whereUuid('item');
             Route::post('/menu-items/{item}/restore', [MenuItemController::class, 'restore'])->whereUuid('item');

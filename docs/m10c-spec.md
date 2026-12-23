@@ -72,6 +72,19 @@ Detailed decisions are written at the start of each slice (same format), so they
 - **c4**: KOT is a browser print of an 80 mm ticket; no ESC/POS driver.
 - **c6**: CSV only (no Excel); formula-leading cells escaped on export.
 
+## c6. Menu CSV import/export (decisions, Atlas)
+
+Scope: business-level menu items + variants (one row per item, or per variant). Not modifiers, branch prices or tax profiles (backlog).
+- **Columns (fixed, header required):** `item_id` (blank = new), `category`, `name`, `description`, `variant` (blank = item row), `base_price`, `sort_order`, `is_active` (`yes`/`no`).
+- **Export:** `GET /menu-items/export` (`menu.view`), UTF-8 with BOM, CRLF. Any cell starting with `= + - @ \t \r` is prefixed with `'`; import strips one leading `'` before those chars.
+- **Import:** `POST /menu-items/import` (`menu.manage`), multipart `file` + `mode=preview|apply`. Limits: `.csv`/`text/csv`, ≤ 1 MB, ≤ 2,000 data rows; else 422 `csv_too_large`.
+  - Preview validates every row and returns per-row `create|update|unchanged|error` with messages; nothing written.
+  - Apply re-validates; any error row → 422 with the row list, nothing written (all-or-nothing, one transaction).
+  - `item_id` must belong to this business (else row error, never a cross-tenant lookup). Unknown `category` name → row error (no auto-create). Duplicate `name` within a category → error.
+  - Prices via `BigDecimal`, ≥ 0, max 2 dp. Rows never delete; missing items are left as is.
+  - One audit row `menu.import` with counts (created/updated).
+- **UI (Pixel):** admin menu page: "Export CSV" button; "Import CSV" → upload → preview table (errors highlighted, counts) → "Apply". Uses `shared/api.ts`.
+
 ## c5. Floor plan editor (decisions, Atlas; done before c4 at Sanka's request)
 
 Spec §6.5 (`restaurant_tables`: pos_x, pos_y, width, height, shape). Scope: per-floor layout editor in admin, read-only live floor view in POS.
