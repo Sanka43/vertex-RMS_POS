@@ -5,6 +5,7 @@ namespace App\Modules\Qr;
 use App\Modules\Business\Branch;
 use App\Modules\Menu\BranchMenuPrice;
 use App\Modules\Menu\MenuCategory;
+use App\Modules\Menu\MenuScheduleService;
 use App\Modules\Pos\Money;
 use App\Modules\Pos\OrderLine;
 use App\Modules\Promotions\PromotionEngine;
@@ -27,6 +28,9 @@ class QrPresenter
                 ->with(['variants', 'modifierGroups.options'])])
             ->orderBy('sort_order')->orderBy('name')->get();
         // M10c §c3: what a promotion running now would take off one unit (the server still decides when the line is added).
+        // M10c §c7: items outside their schedule are hidden from the public menu.
+        $off = array_flip(app(MenuScheduleService::class)->unavailable($branch, $categories->flatMap->items->pluck('id')->all()));
+        $categories->each(fn ($c) => $c->setRelation('items', $c->items->reject(fn ($i) => isset($off[$i->id]))->values()));
         $items = $categories->flatMap->items;
         $promotions = new PromotionEngine($branch, $items->pluck('id')->all(), $categories->pluck('id')->all());
 

@@ -37,8 +37,11 @@ class BranchMenuController
                 'items.modifierGroups.options'])
             ->orderBy('sort_order')->orderBy('name')->get();
 
-        $menu = $categories->map(function (MenuCategory $category) use ($overrides, $taxLinks, $availableOnly) {
-            $items = $category->items->map(function (MenuItem $item) use ($overrides, $taxLinks, $availableOnly) {
+        // M10c §c7: scheduled items outside their window stay listed with available_now false (POS greys them out).
+        $off = array_flip(app(MenuScheduleService::class)->unavailable($branch, $categories->flatMap->items->pluck('id')->all()));
+
+        $menu = $categories->map(function (MenuCategory $category) use ($overrides, $taxLinks, $availableOnly, $off) {
+            $items = $category->items->map(function (MenuItem $item) use ($overrides, $taxLinks, $availableOnly, $off) {
                 $variants = $item->variants->map(function (ItemVariant $v) use ($overrides) {
                     $row = $overrides->get($v->id);
 
@@ -53,6 +56,7 @@ class BranchMenuController
                 }
 
                 return $item->only(['id', 'name', 'item_type', 'is_kitchen_item']) + [
+                    'available_now' => ! isset($off[$item->id]),
                     'tax_profile_ids' => $taxLinks->get($item->id, collect())->pluck('tax_profile_id')->values()->all(),
                     'variants' => $variants->all(),
                     'modifier_groups' => $item->modifierGroups

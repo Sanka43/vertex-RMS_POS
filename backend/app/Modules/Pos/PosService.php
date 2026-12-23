@@ -9,6 +9,7 @@ use App\Modules\Business\Branch;
 use App\Modules\Business\TaxProfile;
 use App\Modules\Menu\BranchMenuPrice;
 use App\Modules\Menu\ItemVariant;
+use App\Modules\Menu\MenuScheduleService;
 use App\Modules\Menu\ModifierOption;
 use App\Modules\Promotions\PromotionEngine;
 use App\Modules\Qr\QrSessions;
@@ -201,6 +202,9 @@ class PosService
         $promotions = new PromotionEngine($branch, $variants->pluck('menu_item_id')->unique()->values()->all(),
             $variants->pluck('item.category_id')->filter()->unique()->values()->all(), $pricedAt);
 
+        // M10c cc7: the item's schedule at the same time promotions use (sync passes the client's clamped time).
+        $offSchedule = array_flip(app(MenuScheduleService::class)->unavailable($branch, $variants->pluck('menu_item_id')->unique()->values()->all(), $pricedAt));
+
         $created = [];
         foreach ($inputs as $input) {
             $variant = $variants->get($input['item_variant_id']);
@@ -209,6 +213,10 @@ class PosService
 
             if ($item->archived_at !== null || $item->category?->archived_at !== null || ! $variant->is_active || ($override && ! $override->is_available)) {
                 throw new RuleViolation('item_unavailable', "{$item->name} ({$variant->name}) is not available at this branch.");
+            }
+
+            if (isset($offSchedule[$item->id])) {
+                throw new RuleViolation('item_not_scheduled', "{$item->name} is not available at this time.", 422);
             }
 
             $chosen = $this->chooseModifiers($item, $input['modifier_option_ids'] ?? []);

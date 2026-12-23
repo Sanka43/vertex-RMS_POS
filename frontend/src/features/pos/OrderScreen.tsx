@@ -101,7 +101,7 @@ export default function OrderScreen() {
     if (!(e instanceof ApiError)) { setBanner('Something went wrong.'); return }
     setBanner(posErrorText(e, { item }))
     if (['order_version_conflict', 'order_not_open', 'line_already_voided', 'order_held'].includes(e.code)) reload()
-    if (e.code === 'item_unavailable') refreshMenu()
+    if (e.code === 'item_unavailable' || e.code === 'item_not_scheduled') refreshMenu()
   }, [reload])
 
   const sendKitchen = useCallback(async (priority: 'normal' | 'rush', hold = false): Promise<boolean> => {
@@ -631,11 +631,14 @@ function MenuPane({ menu, loading, error, onRetry, onRefresh, onPick }: {
           {items.map((item) => {
             const prices = item.variants.filter((v) => v.is_available).map((v) => cents(v.price))
             const low = Math.min(...prices)
+            const off = item.available_now === false
             return (
               <li key={item.id}>
-                <button onClick={() => onPick(item)} className="flex min-h-20 w-full flex-col justify-between rounded-lg border border-slate-200 bg-white p-3 text-left hover:bg-slate-50">
+                <button onClick={() => onPick(item)} disabled={off} aria-disabled={off}
+                  className={`flex min-h-20 w-full flex-col justify-between rounded-lg border p-3 text-left ${off ? 'cursor-not-allowed border-dashed border-slate-200 bg-slate-100 text-slate-400' : 'border-slate-200 bg-white hover:bg-slate-50'}`}>
                   <span className="line-clamp-2 font-medium">{item.name}</span>
-                  <span className="text-sm tabular-nums text-slate-600">{prices.length > 1 ? 'from ' : ''}{formatRs(fromCents(low))}</span>
+                  {off ? <span className="text-xs font-medium">Not available now</span>
+                    : <span className="text-sm tabular-nums text-slate-600">{prices.length > 1 ? 'from ' : ''}{formatRs(fromCents(low))}</span>}
                 </button>
               </li>
             )

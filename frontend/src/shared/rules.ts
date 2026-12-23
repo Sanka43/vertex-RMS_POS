@@ -30,6 +30,7 @@ const MESSAGES: Record<string, string> = {
   bill_not_reopenable: "This bill has payments, so it can't be reopened. Void the payments first.",
   table_unavailable: 'This table is not free (occupied, reserved or out of service). Pick another table.',
   item_unavailable: 'An item is not available at this branch right now.',
+  item_not_scheduled: 'An item is not on the menu at this time of day (scheduled menu).',
   modifier_selection_invalid: 'Check the choices for this item: some required options are missing or too many are picked.',
   discount_exceeds_limit: 'The discount is more than the order total (or over 100%).',
   line_already_voided: 'This line was already voided.',

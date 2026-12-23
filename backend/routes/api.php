@@ -20,6 +20,7 @@ use App\Modules\Menu\BranchMenuController;
 use App\Modules\Menu\MenuCategoryController;
 use App\Modules\Menu\MenuCsvController;
 use App\Modules\Menu\MenuItemController;
+use App\Modules\Menu\MenuScheduleController;
 use App\Modules\Menu\ModifierGroupController;
 use App\Modules\Pos\BillController;
 use App\Modules\Pos\CashDrawerController;
@@ -117,6 +118,7 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
             Route::get('/menu-items', [MenuItemController::class, 'index']);
             Route::get('/menu-items/export', [MenuCsvController::class, 'export']);
             Route::get('/menu-items/{item}', [MenuItemController::class, 'show'])->whereUuid('item');
+            Route::get('/menu-items/{item}/schedules', [MenuScheduleController::class, 'index'])->whereUuid('item');
             Route::get('/modifier-groups', [ModifierGroupController::class, 'index']);
             Route::get('/modifier-groups/{group}', [ModifierGroupController::class, 'show'])->whereUuid('group');
             Route::get('/branches/{branch}/menu', [BranchMenuController::class, 'show'])->whereUuid('branch');
@@ -137,6 +139,7 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
             Route::patch('/menu-items/{item}', [MenuItemController::class, 'update'])->whereUuid('item');
             Route::post('/menu-items/{item}/archive', [MenuItemController::class, 'archive'])->whereUuid('item');
             Route::post('/menu-items/{item}/restore', [MenuItemController::class, 'restore'])->whereUuid('item');
+            Route::put('/menu-items/{item}/schedules', [MenuScheduleController::class, 'update'])->whereUuid('item');
             Route::put('/menu-items/{item}/modifier-groups', [MenuItemController::class, 'modifierGroups'])->whereUuid('item');
             Route::post('/menu-items/{item}/variants', [MenuItemController::class, 'storeVariant'])->whereUuid('item');
             Route::patch('/menu-items/{item}/variants/{variant}', [MenuItemController::class, 'updateVariant'])->whereUuid(['item', 'variant']);

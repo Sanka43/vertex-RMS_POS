@@ -131,3 +131,13 @@ Builds on M5 (`docs/m5-spec.md` §5). Existing ticket-level warn/late timers (br
 **Out of scope:** auto-fire by timer, per-course numbering, printer drivers.
 
 **Tests (Forge):** send with hold, fire/hold transitions + 409s, held hidden from active list, target_minutes calc, kot-printed count, permissions, branch scope.
+
+## c7. Scheduled menus (decisions, Atlas)
+
+1. Table `menu_availability_schedules` (spec data model): `id`, `menu_item_id`, nullable `branch_id` (null = all branches), `day_of_week` (0=Sun..6), `start_time`, `end_time` (HH:MM, end > start; no overnight windows this release, split into two rows). Tenant migration.
+2. Rule: an item with **no** schedule rows is always available. An item with rows is available only when the current local time (Asia/Colombo, branch timezone if set) falls inside a row matching the weekday and (branch or null). Branch-specific rows override null rows for that branch.
+3. Server is the source of truth: one `MenuScheduleService::isAvailable(item, branch, at)` used by POS order add, QR public menu + QR order, and offline sync. Sync uses the event's `occurred_at` (clamped like promotions/business date), not server now.
+4. Refusal: `RuleViolation('item_not_scheduled', '<name> is not available at this time.', 422)`. Public QR menu hides unscheduled items; POS menu returns them with `available_now:false`.
+5. API: `GET /menu-items/{item}/schedules` (`menu.view`), `PUT /menu-items/{item}/schedules` (`menu.manage`) replaces the full list `{schedules:[{branch_id|null, day_of_week, start_time, end_time}]}`, max 50 rows, branch must belong to the item's business, overlapping rows on same day+branch = 422. Audited `menu_schedule_updated`.
+6. UI: schedule editor on the item edit screen (weekday chips + time range rows); POS greys out items with `available_now:false`.
+7. Out of scope: whole-menu sets (breakfast/lunch menus), holiday calendars, price-by-time (that is promotions/happy hour).

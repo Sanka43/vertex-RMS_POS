@@ -6,6 +6,7 @@ import { useLoad, useSubmit } from '../../shared/hooks'
 import type { ItemType, ItemVariant, MenuCategory, MenuItem, ModifierGroup } from '../../shared/types'
 import { Badge, Button, Card, ConfirmModal, Field, FormError, Input, MoneyInput, PageHeader, Select, Status, Textarea, Toggle } from '../../shared/ui'
 import ReadOnlyNote from './ReadOnlyNote'
+import ScheduleEditor from './ScheduleEditor'
 import StockUsagePanel from '../inventory/StockUsagePanel'
 import { MENU_BUSINESS_KEY, markMenuForbidden, ruleText, useMenuBusinesses, useMenuForbidden } from './menuShared'
 
@@ -255,6 +256,9 @@ function ExistingItem({ item, reload }: { item: MenuItem; reload: () => void }) 
         {saved === 'groups' && !groupsSubmit.error && <p className="mb-3 text-sm text-emerald-700" role="status">Groups saved.</p>}
         <GroupPicker linked={linked} setLinked={(ids) => { setLinked(ids); setSaved(null) }} groups={allGroups} readOnly={!canEdit} />
         {canEdit && <div className="mt-4 flex justify-end"><Button disabled={groupsSubmit.busy} onClick={() => void saveGroups()}>{groupsSubmit.busy ? 'Saving…' : 'Save groups'}</Button></div>}
+      </Card>
+      <Card title="Availability schedule">
+        <ScheduleEditor itemId={item.id} businessId={item.business_id} canEdit={canEdit} />
       </Card>
       <StockUsagePanel menuItemId={item.id} businessId={item.business_id} />
       <Card title="Tax by branch">

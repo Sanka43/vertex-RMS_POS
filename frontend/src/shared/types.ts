@@ -83,7 +83,13 @@ export type BranchMenuVariant = { id: string; name: string; base_price: string; 
 export type BranchMenuItem = {
   id: string; name: string; item_type: ItemType; is_kitchen_item: boolean; tax_profile_ids: string[]
   variants: BranchMenuVariant[]; modifier_groups: ModifierGroup[]
+  /** M10c c7: false when the item's schedule excludes now (still listed, greyed out on POS). */
+  available_now?: boolean
 }
+
+/** M10c c7: one availability window; branch_id null = all branches. day_of_week 0 = Sunday. */
+export type MenuScheduleRow = { id?: string; branch_id: string | null; day_of_week: number; start_time: string; end_time: string }
+export type MenuItemSchedules = { menu_item_id: string; always_available: boolean; schedules: MenuScheduleRow[] }
 
 export type BranchMenu = { branch_id: string; currency: string; categories: { id: string; name: string; sort_order: number; items: BranchMenuItem[] }[] }
 
