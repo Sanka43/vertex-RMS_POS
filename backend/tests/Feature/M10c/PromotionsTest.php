@@ -134,8 +134,10 @@ it('evaluates offline lines at their client time, with a future time treated as 
     expect($line($c1)->promotion_name)->toBe('Lunch tea')->and($line($c1)->promotion_discount)->toBe('50.00');
 
     Carbon::setTestNow(Carbon::parse('2026-12-25 13:58', 'Asia/Colombo'));
+    // New device: the clock moves back, so the first device's last_sync_at floor would send this line to conflicts.
+    $device2 = ($this->req)('cashier', 'POST', '/sync/devices', ['branch_id' => $this->main->id, 'name' => 'Till 2'])->assertCreated()->json('data.device_id');
     [$c2, $events] = $sale(Carbon::parse('2026-12-25 14:01', 'Asia/Colombo')); // 3 minutes ahead of the server
-    ($this->req)('cashier', 'POST', '/sync/push', ['device_id' => $device, 'events' => $events])->assertOk();
+    ($this->req)('cashier', 'POST', '/sync/push', ['device_id' => $device2, 'events' => $events])->assertOk();
     expect($line($c2)->promotion_name)->toBeNull()->and($line($c2)->promotion_discount)->toBe('0.00');
 });
 
