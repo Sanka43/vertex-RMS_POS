@@ -12,16 +12,17 @@ use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
  */
 class KitchenEvent implements ShouldBroadcastNow
 {
-    public function __construct(public string $name, public string $tenantId, public string $branchId, public array $payload) {}
+    public function __construct(public string $name, public string $tenantId, public string $branchId, public array $payload, public string $channel = 'kitchen') {}
 
-    public static function channelName(string $tenantId, string $branchId): string
+    /** $channel: `kitchen` (KDS) or `foh` (M10d d2, front of house: order.ready). */
+    public static function channelName(string $tenantId, string $branchId, string $channel = 'kitchen'): string
     {
-        return "tenant.{$tenantId}.branch.{$branchId}.kitchen";
+        return "tenant.{$tenantId}.branch.{$branchId}.{$channel}";
     }
 
     public function broadcastOn(): array
     {
-        return [new PrivateChannel(self::channelName($this->tenantId, $this->branchId))];
+        return [new PrivateChannel(self::channelName($this->tenantId, $this->branchId, $this->channel))];
     }
 
     public function broadcastAs(): string

@@ -54,7 +54,7 @@ class OrderController
             'status' => ['nullable', 'string', 'max:100'], 'order_type' => ['nullable', Rule::in(Order::TYPES)],
             'assigned_user_id' => ['nullable', 'uuid'], 'mine' => ['nullable', 'boolean'],
             'business_date' => ['nullable', 'date_format:Y-m-d'], 'table_id' => ['nullable', 'uuid'],
-            'search' => ['nullable', 'string', 'max:60'], 'held' => ['nullable', 'boolean'], 'page' => ['nullable', 'integer', 'min:1'],
+            'search' => ['nullable', 'string', 'max:60'], 'held' => ['nullable', 'boolean'], 'kitchen_status' => ['nullable', Rule::in(['ready'])], 'page' => ['nullable', 'integer', 'min:1'],
         ]);
         $statuses = array_values(array_filter(explode(',', $f['status'] ?? '')));
         if (array_diff($statuses, Order::STATUSES)) {
@@ -67,6 +67,9 @@ class OrderController
             ->when($f['order_type'] ?? null, fn ($q, $t) => $q->where('order_type', $t))
             ->when(isset($f['held']), fn ($q) => filter_var($f['held'], FILTER_VALIDATE_BOOLEAN) ? $q->whereNotNull('held_at') : $q->whereNull('held_at'))
             ->when($f['table_id'] ?? null, fn ($q, $t) => $q->where('table_id', $t))
+            // M10d d2.6: orders with a ticket ready but not yet served (served tickets are `completed`).
+            ->when(($f['kitchen_status'] ?? null) === 'ready', fn ($q) => $q->whereNotIn('status', ['cancelled', 'refunded'])
+                ->whereExists(fn ($e) => $e->selectRaw('1')->from('kitchen_tickets')->whereColumn('kitchen_tickets.order_id', 'orders.id')->where('kitchen_tickets.status', 'ready')))
             // M10c §c1.6: mine=1 wins over assigned_user_id.
             ->when(filter_var($f['mine'] ?? false, FILTER_VALIDATE_BOOLEAN) ? $request->user()->id : ($f['assigned_user_id'] ?? null),
                 fn ($q, $u) => $q->where('assigned_user_id', $u))

@@ -159,6 +159,23 @@ class KitchenService
                 'completed_at' => $ticket->completed_at?->toIso8601String(), 'updated_at' => $ticket->updated_at->toIso8601String()];
             $this->broadcast($branch, 'kitchen.ticket.updated', fn () => $payload);
         }
+        if ($changed && $status === 'ready') {
+            $this->broadcastReady($branch, $ticket);
+        }
+    }
+
+    /** M10d d2.3: ids, labels and time only; no prices or customer details. */
+    private function broadcastReady(Branch $branch, KitchenTicket $ticket): void
+    {
+        $order = Order::query()->with('table:id,code')->find($ticket->order_id);
+        if ($order === null) {
+            return;
+        }
+        $payload = ['order_id' => $order->id, 'order_number' => $order->order_number, 'ticket_id' => $ticket->id,
+            'station_name' => $ticket->station()->value('name'), 'order_type' => $order->order_type,
+            'table_label' => $order->table?->code, 'assigned_user_id' => $order->assigned_user_id,
+            'ready_at' => $ticket->updated_at->toIso8601String()];
+        $this->broadcast($branch, 'order.ready', fn () => $payload, 'foh');
     }
 
     /** c4: held -> new. Timers count from fire, so received_at moves to now. Broadcast as a new ticket. */
@@ -219,15 +236,15 @@ class KitchenService
      * D11: hint clients only after the transaction commits (a rollback sends nothing). The payload is built
      * at commit time; a Reverb outage is logged and never fails the request that already committed.
      */
-    public function broadcast(Branch $branch, string $name, \Closure $payload): void
+    public function broadcast(Branch $branch, string $name, \Closure $payload, string $channel = 'kitchen'): void
     {
         $tenantId = $this->tenants->current()?->id;
         if ($tenantId === null) {
             return;
         }
-        DB::connection('tenant')->afterCommit(function () use ($tenantId, $branch, $name, $payload) {
+        DB::connection('tenant')->afterCommit(function () use ($tenantId, $branch, $name, $payload, $channel) {
             try {
-                event(new KitchenEvent($name, $tenantId, $branch->id, $payload()));
+                event(new KitchenEvent($name, $tenantId, $branch->id, $payload(), $channel));
             } catch (Throwable $e) {
                 Log::warning('Kitchen broadcast failed', ['event' => $name, 'error' => $e->getMessage()]);
             }
