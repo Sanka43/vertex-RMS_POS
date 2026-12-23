@@ -194,3 +194,46 @@ export function useQrEvents(branchId: string, onEvent: (name: QrEventName, paylo
   }, [branchId, tenantId])
   return live
 }
+
+/** M10d d2: payload of `order.ready` on the branch front-of-house channel (no prices or customer details). */
+export type OrderReadyEvent = {
+  order_id: string; order_number: string; ticket_id: string; station_name: string
+  order_type: string; table_label: string | null; assigned_user_id: string | null; ready_at: string
+}
+
+/**
+ * M10d d2: subscribes to `tenant.{t}.branch.{b}.foh` for `order.ready`. onResync runs when the socket
+ * comes back after a gap, so callers can refetch the ready list. Returns true while subscribed.
+ */
+export function useFohChannel(branchId: string, onReady: (e: OrderReadyEvent) => void, onResync?: () => void) {
+  const { me } = useAuth()
+  const tenantId = me?.tenant.id
+  const ref = useRef({ onReady, onResync })
+  useEffect(() => { ref.current = { onReady, onResync } })
+  const [live, setLive] = useState(false)
+  useEffect(() => {
+    const e = branchId && tenantId ? getEcho() : null
+    if (!e) return
+    const name = `tenant.${tenantId}.branch.${branchId}.foh`
+    const conn = (e.connector as unknown as { pusher: { connection: PusherConnection } }).pusher.connection
+    let wasDown = false
+    let subscribed = false
+    const onState = ({ current }: { current: string }) => {
+      if (current !== 'connected') { wasDown = true; setLive(false) } else if (subscribed) {
+        setLive(true)
+        if (wasDown) { wasDown = false; ref.current.onResync?.() }
+      }
+    }
+    conn.bind('state_change', onState)
+    const channel = e.private(name)
+    channel.subscribed(() => { subscribed = true; setLive(conn.state === 'connected') })
+    channel.error(() => setLive(false))
+    channel.listen('.order.ready', (p: OrderReadyEvent) => ref.current.onReady(p))
+    return () => {
+      conn.unbind('state_change', onState)
+      e.leave(name)
+      setLive(false)
+    }
+  }, [branchId, tenantId])
+  return live
+}

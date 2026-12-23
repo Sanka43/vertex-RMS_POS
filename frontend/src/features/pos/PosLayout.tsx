@@ -9,6 +9,7 @@ import ReviewModal from './offline/ReviewModal'
 import ParkedButton from './ParkedDrawer'
 import ShiftPill from './shift/ShiftPill'
 import QrInboxButton from './qr/QrInbox'
+import ReadyButton from './ReadyOrders'
 import { useModule } from '../../shared/modules'
 import { useBranchCan } from './posShared'
 
@@ -47,6 +48,7 @@ export default function PosLayout() {
         </nav>
         <div className="flex items-center gap-3 text-sm">
           {branchId && qrOn && canAt('qr.approve') && <QrInboxButton key={`qr-${branchId}`} branchId={branchId} online={sync.online} canApprove />}
+          {branchId && canAt('orders.view') && <ReadyButton key={`ready-${branchId}`} branchId={branchId} online={sync.online} allByDefault={canAt('pos.shift')} />}
           {branchId && canAt('orders.manage') && <ParkedButton key={branchId} branchId={branchId} />}
           {branchId && canAt('pos.shift') && <ShiftPill key={branchId} branchId={branchId} online={sync.online} canManageDrawers={canAt('branches.manage')} />}
           <span role="status" aria-live="polite" className="flex items-center gap-2">
