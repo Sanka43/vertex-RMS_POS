@@ -31,7 +31,7 @@ class BranchMenuController
 
         $categories = MenuCategory::query()->where('business_id', $branch->business_id)->whereNull('archived_at')
             ->when($filters['category_id'] ?? null, fn ($q, $id) => $q->whereKey($id))
-            ->with(['items' => fn ($q) => $q->whereNull('archived_at')->orderBy('sort_order')->orderBy('name'),
+            ->with(['items' => fn ($q) => $q->whereNull('archived_at')->whereJsonContains('channels', 'pos')->orderBy('sort_order')->orderBy('name'), // M10d §d3.6
                 'items.variants',
                 'items.modifierGroups' => fn ($q) => $q->whereNull('archived_at'),
                 'items.modifierGroups.options'])
@@ -56,6 +56,7 @@ class BranchMenuController
                 }
 
                 return $item->only(['id', 'name', 'item_type', 'is_kitchen_item']) + [
+                    'image_url' => MenuImageService::url($item->image_path), 'thumb_url' => MenuImageService::url($item->thumb_path),
                     'available_now' => ! isset($off[$item->id]),
                     'tax_profile_ids' => $taxLinks->get($item->id, collect())->pluck('tax_profile_id')->values()->all(),
                     'variants' => $variants->all(),

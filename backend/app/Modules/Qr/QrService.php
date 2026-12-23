@@ -62,7 +62,7 @@ class QrService
             $approve = ! $branch->qr_requires_approval;
             $lines = collect($this->pos->addLines($branch, $order, $inputs, 'lines', [
                 'source' => 'qr', 'qr_order_id' => $id, 'approved_at' => $approve ? now() : null,
-            ]));
+            ], channel: 'qr'));
             $total = Money::sum($lines->map(fn (OrderLine $l) => Money::of($l->line_subtotal)));
             if ($total->isGreaterThan(Money::of($branch->qr_max_order_value))) {
                 throw new RuleViolation('qr_order_too_large', 'This order is too large to send from your phone. Please ask staff.', 422,
@@ -98,7 +98,7 @@ class QrService
     {
         $variants = ItemVariant::query()
             ->whereIn('menu_item_id', array_column($lines, 'menu_item_id'))
-            ->whereHas('item', fn ($q) => $q->where('business_id', $branch->business_id)->whereNull('archived_at')->where('qr_visible', true)
+            ->whereHas('item', fn ($q) => $q->where('business_id', $branch->business_id)->whereNull('archived_at')
                 ->whereHas('category', fn ($c) => $c->whereNull('archived_at')))
             ->where('is_active', true)->orderBy('sort_order')->orderBy('name')->get();
         $unavailable = BranchMenuPrice::query()->where('branch_id', $branch->id)->where('is_available', false)

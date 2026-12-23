@@ -5,6 +5,7 @@ namespace App\Modules\Qr;
 use App\Modules\Business\Branch;
 use App\Modules\Menu\BranchMenuPrice;
 use App\Modules\Menu\MenuCategory;
+use App\Modules\Menu\MenuImageService;
 use App\Modules\Menu\MenuScheduleService;
 use App\Modules\Pos\Money;
 use App\Modules\Pos\OrderLine;
@@ -24,7 +25,7 @@ class QrPresenter
     {
         $prices = BranchMenuPrice::query()->where('branch_id', $branch->id)->get()->keyBy('item_variant_id');
         $categories = MenuCategory::query()->where('business_id', $branch->business_id)->whereNull('archived_at')
-            ->with(['items' => fn ($q) => $q->whereNull('archived_at')->where('qr_visible', true)->orderBy('sort_order')->orderBy('name')
+            ->with(['items' => fn ($q) => $q->whereNull('archived_at')->whereJsonContains('channels', 'qr')->orderBy('sort_order')->orderBy('name')
                 ->with(['variants', 'modifierGroups.options'])])
             ->orderBy('sort_order')->orderBy('name')->get();
         // M10c §c3: what a promotion running now would take off one unit (the server still decides when the line is added).
@@ -52,7 +53,7 @@ class QrPresenter
                     })->values();
 
                     return [
-                        'id' => $item->id, 'name' => $item->name, 'description' => $item->description, 'photo_url' => null,
+                        'id' => $item->id, 'name' => $item->name, 'description' => $item->description, 'photo_url' => MenuImageService::url($item->image_path), 'image_url' => MenuImageService::url($item->image_path), 'thumb_url' => MenuImageService::url($item->thumb_path),
                         'available' => $variants->contains('available', true),
                         'variants' => $variants->all(),
                         'modifier_groups' => $item->modifierGroups->whereNull('archived_at')->map(fn ($g) => [

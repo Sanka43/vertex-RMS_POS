@@ -86,6 +86,42 @@ class MenuItemController
         return ApiResponse::ok(self::present($item->refresh(), true), 'Item updated');
     }
 
+    /** M10d §d3.2: upload or replace the item's image; old files are deleted after the row is saved. */
+    public function uploadImage(Request $request, MenuItem $item, MenuImageService $images): JsonResponse
+    {
+        $this->scope->authorizeManage($request->user(), $item->business_id);
+        $file = $request->validate(['image' => ['required', 'file', 'max:2048', 'mimes:jpg,jpeg,png,webp']])['image'];
+        $old = [$item->image_path, $item->thumb_path];
+        $paths = $images->store($file);
+        try {
+            DB::connection('tenant')->transaction(function () use ($item, $paths, $old) {
+                $item->forceFill($paths)->save();
+                Audit::record('menu_item_image_updated', $item, ['image_path' => $old[0]], ['image_path' => $paths['image_path']]);
+            });
+        } catch (\Throwable $e) {
+            $images->delete(...array_values($paths));
+            throw $e;
+        }
+        $images->delete(...$old);
+
+        return ApiResponse::ok(self::present($item->refresh(), true), 'Image saved');
+    }
+
+    public function deleteImage(Request $request, MenuItem $item, MenuImageService $images): JsonResponse
+    {
+        $this->scope->authorizeManage($request->user(), $item->business_id);
+        $old = [$item->image_path, $item->thumb_path];
+        if ($old[0] !== null) {
+            DB::connection('tenant')->transaction(function () use ($item, $old) {
+                $item->forceFill(['image_path' => null, 'thumb_path' => null])->save();
+                Audit::record('menu_item_image_removed', $item, ['image_path' => $old[0]], null);
+            });
+            $images->delete(...$old);
+        }
+
+        return ApiResponse::ok(self::present($item->refresh(), true), 'Image removed');
+    }
+
     public function archive(Request $request, MenuItem $item): JsonResponse
     {
         $this->scope->authorizeManage($request->user(), $item->business_id);
@@ -164,6 +200,7 @@ class MenuItemController
         $item->loadMissing(['variants', 'category:id,name']);
         $data = $item->only(['id', 'business_id', 'category_id']) + ['category_name' => $item->category?->name]
             + $item->only(['name', 'sku', 'description', 'item_type', 'is_kitchen_item', 'sort_order', 'prep_minutes', 'archived_at'])
+            + ['channels' => $item->channels ?? MenuItem::CHANNELS, 'image_url' => MenuImageService::url($item->image_path), 'thumb_url' => MenuImageService::url($item->thumb_path)]
             + ['variants' => $item->variants->map(fn ($v) => $v->only(['id', 'name', 'base_price', 'sort_order', 'is_active']))->all()];
 
         if ($withGroups) {
@@ -182,7 +219,7 @@ class MenuItemController
             'options' => $options->map(fn ($o) => $o->only(['id', 'name', 'price_delta', 'sort_order', 'is_active']))->values()->all()];
     }
 
-    private const FIELDS = ['category_id', 'name', 'sku', 'description', 'item_type', 'is_kitchen_item', 'sort_order', 'prep_minutes'];
+    private const FIELDS = ['category_id', 'name', 'sku', 'description', 'item_type', 'is_kitchen_item', 'sort_order', 'prep_minutes', 'channels'];
 
     private function rules(string $businessId, ?MenuItem $item): array
     {
@@ -198,6 +235,8 @@ class MenuItemController
             'is_kitchen_item' => ['sometimes', 'boolean'],
             'prep_minutes' => ['sometimes', 'nullable', 'integer', 'between:1,240'],
             'sort_order' => ['sometimes', 'integer', 'between:0,9999'],
+            'channels' => ['sometimes', 'array', 'min:1'],
+            'channels.*' => ['distinct', Rule::in(MenuItem::CHANNELS)],
         ];
     }
 

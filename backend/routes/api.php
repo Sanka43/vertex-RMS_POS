@@ -137,6 +137,8 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
             Route::post('/menu-items', [MenuItemController::class, 'store']);
             Route::post('/menu-items/import', [MenuCsvController::class, 'import'])->middleware('throttle:menu-import');
             Route::patch('/menu-items/{item}', [MenuItemController::class, 'update'])->whereUuid('item');
+            Route::post('/menu-items/{item}/image', [MenuItemController::class, 'uploadImage'])->whereUuid('item');
+            Route::delete('/menu-items/{item}/image', [MenuItemController::class, 'deleteImage'])->whereUuid('item');
             Route::post('/menu-items/{item}/archive', [MenuItemController::class, 'archive'])->whereUuid('item');
             Route::post('/menu-items/{item}/restore', [MenuItemController::class, 'restore'])->whereUuid('item');
             Route::put('/menu-items/{item}/schedules', [MenuScheduleController::class, 'update'])->whereUuid('item');

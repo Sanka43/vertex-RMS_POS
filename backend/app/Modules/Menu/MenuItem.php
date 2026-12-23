@@ -9,9 +9,17 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class MenuItem extends TenantModel
 {
-    protected $fillable = ['business_id', 'category_id', 'name', 'sku', 'description', 'item_type', 'is_kitchen_item', 'sort_order', 'prep_minutes'];
+    protected $fillable = ['business_id', 'category_id', 'name', 'sku', 'description', 'item_type', 'is_kitchen_item', 'sort_order', 'prep_minutes', 'channels'];
 
-    protected $casts = ['is_kitchen_item' => 'boolean', 'sort_order' => 'integer', 'prep_minutes' => 'integer', 'archived_at' => 'datetime'];
+    protected $casts = ['is_kitchen_item' => 'boolean', 'sort_order' => 'integer', 'prep_minutes' => 'integer', 'archived_at' => 'datetime', 'channels' => 'array'];
+
+    public const CHANNELS = ['pos', 'qr'];
+
+    /** M10d §d3.6: missing (not yet loaded or older row) means every channel. */
+    public function onChannel(string $channel): bool
+    {
+        return in_array($channel, $this->channels ?? self::CHANNELS, true);
+    }
 
     public function category(): BelongsTo
     {

@@ -14,6 +14,8 @@
         "categories[].items[].name",
         "categories[].items[].description",
         "categories[].items[].photo_url",
+        "categories[].items[].image_url",
+        "categories[].items[].thumb_url",
         "categories[].items[].available",
         "categories[].items[].variants",
         "categories[].items[].variants[].id",

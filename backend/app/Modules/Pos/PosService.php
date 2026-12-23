@@ -163,7 +163,7 @@ class PosService
      *
      * @return list<OrderLine>
      */
-    public function addLines(Branch $branch, Order $order, array $inputs, string $prefix = 'lines', array $attributes = [], ?CarbonInterface $pricedAt = null): array
+    public function addLines(Branch $branch, Order $order, array $inputs, string $prefix = 'lines', array $attributes = [], ?CarbonInterface $pricedAt = null, string $channel = 'pos'): array
     {
         $variantIds = array_values(array_unique(array_column($inputs, 'item_variant_id')));
         $variants = ItemVariant::query()->whereIn('id', $variantIds)
@@ -213,6 +213,11 @@ class PosService
 
             if ($item->archived_at !== null || $item->category?->archived_at !== null || ! $variant->is_active || ($override && ! $override->is_available)) {
                 throw new RuleViolation('item_unavailable', "{$item->name} ({$variant->name}) is not available at this branch.");
+            }
+
+            // M10d §d3.6: POS (and sync) refuse QR-only items; QR refuses POS-only items.
+            if (! $item->onChannel($channel)) {
+                throw new RuleViolation('item_not_on_channel', "{$item->name} is not offered on this channel.", 422);
             }
 
             if (isset($offSchedule[$item->id])) {
