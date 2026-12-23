@@ -45,6 +45,25 @@ Process: one slice at a time. Each slice ends with Pint + lint + build + full `p
 6. **Undo**: `DELETE .../split` while no part has a payment (`split_has_payments`, 409); parts are voided, kept for audit, and the bill can be split again. Reopening the bill voids its parts.
 7. Every split write takes the order `version` (stale → 409) and bumps it. Permission `orders.manage` with branch scope. Audited (`bill_split`, `bill_unsplit`).
 
+## c3. Promotions, item and time based (decisions, Atlas)
+
+1. Table `promotions` (tenant): name, `type` `percent|fixed` (fixed = LKR off per unit), `value` (`BigDecimal`; percent 0.01–100, fixed > 0 and never above the unit price: the line can't go below zero), target = menu items and/or categories (`promotion_targets`), optional branch scope (null = all branches), `starts_at`/`ends_at` (nullable dates), optional weekday set + daily `time_from`/`time_to` (happy hour; Asia/Colombo, a window past midnight allowed), `active`.
+2. **Server-side only.** When lines are added (online, QR and offline sync) the server picks the promotion and writes `promotion_id`, `promotion_name` and `promotion_discount` onto the order line. Any client price or discount field is ignored. The bill recomputes from the lines, so tax applies to the price after the promotion.
+3. **No stacking:** best single promotion per line (largest discount; tie → lowest id). A line promotion and a manual bill discount may both apply; the manual one works on the post-promotion subtotal.
+4. Evaluated at the time the line is added (offline: the line's client timestamp, capped at sync time; a timestamp in the future is treated as now). A promotion edited or ended later does not change existing lines.
+5. Permission `menu.manage` (CRUD at `/api/v1/promotions`, `whereUuid`), audited `promotion_created|updated|deleted`. Deleting an in-use promotion soft-deletes it.
+6. Bill, receipt and reports show the promotion discount per line; the sales report gets a "Promotions" total. Splits (c2) share it through the line amounts.
+
+**Tests (Vera)**: percent and fixed, item vs category target, best-of with no stacking, date window, weekday + time window (incl. past midnight), branch scope, inactive ignored, client-sent price ignored, tax on post-promotion price, offline sync timestamp rule, split bill sums still exact, CRUD authz + audit.
+
+**Built (Forge)**: `Modules/Promotions` (engine + CRUD), tenant migration 000006. The promotion counts as a line discount in the tax calculation; D8 discount approval leaves promotions out. A fixed value above the unit price is capped at apply time. Deleting an unused promotion removes it; one used on lines is soft-deleted. The QR menu shows a variant's `promotion {name, price}` running now (preview only). The sales summary adds `promotions` (also included in `discounts`).
+
+## M10c backlog (not blocking)
+
+- Mixed-tax split: one part's breakdown can be a cent off its own grand total (columns still sum exactly across parts).
+- Composite FK `payments(bill_split_id, bill_id)` → `bill_splits(id, bill_id)` (app already checks in `splitFor`).
+- Split UI: partial-quantity sharing of one line (API supports it).
+
 ## c2–c6
 
 Detailed decisions are written at the start of each slice (same format), so they reflect what c1 teaches. Fixed now:

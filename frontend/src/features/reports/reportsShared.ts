@@ -17,7 +17,7 @@ export const REPORTS: { key: ReportKey; label: string; module?: string; permissi
 ]
 
 export const MONEY = new Set(['gross', 'discounts', 'net_sales', 'net', 'service_charge', 'tax_exclusive', 'tax_inclusive', 'total_billed', 'refunds',
-  'net_after_refunds', 'average_bill', 'total', 'amount', 'taxable_amount', 'tax_amount', 'payments_taken', 'payments', 'net_collected'])
+  'net_after_refunds', 'average_bill', 'promotions', 'total', 'amount', 'taxable_amount', 'tax_amount', 'payments_taken', 'payments', 'net_collected'])
 const HIDDEN = /(^|_)id$|^voided_by$/
 const LABELS: Record<string, string> = {
   branch_name: 'Branch', item_name: 'Item', variant_name: 'Size', category_name: 'Category', void_quantity: 'Voided qty', net_sales: 'Net sales (ex tax)',

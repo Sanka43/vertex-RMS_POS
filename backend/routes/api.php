@@ -29,6 +29,7 @@ use App\Modules\Pos\ReceiptController;
 use App\Modules\Pos\RefundController;
 use App\Modules\Pos\ShiftController;
 use App\Modules\Pos\SplitController;
+use App\Modules\Promotions\PromotionController;
 use App\Modules\Qr\QrController;
 use App\Modules\Reports\DashboardController;
 use App\Modules\Reports\ReportController;
@@ -110,6 +111,8 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
         // M3: business menu. No DELETE routes: archive/restore or is_active only (D3).
         Route::middleware('permission:menu.view')->group(function () {
             Route::get('/menu-categories', [MenuCategoryController::class, 'index']);
+            Route::get('/promotions', [PromotionController::class, 'index']);
+            Route::get('/promotions/{promotion}', [PromotionController::class, 'show'])->whereUuid('promotion');
             Route::get('/menu-items', [MenuItemController::class, 'index']);
             Route::get('/menu-items/{item}', [MenuItemController::class, 'show'])->whereUuid('item');
             Route::get('/modifier-groups', [ModifierGroupController::class, 'index']);
@@ -119,6 +122,10 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
 
         Route::middleware('permission:menu.manage')->group(function () {
             Route::post('/menu-categories', [MenuCategoryController::class, 'store']);
+            // M10c §c3: promotions.
+            Route::post('/promotions', [PromotionController::class, 'store']);
+            Route::patch('/promotions/{promotion}', [PromotionController::class, 'update'])->whereUuid('promotion');
+            Route::delete('/promotions/{promotion}', [PromotionController::class, 'destroy'])->whereUuid('promotion');
             Route::patch('/menu-categories/{category}', [MenuCategoryController::class, 'update'])->whereUuid('category');
             Route::post('/menu-categories/{category}/archive', [MenuCategoryController::class, 'archive'])->whereUuid('category');
             Route::post('/menu-categories/{category}/restore', [MenuCategoryController::class, 'restore'])->whereUuid('category');

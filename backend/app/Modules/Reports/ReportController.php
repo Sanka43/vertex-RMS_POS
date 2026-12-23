@@ -26,7 +26,7 @@ class ReportController
 {
     public const MAX_ROWS = 5000;
 
-    private const MONEY = ['gross', 'discounts', 'net_sales', 'service_charge', 'tax_exclusive', 'tax_inclusive', 'total_billed', 'refunds'];
+    private const MONEY = ['gross', 'discounts', 'promotions', 'net_sales', 'service_charge', 'tax_exclusive', 'tax_inclusive', 'total_billed', 'refunds'];
 
     public function __construct(private Access $access) {}
 
@@ -111,7 +111,7 @@ class ReportController
         }
         $totals = $this->summaryRow(['period' => 'total', 'branch_id' => null, 'branch_name' => 'All'] + $totals);
 
-        return $this->respond($scope, 'sales-summary', 'Sales by business date of paid orders (non-void bills). Gross = menu price before discounts incl. inclusive tax; '
+        return $this->respond($scope, 'sales-summary', 'Sales by business date of paid orders (non-void bills). Gross = menu price before discounts incl. inclusive tax; discounts include promotions (also shown alone as promotions); '
             .'net sales = gross − discounts − inclusive tax; total billed = gross − discounts + service charge + exclusive tax. Refunds by refund date. '
             .'Net after refunds = total billed − refunds.', $scope->csv ? [...$out, $totals] : $out, ['totals' => $totals, 'group' => $group]);
     }
@@ -121,7 +121,7 @@ class ReportController
         $r = self::money($r, self::MONEY);
 
         return ['period' => (string) $r['period'], 'branch_id' => $r['branch_id'], 'branch_name' => $r['branch_name'], 'orders' => (int) $r['orders'],
-            'gross' => $r['gross'], 'discounts' => $r['discounts'], 'net_sales' => $r['net_sales'], 'service_charge' => $r['service_charge'],
+            'gross' => $r['gross'], 'discounts' => $r['discounts'], 'promotions' => $r['promotions'], 'net_sales' => $r['net_sales'], 'service_charge' => $r['service_charge'],
             'tax_exclusive' => $r['tax_exclusive'], 'tax_inclusive' => $r['tax_inclusive'], 'total_billed' => $r['total_billed'],
             'refund_count' => (int) $r['refund_count'], 'refunds' => $r['refunds'],
             'net_after_refunds' => Money::str(Money::of($r['total_billed'])->minus(Money::of($r['refunds']))),

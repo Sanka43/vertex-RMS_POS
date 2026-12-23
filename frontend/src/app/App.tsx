@@ -4,6 +4,7 @@ import AdminLayout, { AdminDashboard, AdminHome, Guard } from '../features/admin
 const AuditLogPage = lazy(() => import('../features/admin/AuditLogPage'))
 const BranchesPage = lazy(() => import('../features/admin/BranchesPage'))
 const TaxPage = lazy(() => import('../features/admin/TaxPage'))
+const PromotionsPage = lazy(() => import('../features/admin/PromotionsPage'))
 const UsersPage = lazy(() => import('../features/admin/UsersPage'))
 const BranchMenuPage = lazy(() => import('../features/menu/BranchMenuPage'))
 const ItemPage = lazy(() => import('../features/menu/ItemPage'))
@@ -62,6 +63,7 @@ export default function App() {
             <Route path="menu" element={<Guard permission="menu.view"><MenuPage /></Guard>} />
             <Route path="menu/items/:itemId" element={<Guard permission="menu.view"><ItemPage /></Guard>} />
             <Route path="menu/modifiers" element={<Guard permission="menu.view"><ModifiersPage /></Guard>} />
+            <Route path="promotions" element={<Guard permission="menu.view"><PromotionsPage /></Guard>} />
             <Route path="branch-menu" element={<Guard permission="menu.view"><BranchMenuPage /></Guard>} />
             <Route path="tables" element={<Guard permission="tables.view"><TablesPage /></Guard>} />
             <Route path="users" element={<Guard permission="users.view"><UsersPage /></Guard>} />

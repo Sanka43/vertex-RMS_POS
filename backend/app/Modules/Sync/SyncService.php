@@ -237,6 +237,14 @@ class SyncService
         return $this->accepted($device, $user, $event, $hash, $order, 'order', $order->id);
     }
 
+    /** M10c §c3.4: promotions run at the line's client time, capped at sync time (a future time counts as now). */
+    private static function pricedAt(array $event): Carbon
+    {
+        $at = isset($event['occurred_at']) ? Carbon::parse($event['occurred_at']) : now();
+
+        return $at->isFuture() ? now() : $at;
+    }
+
     private function itemAdded(SyncDevice $device, Branch $branch, User $user, array $event, string $hash, array $p, Order $order): array
     {
         $this->pos->authorize($user, 'orders.manage', $branch);
@@ -244,7 +252,7 @@ class SyncService
         [$line] = $this->pos->addLines($branch, $order, [[
             'item_variant_id' => $p['variant_id'], 'quantity' => $p['quantity'],
             'modifier_option_ids' => $p['modifier_option_ids'] ?? [], 'note' => $p['note'] ?? null,
-        ]], 'payload');
+        ]], 'payload', [], self::pricedAt($event));
         if ($line->menu_item_id !== $p['menu_item_id']) {
             throw ValidationException::withMessages(['payload.menu_item_id' => 'The variant does not belong to this menu item.']);
         }

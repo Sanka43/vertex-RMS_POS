@@ -10,11 +10,13 @@ use App\Modules\Business\TaxProfile;
 use App\Modules\Menu\BranchMenuPrice;
 use App\Modules\Menu\ItemVariant;
 use App\Modules\Menu\ModifierOption;
+use App\Modules\Promotions\PromotionEngine;
 use App\Modules\Qr\QrSessions;
 use App\Modules\Tables\DiningTable;
 use App\Modules\Users\User;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
+use Carbon\CarbonInterface;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Carbon;
@@ -160,7 +162,7 @@ class PosService
      *
      * @return list<OrderLine>
      */
-    public function addLines(Branch $branch, Order $order, array $inputs, string $prefix = 'lines', array $attributes = []): array
+    public function addLines(Branch $branch, Order $order, array $inputs, string $prefix = 'lines', array $attributes = [], ?CarbonInterface $pricedAt = null): array
     {
         $variantIds = array_values(array_unique(array_column($inputs, 'item_variant_id')));
         $variants = ItemVariant::query()->whereIn('id', $variantIds)
@@ -195,6 +197,10 @@ class PosService
             throw ValidationException::withMessages($errors);
         }
 
+        // M10c §c3: promotions are chosen here only; client prices and discounts are never read.
+        $promotions = new PromotionEngine($branch, $variants->pluck('menu_item_id')->unique()->values()->all(),
+            $variants->pluck('item.category_id')->filter()->unique()->values()->all(), $pricedAt);
+
         $created = [];
         foreach ($inputs as $input) {
             $variant = $variants->get($input['item_variant_id']);
@@ -212,6 +218,7 @@ class PosService
             $lineSubtotal = $unit->plus($modsTotal)->multipliedBy($qty);
             self::guardAmount($lineSubtotal, "{$item->name} Ã— {$qty}");
 
+            $promo = $promotions->best($item->id, $item->category_id, $unit->plus($modsTotal), $qty);
             $line = $order->lines()->create([
                 'menu_item_id' => $item->id, 'item_variant_id' => $variant->id,
                 'item_name' => $item->name, 'variant_name' => $variant->name, 'sku' => $item->sku,
@@ -219,6 +226,8 @@ class PosService
                 'line_subtotal' => Money::str($lineSubtotal),
                 'tax_profile_ids' => $taxLinks->get($item->id, collect())->pluck('tax_profile_id')->values()->all(),
                 'note' => $input['note'] ?? null, 'seat_no' => $input['seat_no'] ?? null, 'added_by' => auth()->id(),
+                'promotion_id' => $promo['promotion']->id ?? null, 'promotion_name' => $promo['promotion']->name ?? null,
+                'promotion_discount' => Money::str($promo['discount'] ?? BigDecimal::zero()),
             ] + $attributes);
             foreach ($chosen as $m) {
                 $line->modifiers()->create(['modifier_option_id' => $m['option']->id, 'group_name' => $m['group']->name,
@@ -278,13 +287,16 @@ class PosService
         // M10b H5: QR lines waiting for approval are not on the total (rejected ones are soft-deleted).
         $lines = $order->lines()->whereNull('voided_at')->whereNotNull('approved_at')->get()->keyBy('id');
         $result = $this->calculator->calculate(
-            $lines->map(fn (OrderLine $l) => ['gross' => $l->line_subtotal, 'line_discount' => $l->line_discount_amount,
+            // §c3: the promotion is a line discount, so service charge and tax apply to the price after it.
+            $lines->map(fn (OrderLine $l) => ['gross' => $l->line_subtotal,
+                'line_discount' => Money::of($l->line_discount_amount)->plus(Money::of($l->promotion_discount ?? '0')),
                 'tax_profile_ids' => $l->tax_profile_ids ?? []])->all(),
             $this->profiles($branch),
             $order->order_type,
             ['type' => $order->discount_type, 'value' => $order->discount_value],
         );
         $result['models'] = $lines;
+        $result['totals']['promotion_total'] = Money::round(Money::sum($lines->map(fn (OrderLine $l) => Money::of($l->promotion_discount ?? '0'))->all()));
         // M10c c1.2: the delivery fee is its own untaxed bill line, added after tax.
         $fee = Money::round(Money::of($order->delivery_fee ?? '0'));
         $result['totals']['delivery_fee'] = $fee;
@@ -336,8 +348,14 @@ class PosService
      */
     public function guardOrderDiscount(User $user, Branch $branch, array $before, array $after): void
     {
-        $percent = fn (array $t) => Money::of($t['subtotal'])->isZero() ? BigDecimal::zero()
-            : Money::of($t['discount_total'])->multipliedBy(100)->dividedBy(Money::of($t['subtotal']), 4, RoundingMode::HalfUp);
+        // §c3: promotions are the business's own prices, not a cashier discount, so they are left out of D8.
+        $percent = function (array $t) {
+            $promo = Money::of($t['promotion_total'] ?? '0');
+            $base = Money::of($t['subtotal'])->minus($promo);
+
+            return $base->isZero() ? BigDecimal::zero()
+                : Money::of($t['discount_total'])->minus($promo)->multipliedBy(100)->dividedBy($base, 4, RoundingMode::HalfUp);
+        };
         $limit = Money::of(config('rms.pos.discount_approval_percent', 10));
         $new = $percent($after);
         if ($new->isGreaterThan($limit) && $new->isGreaterThan($percent($before)) && ! $this->allows($user, 'pos.discount.approve', $branch)) {

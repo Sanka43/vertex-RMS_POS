@@ -46,7 +46,7 @@ final class ReportQueries
     {
         return self::select("
             SELECT {$period} AS period, o.branch_id, count(DISTINCT o.id) AS orders,
-                   sum(b.subtotal) AS gross, sum(b.discount_total) AS discounts,
+                   sum(b.subtotal) AS gross, sum(b.discount_total) AS discounts, sum(b.promotion_total) AS promotions,
                    sum(b.subtotal - b.discount_total - b.tax_inclusive_total) AS net_sales,
                    sum(b.service_charge_total) AS service_charge, sum(b.tax_total) AS tax_exclusive,
                    sum(b.tax_inclusive_total) AS tax_inclusive, sum(b.grand_total) AS total_billed

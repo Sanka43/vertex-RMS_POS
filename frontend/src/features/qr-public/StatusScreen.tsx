@@ -27,6 +27,7 @@ export default function StatusScreen({ status, updatedAt, reconnecting, onMore, 
                 <div className="min-w-0">
                   <p className="font-medium">{l.qty} × {l.name}{l.variant ? ` · ${l.variant}` : ''}</p>
                   {l.modifiers.length > 0 && <p className="text-sm text-slate-600">{l.modifiers.join(', ')}</p>}
+                  {l.promotion && toCents(l.promotion.discount) > 0 && <p className="text-sm text-emerald-700">{l.promotion.name}: − {money(toCents(l.promotion.discount))}</p>}
                   {reason && <p className="text-sm text-red-800">{reason}</p>}
                 </div>
                 <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${s.tone}`}>{s.label}</span>

@@ -110,11 +110,13 @@ export type OrderLine = {
   line_subtotal: string; discount: Discount; discount_amount: string; note: string | null; kitchen_status?: string; station_name?: string | null; kitchen_updated_at?: string | null
   voided_at: string | null; void_reason: string | null; added_by: UserRef | null; added_at?: string; created_at?: string
   /** M10c c2 */ seat_no?: number | null
+  /** M10c c3: set by the server when a promotion applied. */ promotion?: { id: string; name: string; discount: string } | null
 }
 
 export type BillLine = {
   id: string; order_line_id: string; description: string; quantity: string; unit_price: string; discount_amount: string
   net_amount: string; service_charge_amount: string; tax_amount: string; total_amount: string; refunded_quantity?: number | string
+  promotion_name?: string | null; promotion_discount?: string | null
 }
 
 export type BillTax = { tax_profile_id: string; tax_name: string; tax_type: string; rate: string; is_inclusive: boolean; taxable_amount: string; tax_amount: string }
@@ -157,8 +159,8 @@ export type Receipt = {
   business: { name: string; registration_no: string | null; tax_no: string | null }
   branch: { name: string; address: string | null; phone: string | null }
   bill: { bill_number: string; order_number: string; order_type: OrderType; table_code: string | null; issued_at: string; cashier: string | null; print_count: number; is_copy: boolean; status?: string; balance_due?: string }
-  lines: { description: string; quantity: string; unit_price: string; total: string }[]
-  totals: { subtotal: string; discount_total: string; service_charge_total: string; tax_total: string; tax_inclusive_total: string; grand_total: string; paid_total?: string; balance_due?: string }
+  lines: { description: string; quantity: string; unit_price: string; total: string; promotion_name?: string | null; promotion_discount?: string | null }[]
+  totals: { subtotal: string; discount_total: string; service_charge_total: string; tax_total: string; tax_inclusive_total: string; grand_total: string; paid_total?: string; balance_due?: string; promotion_total?: string }
   taxes: { name: string; amount: string }[]
   payments: { method: 'cash' | 'card'; amount: string; reference?: string | null; tendered?: string | null; change_due?: string | null }[]
   refunds: { method: string; amount: string }[]
@@ -239,4 +241,11 @@ export type BillSplit = {
   subtotal: string; discount_total: string; service_charge_total: string; tax_total: string; delivery_fee: string
   grand_total: string; paid_total: string; balance_due: string
   lines: { bill_line_id: string; quantity: string; total_amount: string }[]
+}
+
+/** M10c c3 (docs/m10c-spec.md §c3). */
+export type Promotion = {
+  id: string; name: string; type: 'percent' | 'fixed'; value: string; branch_id: string | null
+  starts_at: string | null; ends_at: string | null; weekdays: number[] | null; time_from: string | null; time_to: string | null; active: boolean
+  business_id: string; item_ids: string[]; category_ids: string[]
 }

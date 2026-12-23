@@ -14,7 +14,7 @@ export const CAP_CENTS = 50_000_00
 export function unitCents(item: QrItem, variantId: string | null, optionIds: string[]) {
   const v = item.variants.find((x) => x.id === variantId) ?? item.variants[0]
   const opts = item.modifier_groups.flatMap((g) => g.options).filter((o) => optionIds.includes(o.id))
-  return toCents(v?.price ?? 0) + opts.reduce((s, o) => s + toCents(o.price), 0)
+  return toCents(v?.promotion?.price ?? v?.price ?? 0) + opts.reduce((s, o) => s + toCents(o.price), 0)
 }
 
 export const cartTotal = (lines: CartLine[]) => lines.reduce((s, l) => s + l.unitCents * l.qty, 0)

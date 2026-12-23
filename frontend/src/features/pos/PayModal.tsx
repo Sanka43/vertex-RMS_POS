@@ -113,7 +113,7 @@ export default function PayModal({ branchId, order, splitId, canVoid, onClose, o
       <div className="grid gap-5 md:grid-cols-2">
         <div className="space-y-2 text-sm">
           <ul className="max-h-40 space-y-0.5 overflow-y-auto text-slate-600">
-            {(bill.lines ?? []).map((l) => <li key={l.id} className="flex justify-between gap-2"><span>{Number(l.quantity)} × {l.description}</span><span className="tabular-nums">{formatRs(l.total_amount)}</span></li>)}
+            {(bill.lines ?? []).map((l) => <li key={l.id} className="flex justify-between gap-2"><span>{Number(l.quantity)} × {l.description}{l.promotion_name && <span className="block text-xs text-emerald-700">{l.promotion_name}</span>}</span><span className="tabular-nums">{formatRs(l.total_amount)}</span></li>)}
           </ul>
           <dl className="space-y-1 border-t border-slate-200 pt-2">
             {cents(bill.discount_total) > 0 && <div className="flex justify-between"><dt>Discount</dt><dd className="tabular-nums">− {formatRs(bill.discount_total)}</dd></div>}

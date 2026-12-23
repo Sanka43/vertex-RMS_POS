@@ -278,7 +278,7 @@ class OrderController
             $model = $this->pos->lockOrder($branch, $order, $data['version']);
             $this->pos->requireStatus($model, ['open'], 'order_not_open', 'Discounts can only change on an open order.');
             $live = $model->lines()->whereNull('voided_at')->get();
-            $base = Money::sum($live->map(fn ($l) => Money::of($l->line_subtotal)->minus(Money::of($l->line_discount_amount))));
+            $base = Money::sum($live->map(fn ($l) => Money::of($l->line_subtotal)->minus(Money::of($l->line_discount_amount))->minus(Money::of($l->promotion_discount))));
             $amount = $this->discountAmount($data['type'], $data['value'] ?? null, $base);
             $this->pos->authorizeDiscount($request->user(), $branch, $amount, $base);
             $before = $this->pos->calculate($branch, $model)['totals'];
@@ -306,7 +306,7 @@ class OrderController
             if ($row->voided_at !== null) {
                 throw new RuleViolation('line_already_voided', 'This line is voided.');
             }
-            $base = Money::of($row->line_subtotal);
+            $base = Money::of($row->line_subtotal)->minus(Money::of($row->promotion_discount)); // §c3: after the promotion
             $amount = $this->discountAmount($data['type'], $data['value'] ?? null, $base);
             $this->pos->authorizeDiscount($request->user(), $branch, $amount, $base);
             $before = $this->pos->calculate($branch, $model)['totals'];

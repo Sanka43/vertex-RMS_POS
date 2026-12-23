@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { money, toCents, type QrItem, type QrMenu } from './publicApi'
+import { money, toCents, type QrItem, type QrMenu, type QrVariant } from './publicApi'
 import Sheet from './Sheet'
 import { MAX_QTY, NOTE_MAX, unitCents, type CartLine } from './cart'
 
@@ -51,7 +51,7 @@ export default function MenuScreen({ menu, onAdd, hasOrders, onOrders, header }:
                 <div className="min-w-0 flex-1">
                   <p className="font-medium">{item.name}</p>
                   {item.description && <p className="line-clamp-2 text-sm text-slate-600">{item.description}</p>}
-                  <p className="mt-1 text-sm tabular-nums">{money(toCents(item.variants.find((v) => v.available)?.price ?? item.variants[0]?.price ?? 0))}</p>
+                  <VariantPrice v={item.variants.find((v) => v.available) ?? item.variants[0]} className="mt-1 block text-sm" />
                 </div>
                 {item.available
                   ? <button type="button" onClick={() => setOpen(item)} className="h-12 shrink-0 self-center rounded-xl bg-slate-900 px-4 font-semibold text-white" aria-label={`Add ${item.name}`}>Add</button>
@@ -105,7 +105,7 @@ function ItemSheet({ item, onClose, onAdd, initial }: { item: QrItem; onClose: (
           {variants.map((v) => (
             <label key={v.id} className="flex min-h-12 items-center justify-between gap-2">
               <span className="flex items-center gap-2"><input type="radio" name="variant" checked={variantId === v.id} onChange={() => setVariantId(v.id)} className="h-5 w-5" />{v.name}</span>
-              <span className="tabular-nums text-slate-700">{money(toCents(v.price))}</span>
+              <VariantPrice v={v} className="text-slate-700" />
             </label>
           ))}
         </fieldset>
@@ -141,5 +141,18 @@ export function Stepper({ value, onChange, label, min = 1 }: { value: number; on
       <span className="w-8 text-center tabular-nums" aria-live="polite">{value}</span>
       <button type="button" className="h-12 w-12 text-xl" disabled={value >= MAX_QTY} onClick={() => onChange(value + 1)} aria-label={`More ${label}`}>+</button>
     </div>
+  )
+}
+
+/** M10c c3: promotion price with the usual price struck through. */
+function VariantPrice({ v, className }: { v: QrVariant | undefined; className?: string }) {
+  if (!v) return null
+  if (!v.promotion) return <span className={`tabular-nums ${className ?? ''}`}>{money(toCents(v.price))}</span>
+  return (
+    <span className={`tabular-nums ${className ?? ''}`}>
+      <s className="mr-1 text-slate-400">{money(toCents(v.price))}</s>
+      <span className="font-semibold text-emerald-700">{money(toCents(v.promotion.price))}</span>
+      <span className="ml-1 text-xs text-emerald-700">{v.promotion.name}</span>
+    </span>
   )
 }

@@ -17,6 +17,7 @@ const links: NavItem[] = [
   { to: '/admin/branches', label: 'Branches', permission: 'branches.view' },
   { to: '/admin/tax', label: 'Taxes & charges', permission: 'branches.view' },
   { to: '/admin/menu', label: 'Menu', permission: 'menu.view' },
+  { to: '/admin/promotions', label: 'Promotions', permission: 'menu.view' },
   { to: '/admin/branch-menu', label: 'Branch menu', permission: 'menu.view' },
   { to: '/admin/tables', label: 'Floors & tables', permission: 'tables.view' },
   { to: '/admin/qr', label: 'QR codes', permission: 'qr.manage', module: 'qr' },

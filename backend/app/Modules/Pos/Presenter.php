@@ -73,7 +73,9 @@ class Presenter
             'line_subtotal' => $l->line_subtotal,
             'discount' => $l->line_discount_type === null ? null
                 : ['type' => $l->line_discount_type, 'value' => $l->line_discount_value, 'reason' => $l->discount_reason],
-            'discount_amount' => $l->line_discount_amount, 'note' => $l->note, 'seat_no' => $l->seat_no, 'kitchen_status' => $l->kitchen_status,
+            'discount_amount' => $l->line_discount_amount,
+            'promotion' => $l->promotion_id === null ? null : ['id' => $l->promotion_id, 'name' => $l->promotion_name, 'discount' => Money::str($l->promotion_discount)],
+            'note' => $l->note, 'seat_no' => $l->seat_no, 'kitchen_status' => $l->kitchen_status,
             'station_name' => $stationName, 'kitchen_updated_at' => $l->kitchen_updated_at ? Carbon::parse($l->kitchen_updated_at)->toIso8601String() : null,
             'voided_at' => $l->voided_at?->toIso8601String(), 'void_reason' => $l->void_reason,
             'voided_by' => $this->user($l->voided_by), 'added_by' => $this->user($l->added_by),
@@ -91,6 +93,7 @@ class Presenter
             'subtotal' => $bill->subtotal, 'discount_total' => $bill->discount_total, 'service_charge_total' => $bill->service_charge_total,
             'tax_total' => $bill->tax_total, 'tax_inclusive_total' => $bill->tax_inclusive_total, 'grand_total' => $bill->grand_total,
             'paid_total' => $bill->paid_total, 'balance_due' => $bill->balance_due, 'delivery_fee' => $bill->delivery_fee,
+            'promotion_total' => Money::str($bill->promotion_total ?? '0'),
             'lines' => $bill->lines()->get()->map(fn (BillLine $l) => [
                 'refunded_quantity' => Money::of($refunded[$l->id] ?? '0')->toScale(3)->__toString(),
                 'id' => $l->id, 'order_line_id' => $l->order_line_id, 'description' => $l->description,
@@ -98,6 +101,7 @@ class Presenter
                 'discount_amount' => Money::str($l->discount_amount), 'net_amount' => Money::str($l->net_amount),
                 'service_charge_amount' => Money::str($l->service_charge_amount), 'tax_amount' => Money::str($l->tax_amount),
                 'total_amount' => Money::str($l->total_amount),
+                'promotion_name' => $l->promotion_name, 'promotion_discount' => Money::str($l->promotion_discount ?? '0'),
             ])->all(),
             'taxes' => $bill->taxes()->get()->map(fn (BillTax $t) => [
                 'tax_profile_id' => $t->tax_profile_id, 'tax_name' => $t->tax_name, 'tax_type' => $t->tax_type,

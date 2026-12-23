@@ -42,8 +42,9 @@ class ReceiptController
                 'print_count' => $model->print_count, 'is_copy' => $model->print_count >= 1],
             'lines' => $model->lines()->get()->map(fn (BillLine $l) => ['description' => $l->description,
                 'quantity' => Money::of($l->quantity)->strippedOfTrailingZeros()->__toString(), 'unit_price' => Money::str($l->unit_price),
-                'total' => (string) Money::of($l->unit_price)->multipliedBy(Money::of($l->quantity))->toScale(2, RoundingMode::HalfUp)])->all(),
-            'totals' => ['subtotal' => $model->subtotal, 'discount_total' => $model->discount_total, 'service_charge_total' => $model->service_charge_total,
+                'total' => (string) Money::of($l->unit_price)->multipliedBy(Money::of($l->quantity))->toScale(2, RoundingMode::HalfUp),
+                'promotion_name' => $l->promotion_name, 'promotion_discount' => Money::str($l->promotion_discount ?? '0')])->all(),
+            'totals' => ['subtotal' => $model->subtotal, 'discount_total' => $model->discount_total, 'promotion_total' => Money::str($model->promotion_total ?? '0'), 'service_charge_total' => $model->service_charge_total,
                 'tax_total' => $model->tax_total, 'tax_inclusive_total' => $model->tax_inclusive_total, 'grand_total' => $model->grand_total],
             'taxes' => $model->taxes()->get()->map(fn (BillTax $t) => ['name' => $t->tax_name.' '.Money::of($t->rate)->strippedOfTrailingZeros().'%'
                 .($t->is_inclusive ? ' (incl.)' : ''), 'amount' => Money::str($t->tax_amount)])->all(),

@@ -117,7 +117,7 @@ class OrderActions
             'status' => 'issued', 'subtotal' => (string) $t['subtotal'], 'discount_total' => (string) $t['discount_total'],
             'service_charge_total' => (string) $t['service_charge_total'], 'tax_total' => (string) $t['tax_total'],
             'tax_inclusive_total' => (string) $t['tax_inclusive_total'], 'grand_total' => (string) $t['grand_total'],
-            'paid_total' => '0.00', 'balance_due' => (string) $t['grand_total'], 'delivery_fee' => (string) $t['delivery_fee'],
+            'paid_total' => '0.00', 'balance_due' => (string) $t['grand_total'], 'delivery_fee' => (string) $t['delivery_fee'], 'promotion_total' => (string) $t['promotion_total'],
             'issued_by' => $user->id, 'issued_at' => now(),
         ]);
 
@@ -132,6 +132,7 @@ class OrderActions
                 'discount_amount' => (string) Money::round($r['discount']), 'net_amount' => (string) Money::round($r['net']),
                 'service_charge_amount' => (string) Money::round($r['sc']), 'tax_amount' => (string) Money::round($r['tax']),
                 'total_amount' => (string) Money::round($r['total']),
+                'promotion_name' => $line->promotion_name, 'promotion_discount' => (string) Money::of($line->promotion_discount ?? '0'),
             ]);
         }
         foreach ($result['taxes'] as $row) {

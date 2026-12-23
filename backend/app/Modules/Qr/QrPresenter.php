@@ -7,6 +7,7 @@ use App\Modules\Menu\BranchMenuPrice;
 use App\Modules\Menu\MenuCategory;
 use App\Modules\Pos\Money;
 use App\Modules\Pos\OrderLine;
+use App\Modules\Promotions\PromotionEngine;
 use App\Modules\Tables\DiningTable;
 use Illuminate\Support\Collection;
 
@@ -25,18 +26,26 @@ class QrPresenter
             ->with(['items' => fn ($q) => $q->whereNull('archived_at')->where('qr_visible', true)->orderBy('sort_order')->orderBy('name')
                 ->with(['variants', 'modifierGroups.options'])])
             ->orderBy('sort_order')->orderBy('name')->get();
+        // M10c §c3: what a promotion running now would take off one unit (the server still decides when the line is added).
+        $items = $categories->flatMap->items;
+        $promotions = new PromotionEngine($branch, $items->pluck('id')->all(), $categories->pluck('id')->all());
 
         return [
             'branch' => ['name' => $branch->name, 'currency' => $branch->currency, 'open' => $branch->status === 'active'],
             'table' => ['name' => $table->code],
             'categories' => $categories->map(fn ($c) => [
                 'id' => $c->id, 'name' => $c->name,
-                'items' => $c->items->map(function ($item) use ($prices) {
-                    $variants = $item->variants->where('is_active', true)->map(fn ($v) => [
-                        'id' => $v->id, 'name' => $v->name,
-                        'price' => Money::str($prices->get($v->id)?->price ?? $v->base_price),
-                        'available' => $prices->get($v->id)?->is_available ?? true,
-                    ])->values();
+                'items' => $c->items->map(function ($item) use ($prices, $promotions) {
+                    $variants = $item->variants->where('is_active', true)->map(function ($v) use ($prices, $promotions, $item) {
+                        $price = Money::of($prices->get($v->id)?->price ?? $v->base_price);
+                        $promo = $promotions->best($item->id, $item->category_id, $price, 1);
+
+                        return [
+                            'id' => $v->id, 'name' => $v->name, 'price' => Money::str($price),
+                            'available' => $prices->get($v->id)?->is_available ?? true,
+                            'promotion' => $promo ? ['name' => $promo['promotion']->name, 'price' => Money::str($price->minus($promo['discount']))] : null,
+                        ];
+                    })->values();
 
                     return [
                         'id' => $item->id, 'name' => $item->name, 'description' => $item->description, 'photo_url' => null,
@@ -106,6 +115,7 @@ class QrPresenter
             'id' => $l->id, 'name' => $l->item_name, 'variant' => $l->variant_name, 'qty' => (int) $l->quantity,
             'modifiers' => $l->modifiers->pluck('option_name')->values()->all(), 'note' => $l->note,
             'price' => Money::str($l->line_subtotal), 'status' => self::lineStatus($l),
+            'promotion' => $l->promotion_id === null ? null : ['name' => $l->promotion_name, 'discount' => Money::str($l->promotion_discount)],
             'reason' => $l->deleted_at !== null ? $l->rejected_reason : ($l->voided_at !== null ? 'Removed by staff' : null),
         ];
     }

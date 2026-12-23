@@ -17,14 +17,14 @@ export class QrError extends Error {
   }
 }
 
-export type QrVariant = { id: string; name: string; price: string; available: boolean }
+export type QrVariant = { id: string; name: string; price: string; available: boolean; promotion?: { name: string; price: string } | null }
 export type QrOption = { id: string; name: string; price: string }
 export type QrGroup = { id: string; name: string; min_select: number; max_select: number; options: QrOption[] }
 export type QrItem = { id: string; name: string; description: string | null; photo_url: string | null; available: boolean; variants: QrVariant[]; modifier_groups: QrGroup[] }
 export type QrCategory = { id: string; name: string; items: QrItem[] }
 export type QrMenu = { branch: { name: string; currency: string; open: boolean }; table: { name: string }; categories: QrCategory[] }
 export type QrLineStatus = 'pending' | 'approved' | 'preparing' | 'served' | 'rejected'
-export type QrLine = { id: string; name: string; variant: string | null; qty: number; modifiers: string[]; note: string | null; price: string; status: QrLineStatus; reason: string | null }
+export type QrLine = { id: string; name: string; variant: string | null; qty: number; modifiers: string[]; note: string | null; price: string; promotion?: { name: string; discount: string } | null; status: QrLineStatus; reason: string | null }
 export type QrSubmitted = { submit_id: string; status: 'approved' | 'pending'; lines: QrLine[]; total: string }
 export type QrStatus = { table: { name: string }; session: { open: boolean }; lines: QrLine[]; approved_total: string }
 export type QrServiceRequest = { id: string; type: 'waiter' | 'bill'; status: string; created_at: string }

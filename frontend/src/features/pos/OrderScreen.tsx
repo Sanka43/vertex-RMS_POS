@@ -524,6 +524,7 @@ function LineRow({ line, onTap }: { line: OrderLine; onTap?: () => void }) {
         <span className={voided ? 'text-slate-400 line-through' : ''}>{Number(line.quantity)} × {line.item_name}{line.variant_name !== 'Regular' && ` (${line.variant_name})`}</span>
         {line.modifiers.length > 0 && <span className="block text-xs text-slate-500">{line.modifiers.map((m) => `+ ${m.option_name}`).join(', ')}</span>}
         {line.note && <span className="block text-xs italic text-slate-500">{line.note}</span>}
+        {line.promotion && cents(line.promotion.discount) > 0 && <span className="block text-xs text-emerald-700">{line.promotion.name}: − {formatRs(line.promotion.discount)}</span>}
         {line.seat_no ? <span className="block text-xs text-slate-600">Seat {line.seat_no}</span> : null}
         <KitchenChip line={line} />
         {voided && <span className="block text-xs text-slate-500">Voided: {line.void_reason}</span>}

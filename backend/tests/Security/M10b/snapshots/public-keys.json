@@ -19,6 +19,7 @@
         "categories[].items[].variants[].id",
         "categories[].items[].variants[].name",
         "categories[].items[].variants[].price",
+        "categories[].items[].variants[].promotion",
         "categories[].items[].variants[].available",
         "categories[].items[].modifier_groups",
         "categories[].items[].modifier_groups[].id",
@@ -44,6 +45,7 @@
         "lines[].modifiers",
         "lines[].note",
         "lines[].price",
+        "lines[].promotion",
         "lines[].status",
         "lines[].reason",
         "approved_total"

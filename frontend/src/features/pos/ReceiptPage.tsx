@@ -81,10 +81,12 @@ export default function ReceiptPage() {
           <div key={i}>
             <div>{l.description}</div>
             <R l={`  ${Number(l.quantity)} x ${num(l.unit_price)}`} r={num(l.total)} />
+            {l.promotion_name && cents(l.promotion_discount ?? '0') > 0 && <R l={`  ${l.promotion_name}`} r={`-${num(l.promotion_discount!)}`} />}
           </div>
         ))}
         <hr />
         <R l="Subtotal" r={num(r.totals.subtotal)} />
+        {cents(r.totals.promotion_total ?? '0') > 0 && <R l="Promotions" r={`-${num(r.totals.promotion_total!)}`} />}
         {cents(r.totals.discount_total) > 0 && <R l="Discount" r={`-${num(r.totals.discount_total)}`} />}
         {cents(r.totals.service_charge_total) > 0 && <R l="Service charge" r={num(r.totals.service_charge_total)} />}
         {r.taxes.map((t, i) => <R key={i} l={t.name} r={num(t.amount)} />)}

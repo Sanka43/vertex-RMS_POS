@@ -14,7 +14,7 @@ class OrderLine extends TenantModel
 
     protected $casts = [
         'quantity' => 'decimal:3', 'unit_price' => 'decimal:2', 'modifiers_total' => 'decimal:2', 'line_subtotal' => 'decimal:2',
-        'line_discount_value' => 'decimal:2', 'line_discount_amount' => 'decimal:2', 'tax_profile_ids' => 'array', 'voided_at' => 'datetime',
+        'line_discount_value' => 'decimal:2', 'line_discount_amount' => 'decimal:2', 'promotion_discount' => 'decimal:2', 'tax_profile_ids' => 'array', 'voided_at' => 'datetime',
         'approved_at' => 'datetime', 'expired_at' => 'datetime',
     ];
 
