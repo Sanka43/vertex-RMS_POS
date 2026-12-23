@@ -247,10 +247,39 @@ class SyncService
         return $at->isFuture() ? now() : ($at->lt($floor) ? $floor : $at);
     }
 
+    /**
+     * Aegis M10c (Medium): a line cannot be backdated into a menu schedule or promotion window. Floor = the later of the
+     * user's open shift start and the device's last successful sync; an earlier occurred_at goes to the conflict queue.
+     *
+     * @return array|null server side of the conflict, or null when the time is fine
+     */
+    private function backdated(SyncDevice $device, Branch $branch, User $user, array $event): ?array
+    {
+        if (! isset($event['occurred_at'])) {
+            return null;
+        }
+        $at = Carbon::parse($event['occurred_at']);
+        $shiftStart = $this->shifts->openFor($user, $branch)?->opened_at;
+        $shiftStart = $shiftStart ? Carbon::parse($shiftStart) : null;
+        $lastSync = $device->last_sync_at;
+        $floor = collect([$shiftStart, $lastSync])->filter()->max();
+
+        return $floor && $at->lt($floor) ? [
+            'floor' => $floor->toIso8601String(),
+            'shift_opened_at' => $shiftStart?->toIso8601String(),
+            'last_sync_at' => $lastSync?->toIso8601String(),
+        ] : null;
+    }
+
     private function itemAdded(SyncDevice $device, Branch $branch, User $user, array $event, string $hash, array $p, Order $order): array
     {
         $this->pos->authorize($user, 'orders.manage', $branch);
         $this->pos->requireStatus($order, ['open'], 'order_not_open', 'Lines can only be added to an open order.');
+        if ($backdated = $this->backdated($device, $branch, $user, $event)) {
+            return $this->conflicted($device, $user, $event, $hash, $order, false, 'occurred_at_backdated', $backdated,
+                ['occurred_at' => $event['occurred_at'], 'menu_item_id' => $p['menu_item_id'], 'variant_id' => $p['variant_id'], 'quantity' => $p['quantity']],
+                'order', $order->id);
+        }
         [$line] = $this->pos->addLines($branch, $order, [[
             'item_variant_id' => $p['variant_id'], 'quantity' => $p['quantity'],
             'modifier_option_ids' => $p['modifier_option_ids'] ?? [], 'note' => $p['note'] ?? null,

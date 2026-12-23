@@ -108,11 +108,12 @@ class MenuCsvService
      *
      * @return array{rows: list<array>, counts: array<string,int>, plan: array}
      */
-    public function plan(string $businessId, array $rows): array
+    public function plan(string $businessId, array $rows, bool $lock = false): array
     {
         $categories = MenuCategory::query()->where('business_id', $businessId)->whereNull('archived_at')->get(['id', 'name'])
             ->keyBy(fn ($c) => mb_strtolower($c->name));
-        $items = MenuItem::query()->where('business_id', $businessId)->with('variants')->get()->keyBy('id');
+        $items = MenuItem::query()->where('business_id', $businessId)->with('variants')
+            ->when($lock, fn ($q) => $q->lockForUpdate())->get()->keyBy('id');
 
         $report = [];
         $itemState = [];   // key => ['id'|null, 'fields' => [...], 'first_line']
@@ -129,6 +130,10 @@ class MenuCsvService
                 $existing = preg_match('/^[0-9a-f-]{36}$/i', $r['item_id']) ? $items->get(strtolower($r['item_id'])) : null;
                 if (! $existing) {
                     $errors[] = 'item_id is not an item of this business.';
+                } elseif ($existing->archived_at) {
+                    // Aegis M10c L4: an archived item is never edited by import.
+                    $errors[] = 'Item is archived.';
+                    $existing = null;
                 }
             }
 

@@ -8,6 +8,7 @@ use App\Modules\Business\Business;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 
 /** Menu CSV export / import (docs/m10c-spec.md §c6). */
 class MenuCsvController
@@ -30,7 +31,7 @@ class MenuCsvController
         $data = $request->validate([
             'business_id' => ['required', 'uuid'],
             'mode' => ['required', 'in:preview,apply'],
-            'file' => ['required', 'file'],
+            'file' => ['required', 'file', 'max:1024'],
         ]);
         $business = Business::query()->find($data['business_id']) ?? throw new RuleViolation('business_not_found', 'Business not found.', 404);
         $this->scope->authorizeManage($request->user(), $business->id);
@@ -45,10 +46,17 @@ class MenuCsvController
             throw new RuleViolation('csv_invalid', 'Upload a .csv file.');
         }
 
-        $result = $this->csv->plan($business->id, $this->csv->parse((string) file_get_contents($file->getRealPath())));
+        $rows = $this->csv->parse((string) file_get_contents($file->getRealPath()));
         $applied = null;
         if ($data['mode'] === 'apply') {
-            $applied = $this->csv->apply($business, $result);
+            // Aegis M10c L5: checks and writes see the same menu (items locked for the whole transaction).
+            [$result, $applied] = DB::connection('tenant')->transaction(function () use ($business, $rows) {
+                $result = $this->csv->plan($business->id, $rows, true);
+
+                return [$result, $this->csv->apply($business, $result)];
+            });
+        } else {
+            $result = $this->csv->plan($business->id, $rows);
         }
 
         return ApiResponse::ok([

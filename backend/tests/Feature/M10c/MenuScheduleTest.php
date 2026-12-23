@@ -67,9 +67,10 @@ it('hides an unscheduled item from the QR menu and refuses a QR order for it', f
 
 it('checks offline sync lines at occurred_at, not server now', function () {
     ($this->put)([($this->row)('14:00', '14:30')])->assertOk();
-    $device = ($this->req)('cashier', 'POST', '/sync/devices', ['branch_id' => $this->main->id, 'name' => 'Till 1'])->assertCreated()->json('data.device_id');
     $uid = ($this->in)(fn () => DB::connection('tenant')->table('users')->where('email', "cashier@{$this->tenant->slug}.test")->value('id'));
-    $push = function (Carbon $at) use ($uid, $device) {
+    // A fresh device per push: a second push from one device would sit before its last sync (backdating floor).
+    $push = function (Carbon $at, ?string $device = null) use ($uid) {
+        $device ??= ($this->req)('cashier', 'POST', '/sync/devices', ['branch_id' => $this->main->id, 'name' => 'Till '.Str::random(4)])->assertCreated()->json('data.device_id');
         $c = (string) Str::uuid();
         $ev = fn (string $type, array $p) => ['event_uuid' => (string) Str::uuid(), 'event_type' => $type, 'occurred_at' => $at->toIso8601String(), 'user_id' => $uid, 'payload' => $p];
         $r = ($this->req)('cashier', 'POST', '/sync/push', ['device_id' => $device, 'events' => [
@@ -78,8 +79,9 @@ it('checks offline sync lines at occurred_at, not server now', function () {
                 'variant_id' => $this->ids['tea'], 'quantity' => 1, 'unit_price' => '250.00']),
         ]])->assertOk();
 
-        return [$c, $r->json('data')];
+        return [$c, $r->json('data'), $device];
     };
+    $this->push = $push;
     $lines = fn (string $c) => ($this->in)(fn () => DB::connection('tenant')->table('order_lines')
         ->join('orders', 'orders.id', '=', 'order_lines.order_id')->where('orders.client_order_id', $c)->count());
 
@@ -87,6 +89,44 @@ it('checks offline sync lines at occurred_at, not server now', function () {
     expect($lines($c1))->toBe(1);
     [$c2, $res] = $push(Carbon::parse('2026-12-25 14:45', 'Asia/Colombo'));
     expect($lines($c2))->toBe(0)->and(json_encode($res))->toContain('item_not_scheduled');
+});
+
+it('sends a line backdated before the device last sync or the shift start to the conflict queue', function () {
+    ($this->put)([($this->row)('14:00', '14:30')])->assertOk();
+    $uid = ($this->in)(fn () => DB::connection('tenant')->table('users')->where('email', "cashier@{$this->tenant->slug}.test")->value('id'));
+    $device = ($this->req)('cashier', 'POST', '/sync/devices', ['branch_id' => $this->main->id, 'name' => 'Till 9'])->assertCreated()->json('data.device_id');
+    $push = function (Carbon $at) use ($uid, &$device) {
+        $c = (string) Str::uuid();
+        $ev = fn (string $type, array $p) => ['event_uuid' => (string) Str::uuid(), 'event_type' => $type, 'occurred_at' => $at->toIso8601String(), 'user_id' => $uid, 'payload' => $p];
+        $r = ($this->req)('cashier', 'POST', '/sync/push', ['device_id' => $device, 'events' => [
+            $ev('order.created', ['client_order_id' => $c, 'branch_id' => $this->main->id, 'order_type' => 'takeaway', 'tax_total' => '0.00', 'grand_total' => '0.00']),
+            $ev('order.item_added', ['client_order_id' => $c, 'client_line_id' => (string) Str::uuid(), 'menu_item_id' => $this->ids['teaItem'],
+                'variant_id' => $this->ids['tea'], 'quantity' => 1, 'unit_price' => '250.00']),
+        ]])->assertOk();
+        app('auth')->forgetGuards();
+
+        return [$c, $r->json('data.results.1')];
+    };
+    $lines = fn (string $c) => ($this->in)(fn () => DB::connection('tenant')->table('order_lines')
+        ->join('orders', 'orders.id', '=', 'order_lines.order_id')->where('orders.client_order_id', $c)->count());
+
+    // After the floor and inside the window: accepted (server now 15:00 is outside).
+    [$c1, $r1] = $push(Carbon::parse('2026-12-25 14:10', 'Asia/Colombo'));
+    expect($r1['status'])->toBe('accepted')->and($lines($c1))->toBe(1);
+
+    // Before the device's last sync (15:00, set by the push above): conflict, line not added.
+    [$c2, $r2] = $push(Carbon::parse('2026-12-25 14:20', 'Asia/Colombo'));
+    expect($r2['status'])->toBe('conflict')->and($r2['conflict']['conflict_type'])->toBe('occurred_at_backdated')->and($lines($c2))->toBe(0);
+    expect(($this->in)(fn () => DB::connection('tenant')->table('offline_sync_conflicts')->where('conflict_type', 'occurred_at_backdated')->where('resolution_status', 'open')->count()))->toBe(1);
+
+    // Before the open shift start, on a device that never synced: conflict.
+    ($this->in)(fn () => DB::connection('tenant')->table('shifts')->where('user_id', $uid)->where('status', 'open')
+        ->update(['opened_at' => Carbon::parse('2026-12-25 14:05', 'Asia/Colombo')]));
+    $fresh = ($this->req)('cashier', 'POST', '/sync/devices', ['branch_id' => $this->main->id, 'name' => 'Till 10'])->assertCreated()->json('data.device_id');
+    app('auth')->forgetGuards();
+    $device = $fresh; // the closure holds $device by reference
+    [$c3, $r3] = $push(Carbon::parse('2026-12-25 14:00', 'Asia/Colombo'));
+    expect($r3['status'])->toBe('conflict')->and($r3['conflict']['server_version']['shift_opened_at'])->not->toBeNull()->and($lines($c3))->toBe(0);
 });
 
 it('validates the schedule list, limits it to menu managers, and audits the change', function () {

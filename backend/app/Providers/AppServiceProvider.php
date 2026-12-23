@@ -44,7 +44,7 @@ class AppServiceProvider extends ServiceProvider
         Auth::viaRequest('platform-token', new PlatformGuard);
         // Own counter so the group's throttle:120,1 cannot use up the import budget (M10c c6).
         RateLimiter::for('menu-import', fn (Request $request) => Limit::perMinute(20)->by(implode('|', [
-            'menu-import', $request->header('X-Tenant', $request->getHost()), $request->user()?->id ?? $request->ip(),
+            'menu-import', app(TenantManager::class)->current()?->getKey() ?? 'no-tenant', $request->user()?->id ?? $request->ip(),
         ])));
 
         RateLimiter::for('platform-login', function (Request $request) {

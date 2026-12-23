@@ -111,7 +111,8 @@ it('rejects an item_id of another business, unknown ids, unknown categories and 
 });
 
 it('refuses files over 1 MB or 2,000 rows, and a wrong header', function () {
-    ($this->import)($this->head.str_repeat(',Kottu,X,'.str_repeat('a', 200).",,1,,\r\n", 6000))->assertUnprocessable()->assertJsonPath('error.code', 'csv_too_large');
+    ($this->import)($this->head.str_repeat(',Kottu,X,'.str_repeat('a', 200).",,1,,\r\n", 6000))->assertUnprocessable()
+        ->assertJsonValidationErrors(['file'], 'error.details'); // Aegis L2: refused by validation (max:1024)
     $rows = '';
     for ($i = 0; $i < 2001; $i++) {
         $rows .= ",Kottu,Item {$i},,,1,,\r\n";
@@ -142,4 +143,21 @@ it('gives import its own rate limit, not shared with ordinary menu requests', fu
     ($this->import)($this->head)->assertOk();
     app('auth')->forgetGuards();
     ($this->import)($this->head)->assertOk();
+});
+
+it('rejects a row that references an archived item', function () {
+    $csv = ($this->export)()->getContent();
+    $id = ($this->in)(fn () => DB::connection('tenant')->table('menu_items')->where('name', 'Chicken Kottu')->value('id'));
+    ($this->in)(fn () => DB::connection('tenant')->table('menu_items')->where('id', $id)->update(['archived_at' => now()]));
+    $rows = collect(($this->import)($csv)->assertOk()->json('data.rows'))->where('item_id', null)->filter(fn ($r) => $r['messages'] === ['Item is archived.']);
+    expect($rows)->not->toBeEmpty();
+    ($this->import)($csv, 'apply')->assertUnprocessable()->assertJsonPath('error.code', 'csv_has_errors');
+});
+
+it('keys the import limiter on the resolved tenant and user', function () {
+    for ($i = 0; $i < 20; $i++) {
+        ($this->import)($this->head)->assertOk();
+        app('auth')->forgetGuards();
+    }
+    ($this->import)($this->head)->assertStatus(429);
 });
