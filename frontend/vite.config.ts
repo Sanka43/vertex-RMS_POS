@@ -33,7 +33,23 @@ self.addEventListener('fetch', (e) => {
   }
 }
 
+/** M10b: in dev, /q/<token> opens the public QR entry (qr.html), not the staff app. */
+function qrDevEntry(): Plugin {
+  return {
+    name: 'rms-qr-entry',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        if (req.url && /^\/q\/[^/?#]+/.test(req.url)) req.url = '/qr.html'
+        next()
+      })
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), serviceWorker()],
+  plugins: [react(), tailwindcss(), serviceWorker(), qrDevEntry()],
   server: { port: 5173, proxy: { '/api': 'http://127.0.0.1:8000' } },
+  // M10b §10: the customer QR page is its own entry (dist/assets/qr-*.js) with no auth/admin/POS code.
+  build: { manifest: true, rollupOptions: { input: { main: 'index.html', qr: 'qr.html' } } },
 })

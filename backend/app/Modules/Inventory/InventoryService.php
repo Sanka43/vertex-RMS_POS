@@ -60,7 +60,7 @@ class InventoryService
         $rows = self::db()->table('order_lines as l')
             ->join('menu_item_stock_links as k', 'k.menu_item_id', '=', 'l.menu_item_id')
             ->join('inventory_items as i', 'i.id', '=', 'k.inventory_item_id')
-            ->where('l.order_id', $order->id)->whereNull('l.voided_at')->where('i.status', 'active')
+            ->where('l.order_id', $order->id)->whereNull('l.voided_at')->whereNull('l.deleted_at')->whereNotNull('l.approved_at')->where('i.status', 'active')
             ->get(['k.inventory_item_id', 'l.quantity', 'k.quantity_per_sale']);
 
         $totals = [];

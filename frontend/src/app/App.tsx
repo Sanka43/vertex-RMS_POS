@@ -33,6 +33,7 @@ const OfflineSale = lazy(() => import('../features/pos/offline/OfflineSale'))
 const CustomersPage = lazy(() => import('../features/customers/CustomersPage'))
 const CustomerDetailPage = lazy(() => import('../features/customers/CustomerDetailPage'))
 const ReportsPage = lazy(() => import('../features/reports/ReportsPage'))
+const TableCodesPage = lazy(() => import('../features/admin/TableCodesPage'))
 const PlatformApp = lazy(() => import('../features/platform/PlatformApp'))
 
 function NotBuilt({ name }: { name: string }) {
@@ -73,6 +74,7 @@ export default function App() {
             <Route path="inventory/adjust" element={<Guard permission="inventory.adjust"><InventoryGate><AdjustPage /></InventoryGate></Guard>} />
             <Route path="sync-conflicts" element={<Guard permission="sync.conflicts.manage"><ConflictsPage /></Guard>} />
             <Route path="cash-drawers" element={<Guard permission="branches.manage"><CashDrawersPage /></Guard>} />
+            <Route path="qr" element={<Guard permission="qr.manage" module="qr"><TableCodesPage /></Guard>} />
             <Route path="audit" element={<Guard permission="audit.view"><AuditLogPage /></Guard>} />
             <Route path="customers" element={<Guard permission="customers.view" module="customers"><CustomersPage /></Guard>} />
             <Route path="customers/:customerId" element={<Guard permission="customers.view" module="customers"><CustomerDetailPage /></Guard>} />

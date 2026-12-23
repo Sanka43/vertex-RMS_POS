@@ -23,3 +23,6 @@ Schedule::command('rms:backup:prune')->dailyAt('20:30') // UTC: 02:00 in Sri Lan
     ->withoutOverlapping(120)->onFailure($logFailure('rms:backup:prune'));
 Schedule::command('rms:platform:tokens:purge')->dailyAt('20:45')
     ->withoutOverlapping(30)->onFailure($logFailure('rms:platform:tokens:purge'));
+
+// M10b: pending QR lines expire after 30 minutes (docs/m10b-ui.md §6).
+Schedule::command('rms:qr:expire')->everyMinute()->withoutOverlapping(5)->onFailure($logFailure('rms:qr:expire'));

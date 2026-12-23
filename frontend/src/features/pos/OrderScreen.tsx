@@ -11,6 +11,8 @@ import CustomerChip from '../customers/CustomerChip'
 import PayModal from './PayModal'
 import { HoldModal, MergeModal, MoveLinesModal, TransferModal } from './OrderMoves'
 import { ReasonField } from './ReasonField'
+import { QrWaitingGroup } from './qr/QrInbox'
+import { useModule } from '../../shared/modules'
 import { cents, formatTime, newKey, orderGoneMessage, fromCents, ORDER_STATUS, orderTypeText, posErrorText, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
 
 type TrayLine = {
@@ -32,6 +34,8 @@ export default function OrderScreen() {
   const can = useBranchCan(branchId)
   const navigate = useNavigate()
   const canManage = can('orders.manage')
+  const qrStaff = useModule('qr') && can('qr.approve')
+  const [qrClose, setQrClose] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null })
 
   const loaded = useLoad(useCallback(() => api<Order>(`/branches/${branchId}/orders/${orderId}`), [branchId, orderId]))
   // Local copy: every write response that returns the order replaces it.
@@ -74,7 +78,7 @@ export default function OrderScreen() {
   const [tab, setTab] = useState<'menu' | 'order'>('menu')
   const [picking, setPicking] = useState<BranchMenuItem | null>(null)
   const [lineSheet, setLineSheet] = useState<OrderLine | null>(null)
-  const [modal, setModal] = useState<null | 'discount' | 'cancel' | 'reopen' | 'bill' | 'pay' | 'details' | 'hold' | 'transfer' | 'merge' | 'move' | { voidLine: OrderLine } | { lineDiscount: OrderLine }>(null)
+  const [modal, setModal] = useState<null | 'discount' | 'cancel' | 'reopen' | 'bill' | 'pay' | 'details' | 'hold' | 'transfer' | 'merge' | 'move' | 'qrClose' | { voidLine: OrderLine } | { lineDiscount: OrderLine }>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [showVoided, setShowVoided] = useState(false)
   // After issuing a bill, open Pay once the reloaded order carries the bill.
@@ -261,6 +265,7 @@ export default function OrderScreen() {
                     {editable && order.order_type === 'dine_in' && <MenuItem label="Transfer table" online={online} onClick={() => setModal('transfer')} />}
                     {editable && can('orders.cancel') && <MenuItem label="Merge orders" online={online} disabled={held} onClick={() => setModal('merge')} />}
                     {editable && <MenuItem label="Move items" online={online} disabled={held || live.length < 2} onClick={() => setModal('move')} />}
+                    {qrStaff && order.order_type === 'dine_in' && order.table && <MenuItem label="Close QR session" online={online} onClick={() => setModal('qrClose')} />}
                     {can('orders.cancel') && <button className="block w-full px-4 py-2.5 text-left text-red-700 hover:bg-slate-100" onClick={() => setModal('cancel')}>Cancel order</button>}
                     <button className="block w-full px-4 py-2.5 text-left hover:bg-slate-100" onClick={() => { reload(); refreshMenu() }}>Refresh</button>
                   </div>
@@ -277,6 +282,8 @@ export default function OrderScreen() {
             {canManage && <Button size="lg" disabled={resuming || busy} onClick={() => void resume()}>{resuming ? 'Resuming…' : 'Resume'}</Button>}
           </div>
         )}
+
+        {qrStaff && isOpen && <QrWaitingGroup branchId={branchId} orderId={order.id} online={online} onChanged={reload} />}
 
         {kitchenNote && (
           <div role="status" className="flex items-start justify-between gap-2 border-b border-green-200 bg-green-50 p-3 text-sm text-green-800">
@@ -425,6 +432,19 @@ export default function OrderScreen() {
             <Button size="lg" variant="secondary" disabled={kSending} onClick={() => { setLeaveAsk(false); blocker.proceed?.() }}>Leave unsent</Button>
           </div>
         </Modal>
+      )}
+      {modal === 'qrClose' && (
+        <ConfirmModal title="Close QR session" confirmLabel="Close session" busy={qrClose.busy} error={qrClose.error}
+          body="Guests at this table can no longer order or call staff from their phones. They need to scan the code again to start a new session."
+          onClose={() => { setModal(null); setQrClose({ busy: false, error: null }) }}
+          onConfirm={async () => {
+            setQrClose({ busy: true, error: null })
+            try {
+              const r = await api<{ closed: number }>(`/branches/${branchId}/orders/${order.id}/qr-session/close`, { method: 'POST' })
+              setModal(null); setQrClose({ busy: false, error: null })
+              setKitchenNote(r.closed ? 'QR session closed.' : 'No open QR session on this table.')
+            } catch (e) { setQrClose({ busy: false, error: e instanceof ApiError ? posErrorText(e) : 'Could not close the session.' }) }
+          }} />
       )}
       {modal === 'hold' && <HoldModal branchId={branchId} order={order} onClose={() => setModal(null)} onConflict={onMoveConflict} onDone={(res) => { setOrder(res); setModal(null) }} />}
       {modal === 'transfer' && (

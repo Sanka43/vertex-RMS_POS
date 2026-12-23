@@ -28,6 +28,7 @@ use App\Modules\Pos\PaymentController;
 use App\Modules\Pos\ReceiptController;
 use App\Modules\Pos\RefundController;
 use App\Modules\Pos\ShiftController;
+use App\Modules\Qr\QrController;
 use App\Modules\Reports\DashboardController;
 use App\Modules\Reports\ReportController;
 use App\Modules\Sync\SyncController;
@@ -240,6 +241,25 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
             Route::get('/branches/{branch}/stock/movements', [InventoryController::class, 'movements'])->middleware('permission:inventory.view')->whereUuid($b);
             Route::get('/branches/{branch}/stock/low', [InventoryController::class, 'low'])->middleware('permission:inventory.view')->whereUuid($b);
             Route::get('/branches/{branch}/stock/summary', [InventoryController::class, 'summary'])->middleware('permission:inventory.view')->whereUuid($b);
+        });
+
+        // M10b QR table ordering, staff side (docs/m10b-ui.md §6). Branch scope is checked in QrController.
+        Route::middleware('module:qr')->group(function () use ($b) {
+            Route::get('/branches/{branch}/qr/settings', [QrController::class, 'settings'])->middleware('permission:qr.manage')->whereUuid($b);
+            Route::patch('/branches/{branch}/qr/settings', [QrController::class, 'updateSettings'])->middleware('permission:qr.manage')->whereUuid($b);
+            Route::get('/branches/{branch}/qr/tokens', [QrController::class, 'tokens'])->middleware('permission:qr.manage')->whereUuid($b);
+            Route::post('/branches/{branch}/qr/tokens', [QrController::class, 'store'])->middleware('permission:qr.manage')->whereUuid($b);
+            Route::post('/branches/{branch}/qr/tokens/{token}/rotate', [QrController::class, 'rotate'])->middleware('permission:qr.manage')->whereUuid([$b, 'token']);
+            Route::post('/branches/{branch}/qr/tokens/{token}/deactivate', [QrController::class, 'deactivate'])->middleware('permission:qr.manage')->whereUuid([$b, 'token']);
+            Route::get('/branches/{branch}/qr/inbox', [QrController::class, 'inbox'])->middleware('permission:qr.approve')->whereUuid($b);
+            Route::post('/branches/{branch}/qr/inbox/{line}/approve', [QrController::class, 'approveLine'])->middleware('permission:qr.approve')->whereUuid([$b, 'line']);
+            Route::post('/branches/{branch}/qr/inbox/{line}/reject', [QrController::class, 'rejectLine'])->middleware('permission:qr.approve')->whereUuid([$b, 'line']);
+            Route::post('/branches/{branch}/qr-orders/{qrOrder}/approve', [QrController::class, 'approve'])->middleware('permission:qr.approve')->whereUuid([$b, 'qrOrder']);
+            Route::post('/branches/{branch}/qr-orders/{qrOrder}/reject', [QrController::class, 'reject'])->middleware('permission:qr.approve')->whereUuid([$b, 'qrOrder']);
+            Route::get('/branches/{branch}/qr/requests', [QrController::class, 'requests'])->middleware('permission:qr.approve')->whereUuid($b);
+            Route::post('/branches/{branch}/qr/requests/{serviceRequest}/acknowledge', [QrController::class, 'acknowledge'])->middleware('permission:qr.approve')->whereUuid([$b, 'serviceRequest']);
+            Route::post('/branches/{branch}/qr/requests/{serviceRequest}/dismiss', [QrController::class, 'dismiss'])->middleware('permission:qr.approve')->whereUuid([$b, 'serviceRequest']);
+            Route::post('/branches/{branch}/orders/{order}/qr-session/close', [QrController::class, 'closeSessions'])->middleware('permission:qr.approve')->whereUuid([$b, 'order']);
         });
 
         // M8 customers (docs/m8-spec.md). Business is resolved from the caller's grants in CustomerController.

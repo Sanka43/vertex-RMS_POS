@@ -8,6 +8,8 @@ import { problemLabel } from './offline/sync'
 import ReviewModal from './offline/ReviewModal'
 import ParkedButton from './ParkedDrawer'
 import ShiftPill from './shift/ShiftPill'
+import QrInboxButton from './qr/QrInbox'
+import { useModule } from '../../shared/modules'
 import { useBranchCan } from './posShared'
 
 const ADMIN_PERMS = ['branches.view', 'menu.view', 'tables.view', 'users.view', 'audit.view']
@@ -19,6 +21,7 @@ export default function PosLayout() {
   const sync = useOfflineSync()
   const [reviewing, setReviewing] = useState(false)
   const canAt = useBranchCan(branchId)
+  const qrOn = useModule('qr')
 
   useEffect(() => { if (branchId) localStorage.setItem(BRANCH_KEY, branchId) }, [branchId])
 
@@ -43,6 +46,7 @@ export default function PosLayout() {
           <NavLink to={`/pos/offline${q}`} className={pill}>Offline sale</NavLink>
         </nav>
         <div className="flex items-center gap-3 text-sm">
+          {branchId && qrOn && canAt('qr.approve') && <QrInboxButton key={`qr-${branchId}`} branchId={branchId} online={sync.online} canApprove />}
           {branchId && canAt('orders.manage') && <ParkedButton key={branchId} branchId={branchId} />}
           {branchId && canAt('pos.shift') && <ShiftPill key={branchId} branchId={branchId} online={sync.online} canManageDrawers={canAt('branches.manage')} />}
           <span role="status" aria-live="polite" className="flex items-center gap-2">

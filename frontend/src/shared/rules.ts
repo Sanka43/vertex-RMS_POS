@@ -59,6 +59,16 @@ const MESSAGES: Record<string, string> = {
   order_not_mergeable: 'Only open orders with no payments or bill can be merged.',
   ticket_split: 'Some picked items share a kitchen ticket with items you did not pick. Pick them together.',
   move_all_lines: 'You picked every item. Use Merge orders to move the whole order.',
+  // M10b QR (docs/m10b-ui.md §6)
+  qr_lines_already_handled: 'Someone else already handled this order.',
+  qr_order_expired: 'This order timed out. Ask the table to send it again.',
+  qr_session_closed: "This table's QR session is already closed.",
+  qr_token_not_found: 'That code no longer exists. Refresh the list.',
+  qr_token_inactive: 'That code is already turned off. Refresh the list.',
+  qr_token_exists: 'This table already has a code. Rotate it to make a new one.',
+  qr_order_not_found: 'That QR order is gone. Refresh the inbox.',
+  qr_request_not_found: 'That request is gone.',
+  qr_request_already_handled: 'Someone else is handling it.',
   max_select_exceeds_options: 'Max choices is more than the number of active options. Lower max choices or add options.',
 }
 

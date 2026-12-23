@@ -35,9 +35,9 @@ class KitchenService
      *
      * @return array{send_batch_id:?string, ticket_number:?int, tickets:Collection, lines:Collection}|null
      */
-    public function send(Branch $branch, Order $order, User $user, string $priority = 'normal'): ?array
+    public function send(Branch $branch, Order $order, ?User $user, string $priority = 'normal'): ?array
     {
-        $lines = OrderLine::query()->where('order_id', $order->id)->whereNull('voided_at')->where('kitchen_status', 'pending')
+        $lines = OrderLine::query()->where('order_id', $order->id)->whereNull('voided_at')->whereNotNull('approved_at')->where('kitchen_status', 'pending')
             ->with('modifiers')->orderBy('created_at')->orderBy('id')->lockForUpdate()->get();
         if ($lines->isEmpty()) {
             return null;
@@ -70,7 +70,7 @@ class KitchenService
                     'business_id' => $order->business_id, 'branch_id' => $branch->id, 'order_id' => $order->id, 'station_id' => $stationId,
                     'send_batch_id' => $batch, 'ticket_number' => $number, 'business_date' => $date,
                     'status' => 'new', 'priority' => $priority, 'order_number' => $order->order_number, 'order_type' => $order->order_type,
-                    'table_code' => $order->table?->code, 'note' => $order->note, 'sent_by' => $user->id, 'received_at' => $now,
+                    'table_code' => $order->table?->code, 'note' => $order->note, 'sent_by' => $user?->id, 'received_at' => $now,
                 ]);
                 foreach ($group as $line) {
                     KitchenTicketItem::create([
@@ -172,11 +172,11 @@ class KitchenService
         $this->move($branch, $ticket, $item, $to, $dir > 0 ? 'bumped' : 'recalled', $user);
     }
 
-    public function event(KitchenTicket $ticket, ?KitchenTicketItem $item, string $type, ?string $from, ?string $to, User $user): void
+    public function event(KitchenTicket $ticket, ?KitchenTicketItem $item, string $type, ?string $from, ?string $to, ?User $user): void
     {
         DB::connection('tenant')->table('kitchen_ticket_events')->insert([
             'id' => (string) Str::uuid7(), 'ticket_id' => $ticket->id, 'ticket_item_id' => $item?->id, 'event_type' => $type,
-            'from_status' => $from, 'to_status' => $to, 'user_id' => $user->id, 'created_at' => now(),
+            'from_status' => $from, 'to_status' => $to, 'user_id' => $user?->id, 'created_at' => now(),
         ]);
     }
 

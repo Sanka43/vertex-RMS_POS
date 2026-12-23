@@ -160,3 +160,37 @@ export function useKitchenChannel(branchId: string, handlers: KitchenHandlers, o
   const mode: ChannelMode = socketUp ? 'live' : !polling ? 'connecting' : pollFails >= 3 ? 'offline' : 'polling'
   return { mode, denied, lastUpdate, markServerTime }
 }
+
+export type QrEventName = 'qr.order.submitted' | 'qr.request.created'
+
+/**
+ * M10b: QR hints on the branch kitchen channel (ids only: callers refetch). Returns true while the socket
+ * is subscribed, so callers can relax their fallback polling. Uses stopListening, not leave, so the kitchen
+ * listeners on the same channel keep working.
+ */
+export function useQrEvents(branchId: string, onEvent: (name: QrEventName, payload: Record<string, unknown>) => void) {
+  const { me } = useAuth()
+  const tenantId = me?.tenant.id
+  const ref = useRef(onEvent)
+  useEffect(() => { ref.current = onEvent })
+  const [live, setLive] = useState(false)
+  useEffect(() => {
+    const e = branchId && tenantId ? getEcho() : null
+    if (!e) return
+    const channel = e.private(`tenant.${tenantId}.branch.${branchId}.kitchen`)
+    const conn = (e.connector as unknown as { pusher: { connection: PusherConnection } }).pusher.connection
+    const onState = ({ current }: { current: string }) => { if (current !== 'connected') setLive(false) }
+    conn.bind('state_change', onState)
+    channel.subscribed(() => setLive(conn.state === 'connected'))
+    channel.error(() => setLive(false))
+    const names: QrEventName[] = ['qr.order.submitted', 'qr.request.created']
+    const fns = names.map((n) => [n, (p: Record<string, unknown>) => ref.current(n, p)] as const)
+    for (const [n, f] of fns) channel.listen(`.${n}`, f)
+    return () => {
+      conn.unbind('state_change', onState)
+      for (const [n, f] of fns) channel.stopListening(`.${n}`, f)
+      setLive(false)
+    }
+  }, [branchId, tenantId])
+  return live
+}

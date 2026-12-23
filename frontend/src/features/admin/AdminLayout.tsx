@@ -19,6 +19,7 @@ const links: NavItem[] = [
   { to: '/admin/menu', label: 'Menu', permission: 'menu.view' },
   { to: '/admin/branch-menu', label: 'Branch menu', permission: 'menu.view' },
   { to: '/admin/tables', label: 'Floors & tables', permission: 'tables.view' },
+  { to: '/admin/qr', label: 'QR codes', permission: 'qr.manage', module: 'qr' },
   { to: '/admin/cash-drawers', label: 'Cash drawers', permission: 'branches.manage' },
   { to: '/admin/users', label: 'Staff', permission: 'users.view' },
   { to: '/admin/inventory', label: 'Stock', permission: 'inventory.view', module: 'inventory' },

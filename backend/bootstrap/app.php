@@ -6,6 +6,8 @@ use App\Core\Http\AssignRequestId;
 use App\Core\Licensing\RequireModule;
 use App\Core\Platform\RequirePlatformPermission;
 use App\Core\Tenant\ResolveTenant;
+use App\Modules\Qr\GuardPublicQr;
+use App\Modules\Qr\PublicQrController;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
@@ -13,6 +15,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -24,6 +27,17 @@ return Application::configure(basePath: dirname(__DIR__))
         apiPrefix: 'api/v1',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
+        // M10b public QR routes (docs/m10b-security.md): no Sanctum, tenant first, then the QR guard.
+        then: function () {
+            Route::prefix('api/public/qr')->middleware(['api', 'tenant', GuardPublicQr::class])
+                ->group(function () {
+                    $c = PublicQrController::class;
+                    Route::get('/session/orders', [$c, 'status']);
+                    Route::post('/session/requests', [$c, 'request']);
+                    Route::get('/{token}', [$c, 'scan'])->where('token', '[^/]+');
+                    Route::post('/{token}/orders', [$c, 'submit'])->where('token', '[^/]+');
+                });
+        },
     )
     // M5: POST /api/v1/broadcasting/auth, tenant first (X-Tenant), then the Sanctum token.
     ->withBroadcasting(__DIR__.'/../routes/channels.php', ['prefix' => 'api/v1', 'middleware' => ['api', 'tenant', 'auth:sanctum']])

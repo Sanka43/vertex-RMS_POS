@@ -4,6 +4,8 @@ return [
     // Tenant databases and roles are named <prefix><32 hex chars of the tenant UUID>.
     'tenant_prefix' => env('RMS_TENANT_PREFIX', 'rms_t_'),
     'tenant_header' => 'X-Tenant',
+    // M10b: extra origins allowed on public QR writes besides APP_URL and verified tenant domains (comma-separated).
+    'qr_allowed_origins' => array_values(array_filter(array_map('trim', explode(',', (string) env('QR_ALLOWED_ORIGINS', ''))))),
     'default_plan' => env('RMS_DEFAULT_PLAN', 'standard'),
     'default_country' => 'LK',
     'default_currency' => 'LKR',

@@ -93,7 +93,7 @@ final class ReportQueries
                    coalesce(sum(bl.discount_amount), 0) AS discounts, coalesce(sum(bl.net_amount), 0) AS net,
                    coalesce(sum(bl.total_amount), 0) AS total
             FROM orders o
-            JOIN order_lines ol ON ol.order_id = o.id
+            JOIN order_lines ol ON ol.order_id = o.id AND ol.deleted_at IS NULL AND ol.approved_at IS NOT NULL
             JOIN menu_items mi ON mi.id = ol.menu_item_id
             JOIN menu_categories mc ON mc.id = mi.category_id
             LEFT JOIN (bill_lines bl JOIN bills b ON b.id = bl.bill_id AND b.status <> 'void') ON bl.order_line_id = ol.id

@@ -56,6 +56,8 @@ jobs:
         run: bash deploy/ci/run.sh install
       - name: Sign in, order, WebSocket, payment
         run: bash deploy/ci/run.sh sell
+      - name: QR tokens stay out of the access log
+        run: bash deploy/ci/run.sh qrlog
       - name: Backup, verify, drill
         run: bash deploy/ci/run.sh backup
       - name: Upgrade to 1.1.0 with a new migration

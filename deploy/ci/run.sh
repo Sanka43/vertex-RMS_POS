@@ -208,6 +208,12 @@ step_restart() {
     both sale after-restart
 }
 
+# QR table tokens stay out of the web access log; /q/* serves qr.html, not the staff app.
+step_qrlog() {
+    say 'QR tokens never reach the access log'
+    bash "$root/deploy/ci/qr-log-check.sh" "https://$host" dc logs --no-color --since=2m web
+}
+
 # Never prints .env, `docker inspect` or `compose config`: they hold the secrets.
 step_logs() {
     dc ps -a || true
@@ -215,6 +221,6 @@ step_logs() {
 }
 
 case "$step" in
-    prepare | install | sell | backup | upgrade | rollback | restore | restart | logs) "step_$step" ;;
-    *) die 'Usage: run.sh prepare|install|sell|backup|upgrade|rollback|restore|restart|logs' ;;
+    prepare | install | sell | backup | upgrade | rollback | restore | restart | qrlog | logs) "step_$step" ;;
+    *) die 'Usage: run.sh prepare|install|sell|backup|upgrade|rollback|restore|restart|qrlog|logs' ;;
 esac

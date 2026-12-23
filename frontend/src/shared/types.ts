@@ -214,3 +214,14 @@ export type ShiftReport = Shift & {
 }
 
 export type MergeWarning = { code: string; order_id: string; order_number: string; message: string }
+
+// ---- M10b: QR table ordering, staff side (docs/m10b-ui.md §3–§4). Money is a string from the server.
+export type QrToken = {
+  id: string; table_id: string; table_code: string | null; active: boolean; created_at: string | null
+  deactivated_at: string | null; deactivated_reason: string | null
+  /** Plain token and URL: only in the generate/rotate response, shown once. */
+  token?: string; url?: string
+}
+export type QrInboxLine = { id: string; item_name: string; variant_name: string | null; quantity: number; modifiers: string[]; note: string | null; line_subtotal: string }
+export type QrInboxItem = { id: string; order_id: string; table_id: string; table_code: string | null; qr_session_id: string; created_at: string; expires_at: string; lines: QrInboxLine[]; total: string }
+export type ServiceRequest = { id: string; type: 'waiter' | 'bill'; status: string; table_id: string; table_code: string | null; created_at: string; handled_at: string | null; handled_by: string | null }

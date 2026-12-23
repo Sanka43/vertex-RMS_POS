@@ -10,6 +10,7 @@ use App\Modules\Business\TaxProfile;
 use App\Modules\Menu\BranchMenuPrice;
 use App\Modules\Menu\ItemVariant;
 use App\Modules\Menu\ModifierOption;
+use App\Modules\Qr\QrSessions;
 use App\Modules\Tables\DiningTable;
 use App\Modules\Users\User;
 use Brick\Math\BigDecimal;
@@ -138,6 +139,8 @@ class PosService
         if ($tableId === null) {
             return;
         }
+        // M10b §4: bill paid, cancel, transfer and merge all free the table, which ends its QR sessions.
+        QrSessions::closeForTable($tableId, 'table_released');
         $table = DiningTable::query()->lockForUpdate()->find($tableId);
         if ($table && $table->status === 'occupied') {
             $this->setTableStatus($table, 'available');
@@ -157,7 +160,7 @@ class PosService
      *
      * @return list<OrderLine>
      */
-    public function addLines(Branch $branch, Order $order, array $inputs, string $prefix = 'lines'): array
+    public function addLines(Branch $branch, Order $order, array $inputs, string $prefix = 'lines', array $attributes = []): array
     {
         $variantIds = array_values(array_unique(array_column($inputs, 'item_variant_id')));
         $variants = ItemVariant::query()->whereIn('id', $variantIds)
@@ -216,7 +219,7 @@ class PosService
                 'line_subtotal' => Money::str($lineSubtotal),
                 'tax_profile_ids' => $taxLinks->get($item->id, collect())->pluck('tax_profile_id')->values()->all(),
                 'note' => $input['note'] ?? null, 'added_by' => auth()->id(),
-            ]);
+            ] + $attributes);
             foreach ($chosen as $m) {
                 $line->modifiers()->create(['modifier_option_id' => $m['option']->id, 'group_name' => $m['group']->name,
                     'option_name' => $m['option']->name, 'price_delta' => $m['option']->price_delta, 'quantity' => 1]);
@@ -272,7 +275,8 @@ class PosService
 
     public function calculate(Branch $branch, Order $order): array
     {
-        $lines = $order->lines()->whereNull('voided_at')->get()->keyBy('id');
+        // M10b H5: QR lines waiting for approval are not on the total (rejected ones are soft-deleted).
+        $lines = $order->lines()->whereNull('voided_at')->whereNotNull('approved_at')->get()->keyBy('id');
         $result = $this->calculator->calculate(
             $lines->map(fn (OrderLine $l) => ['gross' => $l->line_subtotal, 'line_discount' => $l->line_discount_amount,
                 'tax_profile_ids' => $l->tax_profile_ids ?? []])->all(),
