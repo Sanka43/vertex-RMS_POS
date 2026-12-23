@@ -158,6 +158,7 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
             Route::patch('/branches/{branch}/floors/{floor}', [FloorController::class, 'update'])->whereUuid(['branch', 'floor']);
             Route::post('/branches/{branch}/floors/{floor}/archive', [FloorController::class, 'archive'])->whereUuid(['branch', 'floor']);
             Route::post('/branches/{branch}/floors/{floor}/restore', [FloorController::class, 'restore'])->whereUuid(['branch', 'floor']);
+            Route::put('/branches/{branch}/floors/{floor}/layout', [FloorController::class, 'layout'])->whereUuid(['branch', 'floor']); // M10c c5
 
             Route::post('/branches/{branch}/tables', [TableController::class, 'store'])->whereUuid('branch');
             Route::patch('/branches/{branch}/tables/{table}', [TableController::class, 'update'])->whereUuid(['branch', 'table']);

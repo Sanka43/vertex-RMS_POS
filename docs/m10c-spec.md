@@ -71,3 +71,25 @@ Detailed decisions are written at the start of each slice (same format), so they
 - **c3**: promotions computed server-side only; client price is never trusted. No stacking in this release: best single promotion per line.
 - **c4**: KOT is a browser print of an 80 mm ticket; no ESC/POS driver.
 - **c6**: CSV only (no Excel); formula-leading cells escaped on export.
+
+## c5. Floor plan editor (decisions, Atlas; done before c4 at Sanka's request)
+
+Spec §6.5 (`restaurant_tables`: pos_x, pos_y, width, height, shape). Scope: per-floor layout editor in admin, read-only live floor view in POS.
+
+**Schema (Forge)** — new tenant migration, nullable so existing tables keep working:
+- `restaurant_tables`: `pos_x`, `pos_y`, `width`, `height` (smallint, grid units, canvas 0–100 x 0–100, w/h 2–30), `shape` (`rect|round`, default `rect`), `rotation` (smallint, 0/90/180/270, default 0).
+- Tables with null `pos_x` = "unplaced"; the editor lists them in a side tray.
+
+**API (Forge)**
+- `GET /branches/{branch}/tables` and floors: add layout fields to the presenter.
+- `PUT /branches/{branch}/floors/{floor}/layout` — `permission:tables.manage`, `whereUuid`, branch scope check. Body `{ tables: [{id, pos_x, pos_y, width, height, shape, rotation}] }`, max 200. One DB transaction, all-or-nothing.
+- Rules (`RuleViolation`, 422): every id belongs to this branch + floor and is not archived (`table_not_on_floor`); in-bounds (`layout_out_of_bounds`); no two rectangles overlap (`layout_overlap`, bounding boxes, rotation 90/270 swaps w/h). Ids not sent are left unchanged.
+- One audit entry per save (`floor.layout_updated`, count of tables moved).
+- Tests in `tests/Feature/M10/`: happy path, foreign table, other branch, overlap, out of bounds, no permission, unplaced stays null.
+
+**UI (Pixel)**
+- Admin `features/tables`: "Layout" tab per floor. Grid canvas (snap to 1 unit), drag to move, handle to resize, buttons for shape/rotate, tray of unplaced tables, Save (one PUT) / Discard. Show server rule errors inline. Pointer events, works with touch (tablets).
+- POS: floor view renders the saved layout with live table status colours (existing status data); tap table = same action as today's table list. Falls back to the current list when a floor has no placed tables.
+- Through `shared/api.ts`; types in `shared/types.ts`. Works at 768 px wide.
+
+**Out of scope:** walls/decor objects, table combinations drawn on plan, multi-select drag.

@@ -5,6 +5,7 @@ import type { DiningTable, Floor, TableStatus } from '../../shared/types'
 import { Badge, Button, ConfirmModal, Field, FormError, Input, Modal, PageHeader, Pagination, Select, Status, type BadgeTone } from '../../shared/ui'
 import { useAuth } from '../../shared/use-auth'
 import { loadWaiters } from '../pos/posShared'
+import { LayoutEditor } from './FloorLayout'
 
 const STATUSES: { value: TableStatus; label: string; tone: BadgeTone; border: string }[] = [
   { value: 'available', label: 'Available', tone: 'green', border: 'border-l-emerald-500' },
@@ -24,6 +25,7 @@ export default function TablesPage() {
   const [floorId, setFloorId] = useState('')
   const [status, setStatus] = useState<TableStatus | ''>('')
   const [page, setPage] = useState(1)
+  const [view, setView] = useState<'list' | 'layout'>('list')
   const [floorModal, setFloorModal] = useState<Floor | 'new' | null>(null)
   const [tableModal, setTableModal] = useState<DiningTable | 'new' | null>(null)
   const archivedFlag = canManage && showArchived ? 1 : undefined
@@ -79,6 +81,14 @@ export default function TablesPage() {
             ))}
             {canManage && floor && <Button variant="secondary" className="ml-2 whitespace-nowrap" onClick={() => setFloorModal(floor)}>Edit floor</Button>}
           </div>
+          <div className="mb-3 flex gap-1 text-sm" role="tablist" aria-label="View">
+            {([['list', 'Tables'], ['layout', 'Layout']] as const).map(([v, label]) => (
+              <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)}
+                className={`rounded-md border px-3 py-1.5 ${view === v ? 'border-slate-900 bg-white font-medium' : 'border-transparent text-slate-600 hover:bg-slate-100'}`}>{label}</button>
+            ))}
+          </div>
+          {view === 'layout' && floor && <LayoutEditor key={`${branchId}:${floor.id}`} branchId={branchId} floorId={floor.id} floorName={floor.name} readOnly={!canManage || !!floor.archived_at} />}
+          {view === 'list' && <>
           <div className="mb-4 flex flex-wrap gap-1 text-sm" aria-label="Filter by status">
             {[{ value: '' as const, label: 'All' }, ...STATUSES].map((s) => (
               <button key={s.value} aria-pressed={status === s.value} onClick={() => { setStatus(s.value); setPage(1) }}
@@ -115,6 +125,7 @@ export default function TablesPage() {
             </ul>
           )}
           {tables.data && <Pagination page={page} total={tables.data.meta.total} perPage={tables.data.meta.per_page} onPage={setPage} />}
+          </>}
         </>
       )}
       {floorModal && <FloorModal branchId={branchId} floor={floorModal === 'new' ? null : floorModal} onClose={() => setFloorModal(null)} onSaved={afterFloorSave} />}

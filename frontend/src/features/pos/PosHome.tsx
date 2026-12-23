@@ -7,7 +7,15 @@ import type { Order, PosFloor, PosTable, UserRef } from '../../shared/types'
 import { useAuth } from '../../shared/use-auth'
 import { Badge, Button, Field, FormError, Input, Modal, MoneyInput, Select, Status, Textarea } from '../../shared/ui'
 import { formatTime, loadWaiters, minutesSince, newKey, ORDER_TYPE_LABEL, orderTypeText, ORDER_STATUS, shortNo, TABLE_BORDER, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
+import { FloorPlanView } from '../tables/FloorLayout'
+import { isPlaced } from '../tables/layoutGeometry'
 
+const PLAN_COLOUR = {
+  available: 'border-emerald-500 bg-emerald-50 text-emerald-900',
+  occupied: 'border-red-500 bg-red-50 text-red-900',
+  reserved: 'border-sky-500 bg-sky-50 text-sky-900',
+  out_of_service: 'border-slate-400 bg-slate-100 text-slate-600',
+} as const
 const TABLE_LABEL = { available: 'Available', occupied: 'Occupied', reserved: 'Reserved', out_of_service: 'Out of service' } as const
 
 export default function PosHome() {
@@ -16,6 +24,7 @@ export default function PosHome() {
   const canManage = can('orders.manage')
   const navigate = useNavigate()
   const [floorId, setFloorId] = useState('')
+  const [tableView, setTableView] = useState<'plan' | 'list'>('plan')
   const [updatedAt, setUpdatedAt] = useState<string | null>(null)
   const [newTable, setNewTable] = useState<PosTable | null>(null)
   const [takeaway, setTakeaway] = useState(false)
@@ -41,6 +50,7 @@ export default function PosHome() {
   const floors = tables.data ?? []
   const floor = floors.find((f) => f.id === floorId) ?? floors[0]
   const open = (id: string) => navigate(`/pos/orders/${id}${q}`)
+  const tapFor = (t: PosTable) => (t.open_order ? () => open(t.open_order?.id ?? '') : t.status === 'available' && canManage ? () => setNewTable(t) : undefined)
 
   return (
     <div>
@@ -68,11 +78,38 @@ export default function PosHome() {
       ) : !floor?.tables.length ? (
         <p className="rounded-md border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">No tables on this floor.</p>
       ) : (
+<>
+        {floor.tables.some(isPlaced) && (
+          <div className="mb-3 flex gap-1 text-sm" role="tablist" aria-label="Table view">
+            {([['plan', 'Floor plan'], ['list', 'List']] as const).map(([v, label]) => (
+              <button key={v} role="tab" aria-selected={tableView === v} onClick={() => setTableView(v)}
+                className={`rounded-md px-3 py-2 ${tableView === v ? 'bg-slate-200 font-medium' : 'text-slate-600 hover:bg-slate-100'}`}>{label}</button>
+            ))}
+          </div>
+        )}
+        {floor.tables.some(isPlaced) && tableView === 'plan' ? (
+          <>
+            <FloorPlanView tables={floor.tables} label={`Floor plan for ${floor.name}`} render={(t, style, round) => {
+              const order = t.open_order
+              const blocked = t.status === 'reserved' || t.status === 'out_of_service'
+              const tap = tapFor(t)
+              return (
+                <button key={t.id} style={style} disabled={!tap} onClick={tap}
+                  aria-label={`Table ${t.code}, ${TABLE_LABEL[t.status]}${order ? `, order ${shortNo(order.order_number)}, ${formatRs(order.grand_total)}` : ''}`}
+                  className={`flex flex-col items-center justify-center overflow-hidden border-2 p-0.5 text-center ${round ? 'rounded-full' : 'rounded-md'} ${PLAN_COLOUR[t.status]} ${blocked ? 'opacity-60' : 'hover:brightness-95'} disabled:cursor-default`}>
+                  <span className="truncate text-sm font-semibold">{t.code}</span>
+                  {order && <span className="truncate text-[10px] tabular-nums sm:text-xs">{formatRs(order.grand_total)}</span>}
+                </button>
+              )
+            }} />
+            {floor.tables.some((t) => !isPlaced(t)) && <p className="mt-2 text-xs text-slate-500">Some tables are not on the plan yet. Switch to List to see them.</p>}
+          </>
+        ) : (
         <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
           {floor.tables.map((t) => {
             const blocked = t.status === 'reserved' || t.status === 'out_of_service'
             const order = t.open_order
-            const tap = order ? () => open(order.id) : t.status === 'available' && canManage ? () => setNewTable(t) : undefined
+            const tap = tapFor(t)
             return (
               <li key={t.id}>
                 <button disabled={!tap} onClick={tap}
@@ -94,6 +131,8 @@ export default function PosHome() {
             )
           })}
         </ul>
+        )}
+        </>
       )}
 
       <section className="mt-6">

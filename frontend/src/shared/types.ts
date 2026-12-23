@@ -94,7 +94,13 @@ export type DiningTable = {
   status: TableStatus; sort_order: number; archived_at: string | null
   /** M10c c1: section waiter; new dine-in orders here default to them. */
   assigned_user?: UserRef | null
-}
+} & Partial<TableLayout>
+
+/** M10c c5: floor plan position in grid units (canvas 0–100), null pos_x = unplaced. */
+export type TableShape = 'rect' | 'round'
+export type TableRotation = 0 | 90 | 180 | 270
+export type TableLayout = { pos_x: number | null; pos_y: number | null; width: number | null; height: number | null; shape: TableShape; rotation: TableRotation }
+export type TableLayoutInput = { id: string; pos_x: number; pos_y: number; width: number; height: number; shape: TableShape; rotation: TableRotation }
 
 // ---- M4: POS (docs/m4-spec.md §5). Money is always a string from the server.
 export type UserRef = { id: string; name: string }
@@ -167,7 +173,7 @@ export type Receipt = {
   currency_code: string; footer: string | null
 }
 
-export type PosTable = { id: string; code: string; seats: number; status: TableStatus; assigned_user?: UserRef | null; open_order: { id: string; order_number: string; grand_total: string; opened_at: string } | null }
+export type PosTable = { id: string; code: string; seats: number; status: TableStatus; assigned_user?: UserRef | null; open_order: { id: string; order_number: string; grand_total: string; opened_at: string } | null } & Partial<TableLayout>
 export type PosFloor = { id: string; name: string; tables: PosTable[] }
 
 // M5 kitchen display (docs/m5-spec.md §5.1–5.3)

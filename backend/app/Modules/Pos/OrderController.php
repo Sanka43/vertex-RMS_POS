@@ -367,6 +367,8 @@ class OrderController
                 $o = $live->get($t->id);
 
                 return ['id' => $t->id, 'code' => $t->code, 'seats' => $t->seats, 'status' => $t->status,
+                    'pos_x' => $t->pos_x, 'pos_y' => $t->pos_y, 'width' => $t->width, 'height' => $t->height,
+                    'shape' => $t->shape, 'rotation' => $t->rotation,
                     'open_order' => $o ? ['id' => $o->id, 'order_number' => $o->order_number, 'status' => $o->status,
                         'grand_total' => $o->grand_total, 'opened_at' => $o->opened_at?->toIso8601String()] : null];
             })->values()->all()]);
