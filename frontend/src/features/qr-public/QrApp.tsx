@@ -135,7 +135,7 @@ export default function QrApp() {
       void poll()
     } catch (e) {
       if (!(e instanceof QrError)) { setSubmitError('Something went wrong. Please try again or ask staff.'); return }
-      if (e.code === 'qr_item_unavailable') {
+      if (e.code === 'qr_item_unavailable' || e.code === 'item_not_on_channel') {
         submitId.current = null
         setBadItems(Array.isArray(e.details.menu_item_ids) ? (e.details.menu_item_ids as string[]) : [])
         setSubmitError('Some items are no longer available. Remove them to send the rest.')

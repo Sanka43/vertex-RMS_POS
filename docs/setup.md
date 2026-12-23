@@ -14,6 +14,7 @@ Put a random value in `DB_PASSWORD` in `backend\.env`, then (asks for the `postg
 
 ```powershell
 cd backend; php artisan migrate --path=database/migrations/control; php artisan db:seed
+cd backend; php artisan storage:link   # once: serves menu item photos at /storage (M10d d3)
 ```
 
 Create a restaurant account:

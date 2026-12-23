@@ -70,11 +70,17 @@ export type ModifierGroup = {
 
 export type ItemType = 'food' | 'beverage' | 'other'
 
+export type MenuChannel = 'pos' | 'qr'
+
 export type MenuItem = {
   id: string; business_id: string; category_id: string; category_name: string; name: string; sku: string | null
   description: string | null; item_type: ItemType; is_kitchen_item: boolean; sort_order: number; archived_at: string | null
   /** M10c c4: minutes to prepare (1–240), drives the KDS late timer. */
   prep_minutes?: number | null
+  /** M10d d3: re-encoded WebP image and 400 px thumbnail, null when none. */
+  image_url?: string | null; thumb_url?: string | null
+  /** M10d d3: where the item is sold; non-empty subset of pos/qr. */
+  channels?: MenuChannel[]
   variants: ItemVariant[]; modifier_groups?: ModifierGroup[]
 }
 
@@ -85,6 +91,8 @@ export type BranchMenuItem = {
   variants: BranchMenuVariant[]; modifier_groups: ModifierGroup[]
   /** M10c c7: false when the item's schedule excludes now (still listed, greyed out on POS). */
   available_now?: boolean
+  /** M10d d3 */
+  thumb_url?: string | null; image_url?: string | null
 }
 
 /** M10c c7: one availability window; branch_id null = all branches. day_of_week 0 = Sunday. */

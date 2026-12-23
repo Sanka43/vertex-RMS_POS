@@ -20,7 +20,7 @@ export class QrError extends Error {
 export type QrVariant = { id: string; name: string; price: string; available: boolean; promotion?: { name: string; price: string } | null }
 export type QrOption = { id: string; name: string; price: string }
 export type QrGroup = { id: string; name: string; min_select: number; max_select: number; options: QrOption[] }
-export type QrItem = { id: string; name: string; description: string | null; photo_url: string | null; available: boolean; variants: QrVariant[]; modifier_groups: QrGroup[] }
+export type QrItem = { id: string; name: string; description: string | null; photo_url: string | null; thumb_url?: string | null; available: boolean; variants: QrVariant[]; modifier_groups: QrGroup[] }
 export type QrCategory = { id: string; name: string; items: QrItem[] }
 export type QrMenu = { branch: { name: string; currency: string; open: boolean }; table: { name: string }; categories: QrCategory[] }
 export type QrLineStatus = 'pending' | 'approved' | 'preparing' | 'served' | 'rejected'

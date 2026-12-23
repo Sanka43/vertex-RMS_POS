@@ -1,9 +1,9 @@
-import { useCallback, useState, type FormEvent } from 'react'
+import { useCallback, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ApiError, api, apiPage } from '../../shared/api'
 import { formatRs } from '../../shared/format'
 import { useLoad, useSubmit } from '../../shared/hooks'
-import type { ItemType, ItemVariant, MenuCategory, MenuItem, ModifierGroup } from '../../shared/types'
+import type { ItemType, MenuChannel, ItemVariant, MenuCategory, MenuItem, ModifierGroup } from '../../shared/types'
 import { Badge, Button, Card, ConfirmModal, Field, FormError, Input, MoneyInput, PageHeader, Select, Status, Textarea, Toggle } from '../../shared/ui'
 import ReadOnlyNote from './ReadOnlyNote'
 import ScheduleEditor from './ScheduleEditor'
@@ -248,6 +248,9 @@ function ExistingItem({ item, reload }: { item: MenuItem; reload: () => void }) 
           {canEdit && <div className="mt-4 flex justify-end"><Button type="submit" disabled={detailsSubmit.busy}>{detailsSubmit.busy ? 'Saving…' : 'Save details'}</Button></div>}
         </Card>
       </form>
+      <Card title="Photo and channels">
+        <PhotoAndChannels item={item} canEdit={canEdit} reload={reload} />
+      </Card>
       <Card title="Sizes and prices">
         <Variants item={item} canEdit={canEdit} reload={reload} />
       </Card>
@@ -365,5 +368,122 @@ function Variants({ item, canEdit, reload }: { item: MenuItem; canEdit: boolean;
       {canEdit && editing === null && <Button variant="secondary" className="mt-3" onClick={() => startEdit(null)}>Add size</Button>}
       <p className="mt-2 text-xs text-slate-500">A single-price item has one size called Regular.</p>
     </form>
+  )
+}
+
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024
+const CHANNELS: { id: MenuChannel; label: string }[] = [{ id: 'pos', label: 'POS' }, { id: 'qr', label: 'QR menu' }]
+
+/** M10d d3: one photo per item (upload / replace / remove) and where the item is sold. */
+function PhotoAndChannels({ item, canEdit, reload }: { item: MenuItem; canEdit: boolean; reload: () => void }) {
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [preview, setPreview] = useState<{ url: string; file: File } | null>(null)
+  const [localError, setLocalError] = useState<string | null>(null)
+  const [confirmRemove, setConfirmRemove] = useState(false)
+  const [channels, setChannels] = useState<MenuChannel[]>(item.channels ?? ['pos', 'qr'])
+  const [saved, setSaved] = useState<string | null>(null)
+  const imageSubmit = useSubmit(markMenuForbidden)
+  const channelSubmit = useSubmit(markMenuForbidden)
+  const current = item.image_url ?? null
+
+  const clearPreview = () => {
+    if (preview) URL.revokeObjectURL(preview.url)
+    setPreview(null)
+    if (fileRef.current) fileRef.current.value = ''
+  }
+
+  const pick = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    setLocalError(null); setSaved(null); imageSubmit.clear()
+    if (!file) return
+    if (!IMAGE_TYPES.includes(file.type)) { setLocalError('Choose a JPG, PNG or WebP image.'); e.target.value = ''; return }
+    if (file.size > MAX_IMAGE_BYTES) { setLocalError('The image is larger than 2 MB. Choose a smaller one.'); e.target.value = ''; return }
+    if (preview) URL.revokeObjectURL(preview.url)
+    setPreview({ url: URL.createObjectURL(file), file })
+  }
+
+  const upload = async () => {
+    if (!preview) return
+    const body = new FormData()
+    body.append('image', preview.file)
+    if (await imageSubmit.run(() => api(`/menu-items/${item.id}/image`, { method: 'POST', body }))) { clearPreview(); setSaved('image'); reload() }
+  }
+
+  const remove = async () => {
+    if (await imageSubmit.run(() => api(`/menu-items/${item.id}/image`, { method: 'DELETE' }))) { setConfirmRemove(false); setSaved('removed'); reload() }
+  }
+
+  const toggleChannel = (id: MenuChannel, on: boolean) => {
+    setSaved(null)
+    setChannels(on ? CHANNELS.map((c) => c.id).filter((c) => c === id || channels.includes(c)) : channels.filter((c) => c !== id))
+  }
+
+  const saveChannels = async () => {
+    if (await channelSubmit.run(() => api(`/menu-items/${item.id}`, { method: 'PATCH', body: { channels } }))) { setSaved('channels'); reload() }
+  }
+
+  const shown = preview?.url ?? current
+  const imageError = localError ?? imageSubmit.fields.image?.[0] ?? null
+  const channelsChanged = [...channels].sort().join() !== [...(item.channels ?? ['pos', 'qr'])].sort().join()
+
+  return (
+    <div className="grid gap-6 sm:grid-cols-[12rem_1fr]">
+      <div>
+        {shown
+          ? <img src={shown} alt={preview ? 'New photo preview' : `Photo of ${item.name}`} width={192} height={192} className="h-48 w-48 rounded-lg border border-slate-200 object-cover" />
+          : <div className="flex h-48 w-48 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 text-sm text-slate-500">No photo</div>}
+        {preview && <p className="mt-1 text-xs text-slate-500">Preview, not saved yet.</p>}
+      </div>
+      <div className="space-y-5">
+        <div>
+          <h3 className="mb-2 text-sm font-medium">Photo</h3>
+          {!imageError && <FormError error={imageSubmit.fields.image ? null : imageSubmit.error} />}
+          {imageError && <p className="mb-2 text-sm text-red-700" role="alert">{imageError}</p>}
+          {saved === 'image' && <p className="mb-2 text-sm text-emerald-700" role="status">Photo saved.</p>}
+          {saved === 'removed' && <p className="mb-2 text-sm text-emerald-700" role="status">Photo removed.</p>}
+          {canEdit ? (
+            <>
+              <input ref={fileRef} type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" aria-label="Choose photo" onChange={pick}
+                className="block text-sm file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-sm hover:file:bg-slate-200" />
+              <p className="mt-1 text-xs text-slate-500">JPG, PNG or WebP, up to 2 MB. Shown on POS tiles and the QR menu.</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {preview && <Button disabled={imageSubmit.busy} onClick={() => void upload()}>{imageSubmit.busy ? 'Uploading…' : current ? 'Replace photo' : 'Upload photo'}</Button>}
+                {preview && <Button variant="secondary" disabled={imageSubmit.busy} onClick={clearPreview}>Cancel</Button>}
+                {!preview && current && <Button variant="danger" disabled={imageSubmit.busy} onClick={() => { imageSubmit.clear(); setConfirmRemove(true) }}>Remove photo</Button>}
+              </div>
+            </>
+          ) : <p className="text-sm text-slate-600">{current ? 'This item has a photo.' : 'No photo.'}</p>}
+        </div>
+        <div>
+          <h3 className="mb-2 text-sm font-medium">Sold on</h3>
+          <FormError error={channelSubmit.error} />
+          {saved === 'channels' && <p className="mb-2 text-sm text-emerald-700" role="status">Channels saved.</p>}
+          {canEdit ? (
+            <>
+              <div className="flex gap-6">
+                {CHANNELS.map((c) => {
+                  const on = channels.includes(c.id)
+                  const last = on && channels.length === 1
+                  return (
+                    <label key={c.id} className="flex items-center gap-2 text-sm" title={last ? 'An item must be sold on at least one channel' : undefined}>
+                      <input type="checkbox" checked={on} disabled={last} onChange={(e) => toggleChannel(c.id, e.target.checked)} className="h-4 w-4" />
+                      {c.label}
+                    </label>
+                  )
+                })}
+              </div>
+              {channelSubmit.fields.channels && <p className="mt-1 text-sm text-red-700">{channelSubmit.fields.channels[0]}</p>}
+              <p className="mt-1 text-xs text-slate-500">At least one. A POS-only item is hidden from the QR menu; a QR-only item is hidden from the POS.</p>
+              <div className="mt-3"><Button variant="secondary" disabled={!channelsChanged || channelSubmit.busy} onClick={() => void saveChannels()}>{channelSubmit.busy ? 'Saving…' : 'Save channels'}</Button></div>
+            </>
+          ) : <p className="text-sm">{CHANNELS.filter((c) => channels.includes(c.id)).map((c) => c.label).join(' and ')}</p>}
+        </div>
+      </div>
+      {confirmRemove && (
+        <ConfirmModal title="Remove photo" danger confirmLabel="Remove" busy={imageSubmit.busy} error={imageSubmit.error}
+          body={`Remove the photo of ${item.name}? POS tiles and the QR menu will show no picture.`} onConfirm={() => void remove()} onClose={() => setConfirmRemove(false)} />
+      )}
+    </div>
   )
 }

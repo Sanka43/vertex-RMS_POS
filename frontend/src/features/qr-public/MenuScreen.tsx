@@ -45,8 +45,8 @@ export default function MenuScreen({ menu, onAdd, hasOrders, onOrders, header }:
           <ul className="divide-y divide-slate-100">
             {c.items.map((item) => (
               <li key={item.id} className={`flex gap-3 py-3 ${item.available ? '' : 'opacity-50'}`}>
-                {item.photo_url
-                  ? <img src={item.photo_url} alt="" loading="lazy" width={64} height={64} className="h-16 w-16 shrink-0 rounded-lg object-cover" />
+                {(item.thumb_url ?? item.photo_url)
+                  ? <img src={item.thumb_url ?? item.photo_url ?? undefined} alt="" loading="lazy" width={64} height={64} className="h-16 w-16 shrink-0 rounded-lg object-cover" />
                   : <div className="h-16 w-16 shrink-0 rounded-lg bg-slate-100" aria-hidden="true" />}
                 <div className="min-w-0 flex-1">
                   <p className="font-medium">{item.name}</p>

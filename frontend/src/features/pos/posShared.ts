@@ -93,6 +93,7 @@ export function usePosSubmit() {
 export function posErrorText(e: ApiError, opts: { forbidden?: string; item?: string } = {}) {
   if (e.status === 403) return opts.forbidden ?? 'You do not have permission to do this.'
   if (e.code === 'item_unavailable' && opts.item) return `${opts.item} is not available at this branch right now.`
+  if (e.code === 'item_not_on_channel' && opts.item) return `${opts.item} is not sold on the POS (QR menu only).`
   if (e.code === 'item_not_scheduled' && opts.item) return `${opts.item} is not available at this time (scheduled menu).`
   if (e.code === 'modifier_selection_invalid' && opts.item) return `Check the choices for ${opts.item}: some required options are missing or too many are picked.`
   if (e.code === 'validation_failed') {
