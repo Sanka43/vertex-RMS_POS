@@ -7,6 +7,7 @@ import type { ItemType, MenuChannel, ItemVariant, MenuCategory, MenuItem, Modifi
 import { Badge, Button, Card, ConfirmModal, Field, FormError, Input, MoneyInput, PageHeader, Select, Status, Textarea, Toggle } from '../../shared/ui'
 import ReadOnlyNote from './ReadOnlyNote'
 import ScheduleEditor from './ScheduleEditor'
+import ComboEditor from './ComboEditor'
 import StockUsagePanel from '../inventory/StockUsagePanel'
 import { MENU_BUSINESS_KEY, markMenuForbidden, ruleText, useMenuBusinesses, useMenuForbidden } from './menuShared'
 
@@ -253,6 +254,9 @@ function ExistingItem({ item, reload }: { item: MenuItem; reload: () => void }) 
       </Card>
       <Card title="Sizes and prices">
         <Variants item={item} canEdit={canEdit} reload={reload} />
+      </Card>
+      <Card title="Combo">
+        <ComboEditor key={`${item.kind}-${(item.combo_groups ?? []).map((g) => g.id).join()}`} item={item} canEdit={canEdit} reload={reload} />
       </Card>
       <Card title="Modifier groups">
         <FormError error={groupsSubmit.error} />

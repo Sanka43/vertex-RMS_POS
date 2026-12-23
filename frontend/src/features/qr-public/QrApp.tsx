@@ -139,7 +139,8 @@ export default function QrApp() {
         submitId.current = null
         setBadItems(Array.isArray(e.details.menu_item_ids) ? (e.details.menu_item_ids as string[]) : [])
         setSubmitError('Some items are no longer available. Remove them to send the rest.')
-      } else if (e.code === 'qr_order_too_large') { submitId.current = null; setSubmitError(TOO_LARGE) }
+      } else if (e.code === 'combo_selection_invalid') { submitId.current = null; setSubmitError('A combo choice is no longer available. Remove that combo and add it again.') }
+      else if (e.code === 'qr_order_too_large') { submitId.current = null; setSubmitError(TOO_LARGE) }
       else if (e.code === 'validation_failed') { submitId.current = null; setSubmitError('Please check your order and try again.') }
       else if (e.status === 429) { setWaitUntil(Date.now() + (e.retryAfter || 30) * 1000); setNow(Date.now()); setSubmitError(SUBMIT_LIMITED) }
       else if (e.code === 'qr_session_closed') { setCartOpen(false); setView({ kind: 'error', code: e.code }) }

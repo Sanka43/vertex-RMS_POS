@@ -72,6 +72,12 @@ export type ItemType = 'food' | 'beverage' | 'other'
 
 export type MenuChannel = 'pos' | 'qr'
 
+/** M10d d4: combo groups and their choices (a choice is a plain item variant). */
+export type ComboChoice = { item_variant_id: string; menu_item_id: string; name: string; variant_name: string; price_delta: string; is_default: boolean }
+export type ComboGroup = { id: string; name: string; min_select: number; max_select: number; sort_order: number; choices: ComboChoice[] }
+export type ItemKind = 'item' | 'combo'
+export type OrderLineComponent = { group_name: string; menu_item_id?: string; item_variant_id?: string; name: string; variant_name: string; price_delta: string }
+
 export type MenuItem = {
   id: string; business_id: string; category_id: string; category_name: string; name: string; sku: string | null
   description: string | null; item_type: ItemType; is_kitchen_item: boolean; sort_order: number; archived_at: string | null
@@ -81,6 +87,7 @@ export type MenuItem = {
   image_url?: string | null; thumb_url?: string | null
   /** M10d d3: where the item is sold; non-empty subset of pos/qr. */
   channels?: MenuChannel[]
+  /** M10d d4 */ kind?: ItemKind; combo_groups?: ComboGroup[]
   variants: ItemVariant[]; modifier_groups?: ModifierGroup[]
 }
 
@@ -93,6 +100,7 @@ export type BranchMenuItem = {
   available_now?: boolean
   /** M10d d3 */
   thumb_url?: string | null; image_url?: string | null
+  /** M10d d4 */ kind?: ItemKind; combo_groups?: ComboGroup[]
 }
 
 /** M10c c7: one availability window; branch_id null = all branches. day_of_week 0 = Sunday. */
@@ -132,6 +140,7 @@ export type OrderLine = {
   line_subtotal: string; discount: Discount; discount_amount: string; note: string | null; kitchen_status?: string; station_name?: string | null; kitchen_updated_at?: string | null
   voided_at: string | null; void_reason: string | null; added_by: UserRef | null; added_at?: string; created_at?: string
   /** M10c c2 */ seat_no?: number | null
+  /** M10d d4: combo components (empty for plain items). */ components?: OrderLineComponent[]
   /** M10c c3: set by the server when a promotion applied. */ promotion?: { id: string; name: string; discount: string } | null
 }
 
@@ -210,6 +219,8 @@ export type KitchenTicketItem = {
   updated_at?: string
   /** M10c c2 seat number, when the line has one (printed on the KOT). */
   seat?: number | null
+  /** M10d d4: set when this item is a combo component. */
+  combo_name?: string | null; order_line_component_id?: string | null
 }
 export type KitchenTicket = {
   id: string; branch_id: string; station_id: string; station_name: string; ticket_number: number; send_batch_id: string
@@ -259,7 +270,7 @@ export type QrToken = {
   /** Plain token and URL: only in the generate/rotate response, shown once. */
   token?: string; url?: string
 }
-export type QrInboxLine = { id: string; item_name: string; variant_name: string | null; quantity: number; modifiers: string[]; note: string | null; line_subtotal: string }
+export type QrInboxLine = { id: string; item_name: string; variant_name: string | null; quantity: number; modifiers: string[]; components?: string[]; note: string | null; line_subtotal: string }
 export type QrInboxItem = { id: string; order_id: string; table_id: string; table_code: string | null; qr_session_id: string; created_at: string; expires_at: string; lines: QrInboxLine[]; total: string }
 export type ServiceRequest = { id: string; type: 'waiter' | 'bill'; status: string; table_id: string; table_code: string | null; created_at: string; handled_at: string | null; handled_by: string | null }
 

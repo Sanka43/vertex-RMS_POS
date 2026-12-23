@@ -20,15 +20,17 @@ export class QrError extends Error {
 export type QrVariant = { id: string; name: string; price: string; available: boolean; promotion?: { name: string; price: string } | null }
 export type QrOption = { id: string; name: string; price: string }
 export type QrGroup = { id: string; name: string; min_select: number; max_select: number; options: QrOption[] }
-export type QrItem = { id: string; name: string; description: string | null; photo_url: string | null; thumb_url?: string | null; available: boolean; variants: QrVariant[]; modifier_groups: QrGroup[] }
+export type QrComboChoice = { item_variant_id: string; name: string; variant_name: string; price: string; is_default: boolean }
+export type QrComboGroup = { id: string; name: string; min_select: number; max_select: number; choices: QrComboChoice[] }
+export type QrItem = { kind?: 'item' | 'combo'; combo_groups?: QrComboGroup[]; id: string; name: string; description: string | null; photo_url: string | null; thumb_url?: string | null; available: boolean; variants: QrVariant[]; modifier_groups: QrGroup[] }
 export type QrCategory = { id: string; name: string; items: QrItem[] }
 export type QrMenu = { branch: { name: string; currency: string; open: boolean }; table: { name: string }; categories: QrCategory[] }
 export type QrLineStatus = 'pending' | 'approved' | 'preparing' | 'served' | 'rejected'
-export type QrLine = { id: string; name: string; variant: string | null; qty: number; modifiers: string[]; note: string | null; price: string; promotion?: { name: string; discount: string } | null; status: QrLineStatus; reason: string | null }
+export type QrLine = { id: string; name: string; variant: string | null; qty: number; modifiers: string[]; components?: string[]; note: string | null; price: string; promotion?: { name: string; discount: string } | null; status: QrLineStatus; reason: string | null }
 export type QrSubmitted = { submit_id: string; status: 'approved' | 'pending'; lines: QrLine[]; total: string }
 export type QrStatus = { table: { name: string }; session: { open: boolean }; lines: QrLine[]; approved_total: string }
 export type QrServiceRequest = { id: string; type: 'waiter' | 'bill'; status: string; created_at: string }
-export type QrSubmitLine = { menu_item_id: string; variant_id: string | null; modifier_ids: string[]; qty: number; note: string | null }
+export type QrSubmitLine = { menu_item_id: string; variant_id: string | null; modifier_ids: string[]; components?: { group_id: string; item_variant_id: string }[]; qty: number; note: string | null }
 
 /** Dev tokens look like `slug.secret` (§3); the slug becomes X-Tenant. Production tokens resolve by domain. */
 function tenantOf(token: string): string | null {

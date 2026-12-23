@@ -83,7 +83,7 @@ export default function OrderDetailPage() {
             )) : (o.lines ?? []).filter((l) => !l.voided_at).map((l) => (
               <li key={l.id} className="flex justify-between gap-2 py-2">
                 <span>{Number(l.quantity)} × {l.item_name}{l.variant_name !== 'Regular' && ` (${l.variant_name})`}
-                  {l.modifiers.length > 0 && <span className="block text-xs text-slate-500">{l.modifiers.map((m) => `+ ${m.option_name}`).join(', ')}</span>}</span>
+                  {!!l.components?.length && <span className="block text-xs text-slate-500">{l.components.map((c) => c.name).join(', ')}</span>}{l.modifiers.length > 0 && <span className="block text-xs text-slate-500">{l.modifiers.map((m) => `+ ${m.option_name}`).join(', ')}</span>}</span>
                 <span className="tabular-nums">{formatRs(l.line_subtotal)}</span>
               </li>
             ))}

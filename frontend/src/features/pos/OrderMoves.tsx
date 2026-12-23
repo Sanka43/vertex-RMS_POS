@@ -210,7 +210,7 @@ export function MoveLinesModal({ branchId, order, onClose, onConflict, onDone }:
                 <input type="checkbox" checked={picked.includes(l.id)} onChange={(e) => setPicked((p) => e.target.checked ? [...p, l.id] : p.filter((x) => x !== l.id))} />
                 <span className="flex-1">
                   {Number(l.quantity)} × {l.item_name}{l.variant_name && l.variant_name !== 'Regular' ? ` (${l.variant_name})` : ''}
-                  {l.modifiers.length > 0 && <span className="block text-xs text-slate-500">{l.modifiers.map((m) => `+ ${m.option_name}`).join(', ')}</span>}
+                  {!!l.components?.length && <span className="block text-xs text-slate-500">{l.components.map((c) => c.name).join(', ')}</span>}{l.modifiers.length > 0 && <span className="block text-xs text-slate-500">{l.modifiers.map((m) => `+ ${m.option_name}`).join(', ')}</span>}
                 </span>
                 {l.kitchen_status && <Badge tone="grey">{l.kitchen_status.replace(/_/g, ' ')}</Badge>}
               </label>

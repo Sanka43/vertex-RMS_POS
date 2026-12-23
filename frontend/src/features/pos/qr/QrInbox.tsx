@@ -153,6 +153,7 @@ function InboxCard({ q, branchId, online, onDone }: { q: QrInboxItem; branchId: 
             {q.lines.length > 1 && <input type="checkbox" className="mt-1 h-5 w-5" aria-label={`Include ${l.item_name}`} checked={picked.includes(l.id)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, l.id] : p.filter((x) => x !== l.id)))} />}
             <div className="min-w-0 flex-1 text-sm">
               <p className="font-medium">{l.quantity} × {l.item_name}{l.variant_name ? ` · ${l.variant_name}` : ''}</p>
+              {!!l.components?.length && <p className="text-slate-600">{l.components.join(', ')}</p>}
               {l.modifiers.length > 0 && <p className="text-slate-600">{l.modifiers.join(', ')}</p>}
               {l.note && <p className="border-l-2 border-slate-300 pl-2 italic text-slate-600">{l.note}</p>}
             </div>

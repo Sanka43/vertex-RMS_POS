@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { money, toCents, type QrItem, type QrMenu, type QrVariant } from './publicApi'
+import { money, toCents, type QrComboGroup, type QrItem, type QrMenu, type QrVariant } from './publicApi'
 import Sheet from './Sheet'
 import { MAX_QTY, NOTE_MAX, unitCents, type CartLine } from './cart'
 
@@ -72,10 +72,21 @@ function ItemSheet({ item, onClose, onAdd, initial }: { item: QrItem; onClose: (
   const [picked, setPicked] = useState<string[]>(initial?.options.map((o) => o.id) ?? [])
   const [qty, setQty] = useState(initial?.qty ?? 1)
   const [note, setNote] = useState(initial?.note ?? '')
-  const unit = unitCents(item, variantId, picked)
+  const combos = item.kind === 'combo' ? (item.combo_groups ?? []) : []
+  const [chosen, setChosen] = useState<Record<string, string[]>>(() => Object.fromEntries(combos.map((g) => [g.id,
+    initial?.components ? initial.components.filter((c) => c.group_id === g.id).map((c) => c.item_variant_id) : g.choices.filter((c) => c.is_default).slice(0, g.max_select).map((c) => c.item_variant_id)])))
+  const chosenIds = combos.flatMap((g) => chosen[g.id] ?? [])
+  const unit = unitCents(item, variantId, picked, chosenIds)
   const groupsOk = item.modifier_groups.every((g) => {
     const n = g.options.filter((o) => picked.includes(o.id)).length
     return n >= g.min_select && (g.max_select <= 0 || n <= g.max_select)
+  }) && combos.every((g) => (chosen[g.id]?.length ?? 0) >= g.min_select)
+  const pickChoice = (g: QrComboGroup, vid: string) => setChosen((p) => {
+    const cur = p[g.id] ?? []
+    if (cur.includes(vid)) return { ...p, [g.id]: cur.filter((x) => x !== vid) }
+    if (g.max_select === 1) return { ...p, [g.id]: [vid] }
+    if (cur.length >= g.max_select) return p
+    return { ...p, [g.id]: [...cur, vid] }
   })
 
   const toggle = (groupId: string, optionId: string) => {
@@ -93,7 +104,11 @@ function ItemSheet({ item, onClose, onAdd, initial }: { item: QrItem; onClose: (
     const v = item.variants.find((x) => x.id === variantId)
     const options = item.modifier_groups.flatMap((g) => g.options).filter((o) => picked.includes(o.id))
     onAdd({ key: initial?.key ?? `${item.id}:${Date.now()}`, itemId: item.id, name: item.name, variantId, variantName: item.variants.length > 1 ? v?.name ?? null : null,
-      options, qty, note: note.slice(0, NOTE_MAX), unitCents: unit })
+      options, qty, note: note.slice(0, NOTE_MAX), unitCents: unit,
+      ...(combos.length ? { components: combos.flatMap((g) => (chosen[g.id] ?? []).map((vid) => {
+        const c = g.choices.find((x) => x.item_variant_id === vid)!
+        return { group_id: g.id, item_variant_id: vid, name: c.variant_name === 'Regular' ? c.name : `${c.name} (${c.variant_name})`, price: c.price }
+      })) } : {}) })
   }
 
   return (
@@ -110,6 +125,17 @@ function ItemSheet({ item, onClose, onAdd, initial }: { item: QrItem; onClose: (
           ))}
         </fieldset>
       )}
+      {combos.map((g) => (
+        <fieldset key={g.id} className="mb-4">
+          <legend className="mb-1 font-medium">{g.name} <span className="text-sm font-normal text-slate-600">({g.min_select > 0 ? `pick ${g.min_select === g.max_select ? g.min_select : `${g.min_select}–${g.max_select}`}` : `up to ${g.max_select}`})</span></legend>
+          {g.choices.map((c) => (
+            <label key={c.item_variant_id} className="flex min-h-12 items-center justify-between gap-2">
+              <span className="flex items-center gap-2"><input type={g.max_select === 1 ? 'radio' : 'checkbox'} name={`combo-${g.id}`} checked={chosen[g.id]?.includes(c.item_variant_id) ?? false} onChange={() => pickChoice(g, c.item_variant_id)} className="h-5 w-5" />{c.variant_name === 'Regular' ? c.name : `${c.name} (${c.variant_name})`}</span>
+              {toCents(c.price) !== 0 ? <span className="tabular-nums text-slate-700">+{money(toCents(c.price))}</span> : <span className="text-sm text-slate-500">Included</span>}
+            </label>
+          ))}
+        </fieldset>
+      ))}
       {item.modifier_groups.map((g) => (
         <fieldset key={g.id} className="mb-4">
           <legend className="mb-1 font-medium">{g.name} {g.min_select > 0 && <span className="text-sm font-normal text-slate-600">(pick {g.min_select === g.max_select ? g.min_select : `at least ${g.min_select}`})</span>}</legend>

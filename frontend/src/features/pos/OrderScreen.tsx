@@ -4,7 +4,7 @@ import { api, ApiError } from '../../shared/api'
 import { formatRs } from '../../shared/format'
 import { useLoad } from '../../shared/hooks'
 import { useKitchenChannel } from '../../shared/realtime'
-import type { BillSplit, BranchMenu, BranchMenuItem, Discount, KitchenTicket, ModifierGroup, Order, OrderLine, PosFloor, SendResult } from '../../shared/types'
+import type { BillSplit, BranchMenu, BranchMenuItem, ComboGroup, Discount, KitchenTicket, ModifierGroup, Order, OrderLine, PosFloor, SendResult } from '../../shared/types'
 import ConnectionPill from '../kds/ConnectionPill'
 import { Badge, Button, ConfirmModal, Field, FormError, Input, Modal, MoneyInput, Notice, Select, Status, Textarea } from '../../shared/ui'
 import CustomerChip from '../customers/CustomerChip'
@@ -22,12 +22,16 @@ import { readKotAuto } from '../kds/kot'
 type TrayLine = {
   tmp: string; item_variant_id: string; label: string; quantity: number; modifier_option_ids: string[]
   modifierNames: string[]; note: string; unitCents: number
+  /** M10d d4: combo picks; the server re-prices from ids. */
+  components?: { group_id: string; item_variant_id: string }[]; componentNames?: string[]
 }
 
 // Menu cached per branch for the session; "Refresh menu" bypasses it.
 const menuCache = new Map<string, BranchMenu>()
 
-const groupRule = (g: ModifierGroup) =>
+const choiceLabel = (c: { name: string; variant_name: string }) => c.variant_name === 'Regular' ? c.name : `${c.name} (${c.variant_name})`
+
+const groupRule = (g: { min_select: number; max_select: number }) =>
   g.min_select > 0 ? (g.min_select === g.max_select ? `Required, pick ${g.min_select}` : `Required, pick ${g.min_select}–${g.max_select}`) : `Optional, up to ${g.max_select}`
 
 const lineIsLive = (l: OrderLine) => !l.voided_at
@@ -137,7 +141,7 @@ export default function OrderScreen() {
     try {
       const res = await api<Order>(`/branches/${branchId}/orders/${order.id}/lines`, {
         method: 'POST',
-        body: { version: order.version, lines: lines.map((l) => ({ item_variant_id: l.item_variant_id, quantity: l.quantity, modifier_option_ids: l.modifier_option_ids, note: l.note.trim() || null })) },
+        body: { version: order.version, lines: lines.map((l) => ({ item_variant_id: l.item_variant_id, quantity: l.quantity, modifier_option_ids: l.modifier_option_ids, note: l.note.trim() || null, ...(l.components ? { components: l.components } : {}) })) },
       })
       setTray((t) => t.filter((x) => !lines.includes(x)))
       applyOrder(res)
@@ -249,7 +253,7 @@ export default function OrderScreen() {
           <MenuPane menu={menu.data} loading={menu.loading} error={menu.error} onRetry={refreshMenu} onRefresh={refreshMenu}
             onPick={(item) => {
               const sizes = item.variants.filter((v) => v.is_available)
-              if (sizes.length === 1 && !item.modifier_groups.length) {
+              if (sizes.length === 1 && !item.modifier_groups.length && item.kind !== 'combo') {
                 addToTray({ item_variant_id: sizes[0].id, label: sizes[0].name === 'Regular' ? item.name : `${item.name} (${sizes[0].name})`, quantity: 1, modifier_option_ids: [], modifierNames: [], note: '', unitCents: cents(sizes[0].price) })
               } else setPicking(item)
             }} />
@@ -321,7 +325,7 @@ export default function OrderScreen() {
             <ul className="space-y-1">
               {tray.map((l) => (
                 <li key={l.tmp} className="flex items-start justify-between gap-2 rounded border border-dashed border-amber-400 bg-white px-2 py-1.5 text-sm">
-                  <span>{l.quantity} × {l.label}{l.modifierNames.length > 0 && <span className="block text-xs text-slate-500">{l.modifierNames.map((m) => `+ ${m}`).join(', ')}</span>}{l.note && <span className="block text-xs italic text-slate-500">{l.note}</span>}</span>
+                  <span>{l.quantity} × {l.label}{!!l.componentNames?.length && <span className="block text-xs text-slate-500">{l.componentNames.join(', ')}</span>}{l.modifierNames.length > 0 && <span className="block text-xs text-slate-500">{l.modifierNames.map((m) => `+ ${m}`).join(', ')}</span>}{l.note && <span className="block text-xs italic text-slate-500">{l.note}</span>}</span>
                   <button aria-label={`Remove ${l.label}`} className="px-2 text-slate-500 hover:text-slate-900" onClick={() => setTray((t) => t.filter((x) => x.tmp !== l.tmp))}>×</button>
                 </li>
               ))}
@@ -393,8 +397,8 @@ export default function OrderScreen() {
               const l = lineSheet
               addToTray({ item_variant_id: l.item_variant_id, label: l.variant_name === 'Regular' ? l.item_name : `${l.item_name} (${l.variant_name})`, quantity: 1, modifier_option_ids: [], modifierNames: l.modifiers.map((m) => m.option_name), note: l.note ?? '', unitCents: cents(l.unit_price) + cents(l.modifiers_total) })
               setLineSheet(null)
-            }} disabled={lineSheet.modifiers.length > 0}>Add again</Button>
-            {lineSheet.modifiers.length > 0 && <p className="-mt-1 text-xs text-slate-500">Items with choices: add them again from the menu.</p>}
+            }} disabled={lineSheet.modifiers.length > 0 || !!lineSheet.components?.length}>Add again</Button>
+            {(lineSheet.modifiers.length > 0 || !!lineSheet.components?.length) && <p className="-mt-1 text-xs text-slate-500">Items with choices: add them again from the menu.</p>}
             {can('pos.discount') && <Button size="lg" variant="secondary" onClick={() => { setModal({ lineDiscount: lineSheet }); setLineSheet(null) }}>Discount</Button>}
             {canManage && <Button size="lg" variant="secondary" onClick={() => { setModal({ seat: lineSheet }); setLineSheet(null) }}>{lineSheet.seat_no ? `Seat ${lineSheet.seat_no}: change` : 'Set seat'}</Button>}
             <Button size="lg" variant="danger" onClick={() => { setModal({ voidLine: lineSheet }); setLineSheet(null) }}>Void line</Button>
@@ -533,6 +537,7 @@ function LineRow({ line, onTap }: { line: OrderLine; onTap?: () => void }) {
     <>
       <span className="min-w-0">
         <span className={voided ? 'text-slate-400 line-through' : ''}>{Number(line.quantity)} × {line.item_name}{line.variant_name !== 'Regular' && ` (${line.variant_name})`}</span>
+        {!!line.components?.length && <ul className="text-xs text-slate-600">{line.components.map((c, i) => <li key={i} className="pl-2">· {c.name}{c.variant_name !== 'Regular' && ` (${c.variant_name})`}{cents(c.price_delta) > 0 && <span className="text-slate-500"> + {formatRs(c.price_delta)}</span>}</li>)}</ul>}
         {line.modifiers.length > 0 && <span className="block text-xs text-slate-500">{line.modifiers.map((m) => `+ ${m.option_name}`).join(', ')}</span>}
         {line.note && <span className="block text-xs italic text-slate-500">{line.note}</span>}
         {line.promotion && cents(line.promotion.discount) > 0 && <span className="block text-xs text-emerald-700">{line.promotion.name}: − {formatRs(line.promotion.discount)}</span>}
@@ -660,6 +665,17 @@ function AddItemModal({ item, onClose, onAdd }: { item: BranchMenuItem; onClose:
   const [qty, setQty] = useState(1)
   const [note, setNote] = useState('')
   const [tried, setTried] = useState(false)
+  const combos = item.kind === 'combo' ? (item.combo_groups ?? []) : []
+  const [chosen, setChosen] = useState<Record<string, string[]>>(() => Object.fromEntries(combos.map((g) => [g.id, g.choices.filter((c) => c.is_default).slice(0, g.max_select).map((c) => c.item_variant_id)])))
+  const pickChoice = (g: ComboGroup, vid: string) => setChosen((p) => {
+    const cur = p[g.id] ?? []
+    if (cur.includes(vid)) return { ...p, [g.id]: cur.filter((x) => x !== vid) }
+    if (g.max_select === 1) return { ...p, [g.id]: [vid] }
+    if (cur.length >= g.max_select) return p
+    return { ...p, [g.id]: [...cur, vid] }
+  })
+  const comboUnmet = combos.filter((g) => (chosen[g.id]?.length ?? 0) < g.min_select)
+  const comboPicks = combos.flatMap((g) => (chosen[g.id] ?? []).map((vid) => ({ g, c: g.choices.find((c) => c.item_variant_id === vid)! })))
 
   const variant = sizes.find((v) => v.id === variantId)
   const toggle = (g: ModifierGroup, optionId: string) => setPicked((p) => {
@@ -673,13 +689,15 @@ function AddItemModal({ item, onClose, onAdd }: { item: BranchMenuItem; onClose:
   const optionIds = groups.flatMap((g) => picked[g.id] ?? [])
   const options = groups.flatMap((g) => g.options).filter((o) => optionIds.includes(o.id))
   const unitCents = cents(variant?.price) + options.reduce((n, o) => n + cents(o.price_delta), 0)
+    + comboPicks.reduce((n, p) => n + cents(p.c.price_delta), 0)
 
   const add = () => {
     setTried(true)
-    if (!variant || unmet.length) return
+    if (!variant || unmet.length || comboUnmet.length) return
     onAdd({
       item_variant_id: variant.id, label: variant.name === 'Regular' && sizes.length === 1 ? item.name : `${item.name} (${variant.name})`,
       quantity: qty, modifier_option_ids: optionIds, modifierNames: options.map((o) => o.name), note, unitCents,
+      ...(combos.length ? { components: comboPicks.map((p) => ({ group_id: p.g.id, item_variant_id: p.c.item_variant_id })), componentNames: comboPicks.map((p) => choiceLabel(p.c)) } : {}),
     })
   }
 
@@ -699,6 +717,26 @@ function AddItemModal({ item, onClose, onAdd }: { item: BranchMenuItem; onClose:
             </div>
           </fieldset>
         )}
+        {combos.map((g) => {
+          const bad = tried && comboUnmet.includes(g)
+          return (
+            <fieldset key={g.id}>
+              <legend className={`mb-1 text-sm font-medium ${bad ? 'text-red-700' : ''}`}>{g.name} <span className="font-normal text-slate-500">· {groupRule(g)}</span></legend>
+              {bad && <p className="mb-1 text-xs text-red-700">Pick {g.min_select}</p>}
+              <div className="flex flex-wrap gap-2">
+                {g.choices.map((c) => {
+                  const on = chosen[g.id]?.includes(c.item_variant_id) ?? false
+                  return (
+                    <button key={c.item_variant_id} aria-pressed={on} onClick={() => pickChoice(g, c.item_variant_id)}
+                      className={`rounded-md border px-4 py-3 text-sm ${on ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white hover:bg-slate-50'}`}>
+                      {choiceLabel(c)} <span className={on ? 'text-slate-300' : 'text-slate-500'}>{cents(c.price_delta) ? `+ ${formatRs(c.price_delta)}` : 'Included'}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </fieldset>
+          )
+        })}
         {groups.map((g) => {
           const bad = tried && unmet.includes(g)
           return (
@@ -730,7 +768,7 @@ function AddItemModal({ item, onClose, onAdd }: { item: BranchMenuItem; onClose:
       </div>
       <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-200 pt-4">
         <span className="text-sm tabular-nums">{qty} × {formatRs(fromCents(unitCents))} = <strong>{formatRs(fromCents(unitCents * qty))}</strong></span>
-        <Button size="lg" onClick={add} disabled={tried && unmet.length > 0}>Add to order</Button>
+        <Button size="lg" onClick={add} disabled={tried && (unmet.length > 0 || comboUnmet.length > 0)}>Add to order</Button>
       </div>
     </Modal>
   )

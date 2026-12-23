@@ -25,6 +25,7 @@ export default function CartSheet({ lines, note, onNote, onChange, onClose, onSe
               <div className="flex justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-medium">{l.name}{l.variantName ? ` · ${l.variantName}` : ''}</p>
+                  {!!l.components?.length && <p className="text-sm text-slate-600">{l.components.map((c) => c.name).join(', ')}</p>}
                   {l.options.length > 0 && <p className="text-sm text-slate-600">{l.options.map((o) => o.name).join(', ')}</p>}
                   {l.note && <p className="text-sm italic text-slate-600">“{l.note}”</p>}
                   {bad && <p className="text-sm font-medium text-red-800">No longer available</p>}

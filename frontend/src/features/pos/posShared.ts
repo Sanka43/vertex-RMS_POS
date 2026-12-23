@@ -95,6 +95,7 @@ export function posErrorText(e: ApiError, opts: { forbidden?: string; item?: str
   if (e.code === 'item_unavailable' && opts.item) return `${opts.item} is not available at this branch right now.`
   if (e.code === 'item_not_on_channel' && opts.item) return `${opts.item} is not sold on the POS (QR menu only).`
   if (e.code === 'item_not_scheduled' && opts.item) return `${opts.item} is not available at this time (scheduled menu).`
+  if (e.code === 'combo_selection_invalid' && opts.item) return `Check the combo choices for ${opts.item}: a group has too few or too many picks, or a choice isn't available now.`
   if (e.code === 'modifier_selection_invalid' && opts.item) return `Check the choices for ${opts.item}: some required options are missing or too many are picked.`
   if (e.code === 'validation_failed') {
     const first = Object.values(e.fields)[0]?.[0]

@@ -31,11 +31,12 @@ export function kotHtml(t: KitchenTicket, branchName: string, count: number): st
   const where = t.table_code ? `Table ${esc(t.table_code)}` : esc(orderTypeWord(t.order_type))
   const waiter = t.waiter ?? t.sent_by
   const time = new Date(t.fired_at ?? t.received_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
-  const lines = t.items.map((it) => {
+  const lines = t.items.map((it, idx) => {
+    const head = it.combo_name && t.items[idx - 1]?.order_line_id !== it.order_line_id ? `<div class="line">${esc(it.combo_name)}</div>` : ''
     const cls = it.status === 'cancelled' ? ' void' : ''
     const size = it.variant_name && it.variant_name !== 'Regular' ? ` (${esc(it.variant_name)})` : ''
     const seat = it.seat ? ` [S${it.seat}]` : ''
-    return `<div class="line${cls}">${Number(it.quantity)} x ${esc(it.item_name)}${size}${seat}${it.status === 'cancelled' ? ' — CANCELLED' : ''}</div>`
+    return head + `<div class="line${cls}">${it.combo_name ? '  - ' : ''}${Number(it.quantity)} x ${esc(it.item_name)}${size}${seat}${it.status === 'cancelled' ? ' — CANCELLED' : ''}</div>`
       + it.modifiers.map((m) => `<div class="sub${cls}">+ ${esc(m.option_name)}</div>`).join('')
       + (it.line_note ? `<div class="sub${cls}">* ${esc(it.line_note)}</div>` : '')
   }).join('')

@@ -108,19 +108,21 @@ export default function TicketCard(p: Props) {
       {cancelledAll && <p className="bg-red-700 px-4 py-2 text-xl font-bold text-white">Order cancelled</p>}
 
       <ul className="flex-1 divide-y divide-slate-700">
-        {t.items.map((it) => {
+        {t.items.map((it, idx) => {
+          const comboHead = !!it.combo_name && t.items[idx - 1]?.order_line_id !== it.order_line_id
           const chip = ITEM_CHIP[it.status]
           const cancelled = it.status === 'cancelled'
           const next = nextStatus(it.status)
           const label = `${it.item_name}, ${Number(it.quantity)}, ${ITEM_WORD[it.status]}.${p.canUpdate && next ? ` Tap to mark ${ITEM_WORD[next].toLowerCase()}` : ''}`
           return (
-            <li key={it.id} className="relative">
+            <li key={it.id} className={`relative ${it.combo_name ? 'border-l-4 border-sky-700' : ''}`}>
+              {comboHead && <p className="px-4 pt-2 text-xl font-semibold text-sky-300">{it.combo_name}</p>}
               <button type="button" aria-label={label} disabled={!p.canUpdate || isHeld}
                 onPointerDown={() => startPress(it)} onPointerUp={endPress} onPointerLeave={endPress} onClick={() => tap(it)}
                 onContextMenu={(e) => e.preventDefault()}
                 className={`flex min-h-14 w-full items-start gap-3 px-4 py-2 text-left select-none disabled:cursor-default ${p.canUpdate ? 'active:bg-slate-700' : ''} ${it.status === 'served' ? 'opacity-50' : ''} ${p.busy.has(it.id) ? 'opacity-60' : ''}`}>
                 <span className={`flex-1 text-2xl ${cancelled ? 'text-slate-500 line-through' : ''}`}>
-                  <b>{Number(it.quantity)}</b> × {it.item_name}{it.variant_name && it.variant_name !== 'Regular' && <span className="text-slate-300"> {it.variant_name}</span>}
+                  {it.combo_name && <span className="text-slate-500">↳ </span>}<b>{Number(it.quantity)}</b> × {it.item_name}{it.variant_name && it.variant_name !== 'Regular' && <span className="text-slate-300"> {it.variant_name}</span>}
                   {it.modifiers.map((m, i) => <span key={i} className="block pl-6 text-xl text-slate-300">+ {m.option_name}</span>)}
                   {it.line_note && <span className="block pl-6 text-xl italic text-amber-200">“{it.line_note}”</span>}
                 </span>
