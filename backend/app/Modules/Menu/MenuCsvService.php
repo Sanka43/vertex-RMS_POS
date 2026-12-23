@@ -18,6 +18,9 @@ class MenuCsvService
 {
     public const COLUMNS = ['item_id', 'category', 'name', 'description', 'variant', 'base_price', 'sort_order', 'is_active'];
 
+    /** M10d d4.8: export adds `kind`; files without it still import. */
+    public const EXPORT_COLUMNS = [...self::COLUMNS, 'kind'];
+
     public const MAX_BYTES = 1048576;
 
     public const MAX_ROWS = 2000;
@@ -29,11 +32,11 @@ class MenuCsvService
         $items = MenuItem::query()->where('business_id', $businessId)->whereNull('archived_at')
             ->with(['variants', 'category:id,name'])->orderBy('sort_order')->orderBy('name')->get();
 
-        $lines = [self::line(self::COLUMNS)];
+        $lines = [self::line(self::EXPORT_COLUMNS)];
         foreach ($items as $item) {
             foreach ($item->variants as $v) {
                 $lines[] = self::line([$item->id, $item->category?->name, $item->name, $item->description, $v->name,
-                    (string) $v->base_price, (string) $item->sort_order, $v->is_active ? 'yes' : 'no']);
+                    (string) $v->base_price, (string) $item->sort_order, $v->is_active ? 'yes' : 'no', $item->kind ?? 'item']);
             }
         }
 
@@ -78,7 +81,8 @@ class MenuCsvService
         rewind($fh);
         $header = fgetcsv($fh, escape: '');
         $header = $header ? array_map(fn ($h) => strtolower(trim((string) $h)), $header) : [];
-        if ($header !== self::COLUMNS) {
+        $columns = $header === self::EXPORT_COLUMNS ? self::EXPORT_COLUMNS : self::COLUMNS;
+        if ($header !== $columns) {
             fclose($fh);
             throw new RuleViolation('csv_bad_header', 'The header must be: '.implode(',', self::COLUMNS).'.');
         }
@@ -94,9 +98,10 @@ class MenuCsvService
                 fclose($fh);
                 throw new RuleViolation('csv_too_large', 'The file has more than 2,000 rows.');
             }
-            $cells = array_pad(array_slice($cells, 0, count(self::COLUMNS)), count(self::COLUMNS), '');
-            $row = array_combine(self::COLUMNS, array_map(fn ($c) => trim(self::unescape((string) $c)), $cells));
-            $rows[] = $row + ['_line' => $line, '_extra' => count($cells) > count(self::COLUMNS)];
+            $extra = count($cells) > count($columns);
+            $cells = array_pad(array_slice($cells, 0, count($columns)), count($columns), '');
+            $row = array_combine($columns, array_map(fn ($c) => trim(self::unescape((string) $c)), $cells));
+            $rows[] = $row + ['kind' => '', '_line' => $line, '_extra' => $extra];
         }
         fclose($fh);
 
@@ -135,6 +140,14 @@ class MenuCsvService
                     $errors[] = 'Item is archived.';
                     $existing = null;
                 }
+            }
+
+            // M10d d4.8: combos are edited in the UI only; their rows are skipped with a note.
+            if (strtolower($r['kind'] ?? '') === 'combo' || $existing?->isCombo()) {
+                $report[$i] = ['line' => $line, 'item_id' => $existing?->id, 'name' => $r['name'], 'variant' => $r['variant'] === '' ? null : $r['variant'],
+                    'status' => 'skipped', 'messages' => ['Combos are edited on the item page, not by import.']];
+
+                continue;
             }
 
             $category = $categories->get(mb_strtolower($r['category']));
@@ -258,7 +271,7 @@ class MenuCsvService
             if (count($keys) > 1) {
                 foreach ($report as $i => $row) {
                     $rk = $row['item_id'] ?? 'new:'.($categories->get(mb_strtolower($rows[$i]['category']))?->id).':'.mb_strtolower($rows[$i]['name']);
-                    if (in_array($rk, $keys, true) && $row['status'] !== 'error') {
+                    if (in_array($rk, $keys, true) && ! in_array($row['status'], ['error', 'skipped'], true)) {
                         $report[$i]['status'] = 'error';
                         $report[$i]['messages'][] = 'Another item in this category already has this name.';
                     }
@@ -273,7 +286,7 @@ class MenuCsvService
         }
 
         $report = array_values($report);
-        $counts = ['create' => 0, 'update' => 0, 'unchanged' => 0, 'error' => 0];
+        $counts = ['create' => 0, 'update' => 0, 'unchanged' => 0, 'error' => 0, 'skipped' => 0];
         foreach ($report as $row) {
             $counts[$row['status']]++;
         }

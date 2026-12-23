@@ -47,7 +47,7 @@ class KitchenPresenter
             'kot_print_count' => (int) $t->kot_print_count, 'target_minutes' => self::targetMinutes($t),
             'sent_by' => $this->pos->user($t->sent_by),
             'items' => $t->items->map(fn (KitchenTicketItem $i) => [
-                'id' => $i->id, 'order_line_id' => $i->order_line_id, 'item_name' => $i->item_name, 'variant_name' => $i->variant_name,
+                'id' => $i->id, 'order_line_id' => $i->order_line_id, 'combo_name' => $i->combo_name, 'order_line_component_id' => $i->order_line_component_id, 'item_name' => $i->item_name, 'variant_name' => $i->variant_name,
                 'quantity' => $i->quantity, 'modifiers' => $i->modifiers ?? [], 'line_note' => $i->line_note, 'status' => $i->status, 'prep_minutes' => $i->prep_minutes,
                 'started_at' => $i->started_at?->toIso8601String(), 'ready_at' => $i->ready_at?->toIso8601String(),
                 'served_at' => $i->served_at?->toIso8601String(), 'cancelled_at' => $i->cancelled_at?->toIso8601String(),

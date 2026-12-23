@@ -186,6 +186,7 @@ class SyncService
                 'client_line_id' => ['nullable', 'uuid'], 'menu_item_id' => ['required', 'uuid'], 'variant_id' => ['required', 'uuid'],
                 'quantity' => ['required', 'integer', 'between:1,999'], 'unit_price' => ['required', ...$money],
                 'modifier_option_ids' => ['sometimes', 'array', 'max:20'], 'modifier_option_ids.*' => ['uuid'],
+                'components' => ['sometimes', 'array', 'max:30'], 'components.*.group_id' => ['required', 'uuid'], 'components.*.item_variant_id' => ['required', 'uuid'], // M10d d4.7
                 'note' => ['nullable', 'string', 'max:255'],
             ],
             'order.item_voided' => ['client_line_id' => ['required', 'uuid'], 'reason' => ['nullable', 'string', 'min:3', 'max:255']],
@@ -283,7 +284,7 @@ class SyncService
         [$line] = $this->pos->addLines($branch, $order, [[
             'item_variant_id' => $p['variant_id'], 'quantity' => $p['quantity'],
             'modifier_option_ids' => $p['modifier_option_ids'] ?? [], 'note' => $p['note'] ?? null,
-        ]], 'payload', [], $this->pricedAt($branch, $event));
+        ] + (array_key_exists('components', $p) ? ['components' => $p['components']] : [])], 'payload', [], $this->pricedAt($branch, $event));
         if ($line->menu_item_id !== $p['menu_item_id']) {
             throw ValidationException::withMessages(['payload.menu_item_id' => 'The variant does not belong to this menu item.']);
         }

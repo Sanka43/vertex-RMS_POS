@@ -62,7 +62,7 @@ it('previews creates and updates without writing anything, then applies them wit
     $audits = ($this->auditCount)();
 
     $p = ($this->import)($csv)->assertOk()->assertJsonPath('data.applied', false)->assertJsonPath('data.mode', 'preview');
-    expect($p->json('data.counts'))->toBe(['create' => 3, 'update' => 1, 'unchanged' => 0, 'error' => 0]);
+    expect($p->json('data.counts'))->toBe(['create' => 3, 'update' => 1, 'unchanged' => 0, 'error' => 0, 'skipped' => 0]);
     expect($p->json('data.rows.0'))->toMatchArray(['line' => 2, 'item_id' => $item->id, 'status' => 'update', 'messages' => []]);
     expect(($this->counts)())->toBe($before)->and(($this->auditCount)())->toBe($audits);
 

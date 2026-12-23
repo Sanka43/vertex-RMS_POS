@@ -32,7 +32,9 @@
         "categories[].items[].modifier_groups[].options[].id",
         "categories[].items[].modifier_groups[].options[].name",
         "categories[].items[].modifier_groups[].options[].price",
-        "orders"
+        "orders",
+        "categories[].items[].kind",
+        "categories[].items[].combo_groups"
     ],
     "status": [
         "table",
@@ -50,6 +52,7 @@
         "lines[].promotion",
         "lines[].status",
         "lines[].reason",
-        "approved_total"
+        "approved_total",
+        "lines[].components"
     ]
 }

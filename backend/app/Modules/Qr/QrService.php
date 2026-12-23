@@ -81,7 +81,7 @@ class QrService
             $this->pos->saveOrder($order, 'qr_lines_added');
 
             $qrOrder = QrOrder::query()->findOrFail($id);
-            $response = $this->present->submitted($qrOrder->setRelation('lines', OrderLine::query()->whereIn('id', $lines->pluck('id'))->with('modifiers')->get()), $data['submit_id']);
+            $response = $this->present->submitted($qrOrder->setRelation('lines', OrderLine::query()->whereIn('id', $lines->pluck('id'))->with('modifiers', 'components')->get()), $data['submit_id']);
             $qrOrder->forceFill(['order_id' => $order->id, 'line_count' => $lines->count(), 'total' => Money::str($total), 'response' => $response])->save();
             // Staff hint on the branch kitchen channel (ids only, no prices); clients refetch the inbox or the order.
             $this->kitchen->broadcast($branch, 'qr.order.submitted', fn () => ['qr_order_id' => $qrOrder->id, 'order_id' => $order->id,
@@ -117,7 +117,8 @@ class QrService
                 continue;
             }
             $inputs[] = ['item_variant_id' => $variant->id, 'quantity' => (int) $line['qty'],
-                'modifier_option_ids' => array_values($line['modifier_ids'] ?? []), 'note' => $line['note'] ?? null];
+                'modifier_option_ids' => array_values($line['modifier_ids'] ?? []), 'note' => $line['note'] ?? null]
+                + (isset($line['components']) ? ['components' => array_values($line['components'])] : []);
         }
         if ($bad) {
             throw new RuleViolation('qr_item_unavailable', 'Some items are not available right now.', 422, ['menu_item_ids' => array_values(array_unique($bad))]);

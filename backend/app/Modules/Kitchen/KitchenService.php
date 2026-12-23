@@ -10,6 +10,7 @@ use App\Modules\Pos\Order;
 use App\Modules\Pos\OrderLine;
 use App\Modules\Pos\PosService;
 use App\Modules\Users\User;
+use Brick\Math\BigDecimal;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -38,12 +39,18 @@ class KitchenService
     public function send(Branch $branch, Order $order, ?User $user, string $priority = 'normal', bool $hold = false): ?array
     {
         $lines = OrderLine::query()->where('order_id', $order->id)->whereNull('voided_at')->whereNotNull('approved_at')->where('kitchen_status', 'pending')
-            ->with('modifiers')->orderBy('created_at')->orderBy('id')->lockForUpdate()->get();
+            ->with('modifiers', 'components')->orderBy('created_at')->orderBy('id')->lockForUpdate()->get();
         if ($lines->isEmpty()) {
             return null;
         }
 
-        $kitchen = DB::connection('tenant')->table('menu_items')->whereIn('id', $lines->pluck('menu_item_id')->unique())
+        // M10d d4.5: a combo line goes out as its components, each routed by its own item; a plain line is one unit.
+        $units = $lines->mapWithKeys(fn (OrderLine $l) => [$l->id => $l->components->isEmpty()
+            ? collect([['line' => $l, 'menu_item_id' => $l->menu_item_id, 'name' => $l->item_name, 'variant' => $l->variant_name, 'component_id' => null, 'combo' => null]])
+            : $l->components->map(fn ($c) => ['line' => $l, 'menu_item_id' => $c->menu_item_id, 'name' => $c->name, 'variant' => $c->variant_name,
+                'component_id' => $c->id, 'combo' => $l->item_name, 'quantity' => $c->quantity])]);
+
+        $kitchen = DB::connection('tenant')->table('menu_items')->whereIn('id', $units->flatten(1)->pluck('menu_item_id')->unique())
             ->get(['id', 'is_kitchen_item', 'prep_minutes'])->keyBy('id');
         $prep = $kitchen->map(fn ($m) => $m->prep_minutes);
         $kitchen = $kitchen->map(fn ($m) => $m->is_kitchen_item);
@@ -53,7 +60,9 @@ class KitchenService
         $default = $this->defaultStation($branch);
         $now = now();
 
-        [$toKitchen, $notKitchen] = $lines->partition(fn (OrderLine $l) => (bool) ($kitchen[$l->menu_item_id] ?? true));
+        $isKitchen = fn (array $u) => (bool) ($kitchen[$u['menu_item_id']] ?? true);
+        [$toKitchen, $notKitchen] = $lines->partition(fn (OrderLine $l) => $units[$l->id]->contains($isKitchen));
+        $kitchenUnits = $toKitchen->flatMap(fn (OrderLine $l) => $units[$l->id]->filter($isKitchen)->values());
         foreach ($notKitchen as $line) {
             $line->forceFill(['kitchen_status' => 'served', 'kitchen_updated_at' => $now])->save();
         }
@@ -64,21 +73,24 @@ class KitchenService
         if ($toKitchen->isNotEmpty()) {
             $date = $this->pos->businessDate($branch); // D4: the day it reaches the kitchen, branch timezone
             $number = $this->pos->nextNumber($branch, $date, 'last_ticket_number');
-            $stations = KitchenStation::query()->whereIn('id', $toKitchen->map(fn ($l) => $routes[$l->menu_item_id] ?? $default->id)->unique())->get()->keyBy('id');
+            $stations = KitchenStation::query()->whereIn('id', $kitchenUnits->map(fn ($u) => $routes[$u['menu_item_id']] ?? $default->id)->unique())->get()->keyBy('id');
             $order->loadMissing('table');
 
-            foreach ($toKitchen->groupBy(fn ($l) => $routes[$l->menu_item_id] ?? $default->id) as $stationId => $group) {
+            foreach ($kitchenUnits->groupBy(fn ($u) => $routes[$u['menu_item_id']] ?? $default->id) as $stationId => $group) {
                 $ticket = KitchenTicket::create([
                     'business_id' => $order->business_id, 'branch_id' => $branch->id, 'order_id' => $order->id, 'station_id' => $stationId,
                     'send_batch_id' => $batch, 'ticket_number' => $number, 'business_date' => $date,
                     'status' => $hold ? 'held' : 'new', 'held_at' => $hold ? $now : null, 'priority' => $priority, 'order_number' => $order->order_number, 'order_type' => $order->order_type,
                     'table_code' => $order->table?->code, 'note' => $order->note, 'sent_by' => $user?->id, 'received_at' => $now,
                 ]);
-                foreach ($group as $line) {
+                foreach ($group as $u) {
+                    $line = $u['line'];
                     KitchenTicketItem::create([
-                        'ticket_id' => $ticket->id, 'order_id' => $order->id, 'order_line_id' => $line->id,
-                        'item_name' => mb_substr($line->item_name, 0, 120), 'variant_name' => $line->variant_name ? mb_substr($line->variant_name, 0, 60) : null,
-                        'quantity' => $line->quantity, 'line_note' => $line->note, 'status' => 'pending', 'prep_minutes' => $prep[$line->menu_item_id] ?? null,
+                        'ticket_id' => $ticket->id, 'order_id' => $order->id, 'order_line_id' => $line->id, 'order_line_component_id' => $u['component_id'],
+                        'combo_name' => $u['combo'] ? mb_substr($u['combo'], 0, 120) : null,
+                        'item_name' => mb_substr($u['name'], 0, 120), 'variant_name' => $u['variant'] ? mb_substr($u['variant'], 0, 60) : null,
+                        'quantity' => $u['component_id'] ? (string) BigDecimal::of($line->quantity)->multipliedBy(BigDecimal::of($u['quantity'])) : $line->quantity,
+                        'line_note' => $line->note, 'status' => 'pending', 'prep_minutes' => $prep[$u['menu_item_id']] ?? null,
                         'modifiers' => $line->modifiers->map(fn ($m) => ['group_name' => $m->group_name, 'option_name' => $m->option_name])->values()->all(),
                     ]);
                     $line->forceFill(['kitchen_status' => 'sent', 'kitchen_updated_at' => $now])->save();
@@ -127,6 +139,12 @@ class KitchenService
         $item->save();
 
         $lineStatus = KitchenTicketItem::LINE_STATUS[$to];
+        if ($item->order_line_component_id !== null) {
+            // M10d d4.5: a combo line is only as far along as its slowest live component.
+            $live = KitchenTicketItem::query()->where('order_line_id', $item->order_line_id)->pluck('status')->reject(fn ($s) => $s === 'cancelled');
+            $lineStatus = $live->isEmpty() ? 'cancelled'
+                : KitchenTicketItem::LINE_STATUS[collect(KitchenTicketItem::FLOW)->first(fn ($s) => $live->contains($s))];
+        }
         OrderLine::query()->whereKey($item->order_line_id)->update(['kitchen_status' => $lineStatus, 'kitchen_updated_at' => $now]);
         $this->event($ticket, $item, $eventType, $from, $to, $user);
 

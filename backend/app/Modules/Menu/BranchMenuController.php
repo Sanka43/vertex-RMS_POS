@@ -34,7 +34,7 @@ class BranchMenuController
             ->with(['items' => fn ($q) => $q->whereNull('archived_at')->whereJsonContains('channels', 'pos')->orderBy('sort_order')->orderBy('name'), // M10d §d3.6
                 'items.variants',
                 'items.modifierGroups' => fn ($q) => $q->whereNull('archived_at'),
-                'items.modifierGroups.options'])
+                'items.modifierGroups.options', 'items.comboGroups.choices.variant.item'])
             ->orderBy('sort_order')->orderBy('name')->get();
 
         // M10c §c7: scheduled items outside their window stay listed with available_now false (POS greys them out).
@@ -60,6 +60,7 @@ class BranchMenuController
                     'available_now' => ! isset($off[$item->id]),
                     'tax_profile_ids' => $taxLinks->get($item->id, collect())->pluck('tax_profile_id')->values()->all(),
                     'variants' => $variants->all(),
+                    'kind' => $item->kind ?? 'item', 'combo_groups' => $item->isCombo() ? ComboController::present($item) : [], // M10d d4.10
                     'modifier_groups' => $item->modifierGroups
                         ->map(fn ($g) => MenuItemController::presentGroup($g, $g->pivot->sort_order, true))->all(),
                 ];

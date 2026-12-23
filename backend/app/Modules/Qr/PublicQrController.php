@@ -47,7 +47,7 @@ class PublicQrController
             $session->forceFill(['last_seen_at' => now()])->save();
             // M10c §c1.8: a reload with the same open session sees what it already sent. Only this session's orders.
             $orders = $this->present->sessionOrders(QrOrder::query()->where('qr_session_id', $session->id)
-                ->with(['lines' => fn ($q) => $q->with('modifiers')])->orderBy('created_at')->orderBy('id')->get());
+                ->with(['lines' => fn ($q) => $q->with('modifiers', 'components')])->orderBy('created_at')->orderBy('id')->get());
         }
 
         $response = ApiResponse::ok($this->present->menu($branch, $table) + ['orders' => $orders]);
@@ -74,6 +74,9 @@ class PublicQrController
             'lines.*.variant_id' => ['nullable', 'uuid'],
             'lines.*.modifier_ids' => ['sometimes', 'array', 'max:20'],
             'lines.*.modifier_ids.*' => ['uuid'],
+            'lines.*.components' => ['sometimes', 'array', 'max:30'], // M10d d4.10
+            'lines.*.components.*.group_id' => ['required', 'uuid'],
+            'lines.*.components.*.item_variant_id' => ['required', 'uuid'],
             'lines.*.qty' => ['required', 'integer', 'between:1,20'],
             'lines.*.note' => ['nullable', 'string', 'max:2000'],
         ]);
@@ -81,7 +84,7 @@ class PublicQrController
         $clean = [
             'submit_id' => $data['submit_id'], 'note' => QrService::cleanNote($data['note'] ?? null),
             'lines' => array_map(fn ($l) => ['menu_item_id' => $l['menu_item_id'], 'variant_id' => $l['variant_id'] ?? null,
-                'modifier_ids' => $l['modifier_ids'] ?? [], 'qty' => (int) $l['qty'], 'note' => QrService::cleanNote($l['note'] ?? null)], $data['lines']),
+                'modifier_ids' => $l['modifier_ids'] ?? [], 'components' => $l['components'] ?? null, 'qty' => (int) $l['qty'], 'note' => QrService::cleanNote($l['note'] ?? null)], $data['lines']),
         ];
         $session->forceFill(['last_seen_at' => now()])->save();
 
@@ -100,7 +103,7 @@ class PublicQrController
             $session->forceFill(['last_seen_at' => now()])->save();
         }
         $lines = OrderLine::withTrashed()->whereIn('qr_order_id', QrOrder::query()->where('qr_session_id', $session->id)->select('id'))
-            ->with('modifiers')->orderBy('created_at')->orderBy('id')->get();
+            ->with('modifiers', 'components')->orderBy('created_at')->orderBy('id')->get();
 
         return ApiResponse::ok($this->present->status($session, DiningTable::query()->findOrFail($session->table_id), $lines));
     }

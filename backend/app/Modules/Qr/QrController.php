@@ -100,7 +100,7 @@ class QrController
     {
         $this->pos->authorize($request->user(), 'qr.approve', $branch);
         QrService::expirePending();
-        $orders = QrOrder::query()->with(['table', 'lines.modifiers'])->where('branch_id', $branch->id)
+        $orders = QrOrder::query()->with(['table', 'lines.modifiers', 'lines.components'])->where('branch_id', $branch->id)
             ->whereHas('lines', fn ($q) => $q->whereNull('approved_at')->whereNull('order_lines.deleted_at'))
             ->orderBy('created_at')->get();
 

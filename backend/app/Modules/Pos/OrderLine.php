@@ -22,4 +22,10 @@ class OrderLine extends TenantModel
     {
         return $this->hasMany(OrderLineModifier::class)->orderBy('created_at')->orderBy('id');
     }
+
+    /** M10d §d4.3: chosen combo components (empty for plain items). */
+    public function components(): HasMany
+    {
+        return $this->hasMany(OrderLineComponent::class)->orderBy('created_at')->orderBy('id');
+    }
 }

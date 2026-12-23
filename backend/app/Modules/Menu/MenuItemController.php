@@ -80,6 +80,12 @@ class MenuItemController
             $this->assertCategoryOpen($data['category_id']);
         }
 
+        // M10d §d4.2: no nesting, so an item that is already a combo choice cannot become a combo.
+        if (($data['kind'] ?? null) === 'combo' && ! $item->isCombo() && ComboGroupChoice::query()
+            ->whereIn('item_variant_id', $item->variants()->pluck('id'))->exists()) {
+            throw new RuleViolation('combo_nesting', 'This item is a choice in another combo, so it cannot be a combo.', 422);
+        }
+
         $item->fill($data);
         Audit::saveWithTrail($item);
 
@@ -199,13 +205,14 @@ class MenuItemController
     {
         $item->loadMissing(['variants', 'category:id,name']);
         $data = $item->only(['id', 'business_id', 'category_id']) + ['category_name' => $item->category?->name]
-            + $item->only(['name', 'sku', 'description', 'item_type', 'is_kitchen_item', 'sort_order', 'prep_minutes', 'archived_at'])
+            + $item->only(['name', 'sku', 'description', 'item_type', 'is_kitchen_item', 'sort_order', 'prep_minutes', 'archived_at']) + ['kind' => $item->kind ?? 'item']
             + ['channels' => $item->channels ?? MenuItem::CHANNELS, 'image_url' => MenuImageService::url($item->image_path), 'thumb_url' => MenuImageService::url($item->thumb_path)]
             + ['variants' => $item->variants->map(fn ($v) => $v->only(['id', 'name', 'base_price', 'sort_order', 'is_active']))->all()];
 
         if ($withGroups) {
             $item->loadMissing(['modifierGroups' => fn ($q) => $q->whereNull('archived_at'), 'modifierGroups.options']);
             $data['modifier_groups'] = $item->modifierGroups->map(fn ($g) => self::presentGroup($g, $g->pivot->sort_order, $activeOptionsOnly))->all();
+            $data['combo_groups'] = $item->isCombo() ? ComboController::present($item) : [];
         }
 
         return $data + ['created_at' => $item->created_at, 'updated_at' => $item->updated_at];
@@ -219,7 +226,7 @@ class MenuItemController
             'options' => $options->map(fn ($o) => $o->only(['id', 'name', 'price_delta', 'sort_order', 'is_active']))->values()->all()];
     }
 
-    private const FIELDS = ['category_id', 'name', 'sku', 'description', 'item_type', 'is_kitchen_item', 'sort_order', 'prep_minutes', 'channels'];
+    private const FIELDS = ['category_id', 'name', 'sku', 'description', 'item_type', 'is_kitchen_item', 'sort_order', 'prep_minutes', 'channels', 'kind'];
 
     private function rules(string $businessId, ?MenuItem $item): array
     {
@@ -237,6 +244,7 @@ class MenuItemController
             'sort_order' => ['sometimes', 'integer', 'between:0,9999'],
             'channels' => ['sometimes', 'array', 'min:1'],
             'channels.*' => ['distinct', Rule::in(MenuItem::CHANNELS)],
+            'kind' => ['sometimes', Rule::in(MenuItem::KINDS)], // M10d §d4.1
         ];
     }
 

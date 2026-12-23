@@ -17,6 +17,7 @@ use App\Modules\Inventory\InventoryController;
 use App\Modules\Kitchen\StationController;
 use App\Modules\Kitchen\TicketController;
 use App\Modules\Menu\BranchMenuController;
+use App\Modules\Menu\ComboController;
 use App\Modules\Menu\MenuCategoryController;
 use App\Modules\Menu\MenuCsvController;
 use App\Modules\Menu\MenuItemController;
@@ -142,6 +143,7 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
             Route::post('/menu-items/{item}/archive', [MenuItemController::class, 'archive'])->whereUuid('item');
             Route::post('/menu-items/{item}/restore', [MenuItemController::class, 'restore'])->whereUuid('item');
             Route::put('/menu-items/{item}/schedules', [MenuScheduleController::class, 'update'])->whereUuid('item');
+            Route::put('/menu-items/{item}/combo-groups', [ComboController::class, 'update'])->whereUuid('item'); // M10d §d4
             Route::put('/menu-items/{item}/modifier-groups', [MenuItemController::class, 'modifierGroups'])->whereUuid('item');
             Route::post('/menu-items/{item}/variants', [MenuItemController::class, 'storeVariant'])->whereUuid('item');
             Route::patch('/menu-items/{item}/variants/{variant}', [MenuItemController::class, 'updateVariant'])->whereUuid(['item', 'variant']);

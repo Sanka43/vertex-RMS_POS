@@ -4,6 +4,7 @@ namespace App\Modules\Qr;
 
 use App\Modules\Business\Branch;
 use App\Modules\Menu\BranchMenuPrice;
+use App\Modules\Menu\ComboController;
 use App\Modules\Menu\MenuCategory;
 use App\Modules\Menu\MenuImageService;
 use App\Modules\Menu\MenuScheduleService;
@@ -26,7 +27,7 @@ class QrPresenter
         $prices = BranchMenuPrice::query()->where('branch_id', $branch->id)->get()->keyBy('item_variant_id');
         $categories = MenuCategory::query()->where('business_id', $branch->business_id)->whereNull('archived_at')
             ->with(['items' => fn ($q) => $q->whereNull('archived_at')->whereJsonContains('channels', 'qr')->orderBy('sort_order')->orderBy('name')
-                ->with(['variants', 'modifierGroups.options'])])
+                ->with(['variants', 'modifierGroups.options', 'comboGroups.choices.variant.item'])])
             ->orderBy('sort_order')->orderBy('name')->get();
         // M10c §c3: what a promotion running now would take off one unit (the server still decides when the line is added).
         // M10c §c7: items outside their schedule are hidden from the public menu.
@@ -56,6 +57,13 @@ class QrPresenter
                         'id' => $item->id, 'name' => $item->name, 'description' => $item->description, 'photo_url' => MenuImageService::url($item->image_path), 'image_url' => MenuImageService::url($item->image_path), 'thumb_url' => MenuImageService::url($item->thumb_path),
                         'available' => $variants->contains('available', true),
                         'variants' => $variants->all(),
+                        // M10d d4.10: the same picker as POS; component names only, upgrades as price.
+                        'kind' => $item->kind ?? 'item',
+                        'combo_groups' => $item->isCombo() ? collect(ComboController::present($item))->map(fn ($g) => [
+                            'id' => $g['id'], 'name' => $g['name'], 'min_select' => $g['min_select'], 'max_select' => $g['max_select'],
+                            'choices' => array_map(fn ($c) => ['item_variant_id' => $c['item_variant_id'], 'name' => $c['name'], 'variant_name' => $c['variant_name'],
+                                'price' => Money::str($c['price_delta']), 'is_default' => $c['is_default']], $g['choices']),
+                        ])->all() : [],
                         'modifier_groups' => $item->modifierGroups->whereNull('archived_at')->map(fn ($g) => [
                             'id' => $g->id, 'name' => $g->name, 'min_select' => $g->min_select, 'max_select' => $g->max_select,
                             'options' => $g->options->where('is_active', true)->map(fn ($o) => ['id' => $o->id, 'name' => $o->name,
@@ -118,7 +126,7 @@ class QrPresenter
     {
         return [
             'id' => $l->id, 'name' => $l->item_name, 'variant' => $l->variant_name, 'qty' => (int) $l->quantity,
-            'modifiers' => $l->modifiers->pluck('option_name')->values()->all(), 'note' => $l->note,
+            'modifiers' => $l->modifiers->pluck('option_name')->values()->all(), 'components' => $l->components->pluck('name')->values()->all(), 'note' => $l->note,
             'price' => Money::str($l->line_subtotal), 'status' => self::lineStatus($l),
             'promotion' => $l->promotion_id === null ? null : ['name' => $l->promotion_name, 'discount' => Money::str($l->promotion_discount)],
             'reason' => $l->deleted_at !== null ? $l->rejected_reason : ($l->voided_at !== null ? 'Removed by staff' : null),
@@ -154,7 +162,7 @@ class QrPresenter
             'expires_at' => $q->created_at->copy()->addMinutes(QrService::EXPIRE_MINUTES)->toIso8601String(),
             'lines' => $pending->map(fn (OrderLine $l) => [
                 'id' => $l->id, 'item_name' => $l->item_name, 'variant_name' => $l->variant_name, 'quantity' => (int) $l->quantity,
-                'modifiers' => $l->modifiers->pluck('option_name')->values()->all(), 'note' => $l->note, 'line_subtotal' => Money::str($l->line_subtotal),
+                'modifiers' => $l->modifiers->pluck('option_name')->values()->all(), 'components' => $l->components->pluck('name')->values()->all(), 'note' => $l->note, 'line_subtotal' => Money::str($l->line_subtotal),
             ])->values()->all(),
             'total' => Money::str(Money::sum($pending->map(fn ($l) => Money::of($l->line_subtotal)))),
         ];

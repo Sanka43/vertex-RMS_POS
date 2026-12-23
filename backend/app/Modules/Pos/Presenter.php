@@ -49,7 +49,7 @@ class Presenter
 
     public function order(Order $order): array
     {
-        $order->loadMissing(['table', 'lines.modifiers']);
+        $order->loadMissing(['table', 'lines.modifiers', 'lines.components']);
         $bill = $order->liveBill();
         // M5 D13: one query for the station of every sent line.
         $stations = DB::connection('tenant')->table('kitchen_ticket_items as i')->join('kitchen_tickets as t', 't.id', '=', 'i.ticket_id')
@@ -70,6 +70,9 @@ class Presenter
             'sku' => $l->sku, 'quantity' => $l->quantity, 'unit_price' => $l->unit_price, 'modifiers_total' => $l->modifiers_total,
             'modifiers' => $l->modifiers->map(fn ($m) => ['group_name' => $m->group_name, 'option_name' => $m->option_name,
                 'price_delta' => Money::str($m->price_delta), 'quantity' => (int) $m->quantity])->all(),
+            // M10d d4.3: combo components (empty for plain items).
+            'components' => $l->components->map(fn ($c) => ['group_name' => $c->group_name, 'menu_item_id' => $c->menu_item_id, 'item_variant_id' => $c->item_variant_id,
+                'name' => $c->name, 'variant_name' => $c->variant_name, 'price_delta' => Money::str($c->price_delta)])->values()->all(),
             'line_subtotal' => $l->line_subtotal,
             'discount' => $l->line_discount_type === null ? null
                 : ['type' => $l->line_discount_type, 'value' => $l->line_discount_value, 'reason' => $l->discount_reason],

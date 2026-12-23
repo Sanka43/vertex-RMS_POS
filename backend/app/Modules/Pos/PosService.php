@@ -8,6 +8,8 @@ use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
 use App\Modules\Business\TaxProfile;
 use App\Modules\Menu\BranchMenuPrice;
+use App\Modules\Menu\ComboGroup;
+use App\Modules\Menu\ComboGroupChoice;
 use App\Modules\Menu\ItemVariant;
 use App\Modules\Menu\MenuScheduleService;
 use App\Modules\Menu\ModifierOption;
@@ -168,7 +170,7 @@ class PosService
         $variantIds = array_values(array_unique(array_column($inputs, 'item_variant_id')));
         $variants = ItemVariant::query()->whereIn('id', $variantIds)
             ->whereHas('item', fn ($q) => $q->where('business_id', $branch->business_id))
-            ->with(['item.category', 'item.modifierGroups.options'])->get()->keyBy('id');
+            ->with(['item.category', 'item.modifierGroups.options', 'item.comboGroups.choices.variant.item.category'])->get()->keyBy('id');
         $overrides = BranchMenuPrice::query()->where('branch_id', $branch->id)->whereIn('item_variant_id', $variantIds)->get()->keyBy('item_variant_id');
         $taxLinks = self::db()->table('menu_item_tax_profiles')->where('branch_id', $branch->id)
             ->whereIn('menu_item_id', $variants->pluck('menu_item_id')->unique()->all())
@@ -225,7 +227,9 @@ class PosService
             }
 
             $chosen = $this->chooseModifiers($item, $input['modifier_option_ids'] ?? []);
-            $unit = Money::of($override?->price ?? $variant->base_price);
+            // M10d d4.3: a combo's price is its own variant price plus the chosen upgrades; client prices are never read.
+            $components = $this->chooseComponents($branch, $item, $input, $pricedAt);
+            $unit = Money::of($override?->price ?? $variant->base_price)->plus(Money::sum(array_map(fn ($c) => $c['choice']->price_delta, $components)));
             $modsTotal = Money::sum(array_map(fn ($m) => $m['option']->price_delta, $chosen));
             $qty = (int) $input['quantity'];
             $lineSubtotal = $unit->plus($modsTotal)->multipliedBy($qty);
@@ -246,11 +250,86 @@ class PosService
                 $line->modifiers()->create(['modifier_option_id' => $m['option']->id, 'group_name' => $m['group']->name,
                     'option_name' => $m['option']->name, 'price_delta' => $m['option']->price_delta, 'quantity' => 1]);
             }
-            Audit::record('line_added', $line, null, $line->attributesToArray() + ['modifier_option_ids' => array_values($input['modifier_option_ids'] ?? [])], $branch->id);
+            foreach ($components as $c) {
+                $line->components()->create(['combo_group_id' => $c['group']->id, 'group_name' => $c['group']->name,
+                    'menu_item_id' => $c['variant']->menu_item_id, 'item_variant_id' => $c['variant']->id,
+                    'name' => $c['variant']->item->name, 'variant_name' => $c['variant']->name,
+                    'price_delta' => $c['choice']->price_delta, 'quantity' => 1]);
+            }
+            Audit::record('line_added', $line, null, $line->attributesToArray() + ['modifier_option_ids' => array_values($input['modifier_option_ids'] ?? [])]
+                + ($components ? ['components' => array_map(fn ($c) => ['group_id' => $c['group']->id, 'item_variant_id' => $c['variant']->id], $components)] : []), $branch->id);
             $created[] = $line;
         }
 
         return $created;
+    }
+
+    /**
+     * M10d d4.4: combo components. Missing `components` means the defaults. Each group within min..max, each choice
+     * offered in its group, each component item active, available at the branch and on schedule at $pricedAt.
+     *
+     * @return list<array{group: ComboGroup, choice: ComboGroupChoice, variant: ItemVariant}>
+     */
+    private function chooseComponents(Branch $branch, $item, array $input, ?CarbonInterface $pricedAt): array
+    {
+        $sent = $input['components'] ?? null;
+        if (! $item->isCombo()) {
+            if ($sent) {
+                throw new RuleViolation('combo_selection_invalid', "{$item->name} is not a combo.", 422);
+            }
+
+            return [];
+        }
+        $groups = $item->comboGroups;
+        if ($sent === null) {
+            $sent = $groups->flatMap(fn ($g) => $g->choices->where('is_default', true)
+                ->map(fn ($c) => ['group_id' => $g->id, 'item_variant_id' => $c->item_variant_id]))->values()->all();
+        }
+
+        $details = [];
+        $picked = [];
+        $seen = [];
+        foreach ($sent as $k => $row) {
+            $group = $groups->firstWhere('id', $row['group_id'] ?? null);
+            $choice = $group?->choices->firstWhere('item_variant_id', $row['item_variant_id'] ?? null);
+            if (! $choice) {
+                $details["components.{$k}"] = 'This choice is not offered in that group.';
+
+                continue;
+            }
+            if (isset($seen[$group->id.$choice->item_variant_id])) {
+                $details["components.{$k}"] = 'This choice is picked twice.';
+
+                continue;
+            }
+            $seen[$group->id.$choice->item_variant_id] = true;
+            $picked[] = ['group' => $group, 'choice' => $choice, 'variant' => $choice->variant];
+        }
+        foreach ($groups as $group) {
+            $n = count(array_filter($picked, fn ($p) => $p['group']->id === $group->id));
+            if ($n < $group->min_select || $n > $group->max_select) {
+                $details[$group->id] = $group->min_select === $group->max_select
+                    ? "{$group->name}: choose {$group->min_select}." : "{$group->name}: choose {$group->min_select} to {$group->max_select}.";
+            }
+        }
+
+        $variantIds = array_map(fn ($p) => $p['variant']->id, $picked);
+        $closed = BranchMenuPrice::query()->where('branch_id', $branch->id)->whereIn('item_variant_id', $variantIds)
+            ->where('is_available', false)->pluck('item_variant_id')->flip();
+        $offSchedule = array_flip(app(MenuScheduleService::class)->unavailable($branch, array_map(fn ($p) => $p['variant']->menu_item_id, $picked), $pricedAt));
+        foreach ($picked as $p) {
+            $v = $p['variant'];
+            if ($v->item->isCombo() || $v->item->archived_at !== null || $v->item->category?->archived_at !== null || ! $v->is_active || $closed->has($v->id)) {
+                $details[$p['group']->id] = "{$v->item->name} is not available.";
+            } elseif (isset($offSchedule[$v->menu_item_id])) {
+                $details[$p['group']->id] = "{$v->item->name} is not available at this time.";
+            }
+        }
+        if ($details) {
+            throw new RuleViolation('combo_selection_invalid', "Check the choices for {$item->name}.", 422, ['groups' => $details]);
+        }
+
+        return $picked;
     }
 
     /** M3 D9: every linked live group within min..max; options must be active and linked to the item. */
