@@ -218,7 +218,7 @@ class PosService
                 'quantity' => $qty, 'unit_price' => Money::str($unit), 'modifiers_total' => Money::str($modsTotal),
                 'line_subtotal' => Money::str($lineSubtotal),
                 'tax_profile_ids' => $taxLinks->get($item->id, collect())->pluck('tax_profile_id')->values()->all(),
-                'note' => $input['note'] ?? null, 'added_by' => auth()->id(),
+                'note' => $input['note'] ?? null, 'seat_no' => $input['seat_no'] ?? null, 'added_by' => auth()->id(),
             ] + $attributes);
             foreach ($chosen as $m) {
                 $line->modifiers()->create(['modifier_option_id' => $m['option']->id, 'group_name' => $m['group']->name,

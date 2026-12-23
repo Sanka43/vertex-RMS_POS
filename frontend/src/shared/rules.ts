@@ -69,6 +69,17 @@ const MESSAGES: Record<string, string> = {
   qr_order_not_found: 'That QR order is gone. Refresh the inbox.',
   qr_request_not_found: 'That request is gone.',
   qr_request_already_handled: 'Someone else is handling it.',
+  // M10c c2 split bill
+  split_lines_mismatch: 'Every item must be shared out in full across the parts.',
+  split_needs_seats: 'Give the items at least two different seats first (reopen the bill to set seats).',
+  split_has_payments: 'A part already has a payment. Void it before undoing the split.',
+  split_part_count: 'A split needs 2 to 20 parts.',
+  bill_not_splittable: 'Only an issued bill with no payments can be split.',
+  bill_already_split: 'This bill is already split. Undo the split first.',
+  bill_not_split: 'This bill is not split.',
+  split_required: 'This bill is split: choose the part to pay.',
+  split_not_payable: 'This part is already paid.',
+  split_not_found: 'This part is no longer on the bill. Refresh.',
   max_select_exceeds_options: 'Max choices is more than the number of active options. Lower max choices or add options.',
 }
 

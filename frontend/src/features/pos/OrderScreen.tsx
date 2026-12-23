@@ -4,11 +4,12 @@ import { api, ApiError } from '../../shared/api'
 import { formatRs } from '../../shared/format'
 import { useLoad } from '../../shared/hooks'
 import { useKitchenChannel } from '../../shared/realtime'
-import type { BranchMenu, BranchMenuItem, Discount, KitchenTicket, ModifierGroup, Order, OrderLine, PosFloor, SendResult } from '../../shared/types'
+import type { BillSplit, BranchMenu, BranchMenuItem, Discount, KitchenTicket, ModifierGroup, Order, OrderLine, PosFloor, SendResult } from '../../shared/types'
 import ConnectionPill from '../kds/ConnectionPill'
 import { Badge, Button, ConfirmModal, Field, FormError, Input, Modal, MoneyInput, Notice, Select, Status, Textarea } from '../../shared/ui'
 import CustomerChip from '../customers/CustomerChip'
 import PayModal from './PayModal'
+import { SeatModal, SplitBillModal, SplitParts, UndoSplitModal } from './SplitBill'
 import { HoldModal, MergeModal, MoveLinesModal, TransferModal } from './OrderMoves'
 import { ReasonField } from './ReasonField'
 import { QrWaitingGroup } from './qr/QrInbox'
@@ -78,7 +79,7 @@ export default function OrderScreen() {
   const [tab, setTab] = useState<'menu' | 'order'>('menu')
   const [picking, setPicking] = useState<BranchMenuItem | null>(null)
   const [lineSheet, setLineSheet] = useState<OrderLine | null>(null)
-  const [modal, setModal] = useState<null | 'discount' | 'cancel' | 'reopen' | 'bill' | 'pay' | 'details' | 'hold' | 'transfer' | 'merge' | 'move' | 'qrClose' | 'assign' | { voidLine: OrderLine } | { lineDiscount: OrderLine }>(null)
+  const [modal, setModal] = useState<null | 'discount' | 'cancel' | 'reopen' | 'bill' | 'pay' | 'details' | 'hold' | 'transfer' | 'merge' | 'move' | 'qrClose' | 'assign' | 'split' | 'unsplit' | { seat: OrderLine } | { payPart: BillSplit } | { voidLine: OrderLine } | { lineDiscount: OrderLine }>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [showVoided, setShowVoided] = useState(false)
   // After issuing a bill, open Pay once the reloaded order carries the bill.
@@ -222,6 +223,8 @@ export default function OrderScreen() {
   const online = navigator.onLine
   const lines = order.lines ?? []
   const live = lines.filter(lineIsLive)
+  const splits = order.bill?.splits ?? []
+  const billHasPayments = (order.payments ?? []).some((p) => p.status !== 'void' && p.bill_id === order.bill?.id)
   const voided = lines.filter((l) => !lineIsLive(l))
   const busy = loaded.loading || sending
 
@@ -352,7 +355,14 @@ export default function OrderScreen() {
                 {!held && <Button variant="secondary" size="lg" disabled={busy} onClick={() => setModal('hold')}>Park order</Button>}
               </>
             )}
-            {isBilled && (
+            {splits.length > 0 && (
+              <SplitParts splits={splits} canPay={can('payments.take')} canUndo={canManage} busy={busy}
+                onPay={(s) => setModal({ payPart: s })} onUndo={() => setModal('unsplit')} />
+            )}
+            {isBilled && !splits.length && canManage && !billHasPayments && order.bill && (order.bill.lines?.length ?? 0) > 1 && (
+              <Button variant="secondary" size="lg" disabled={busy} onClick={() => setModal('split')}>Split bill</Button>
+            )}
+            {isBilled && !splits.length && (
               <>
                 {can('payments.take') && <Button size="lg" disabled={busy} onClick={() => setModal('pay')}>Pay</Button>}
                 {order.bill && <Button variant="secondary" size="lg" onClick={() => window.open(`/pos/receipt/${order.bill!.id}${q}`, '_blank')}>Print bill</Button>}
@@ -375,6 +385,7 @@ export default function OrderScreen() {
             }} disabled={lineSheet.modifiers.length > 0}>Add again</Button>
             {lineSheet.modifiers.length > 0 && <p className="-mt-1 text-xs text-slate-500">Items with choices: add them again from the menu.</p>}
             {can('pos.discount') && <Button size="lg" variant="secondary" onClick={() => { setModal({ lineDiscount: lineSheet }); setLineSheet(null) }}>Discount</Button>}
+            {canManage && <Button size="lg" variant="secondary" onClick={() => { setModal({ seat: lineSheet }); setLineSheet(null) }}>{lineSheet.seat_no ? `Seat ${lineSheet.seat_no}: change` : 'Set seat'}</Button>}
             <Button size="lg" variant="danger" onClick={() => { setModal({ voidLine: lineSheet }); setLineSheet(null) }}>Void line</Button>
           </div>
         </Modal>
@@ -465,6 +476,22 @@ export default function OrderScreen() {
         <MoveLinesModal branchId={branchId} order={order} onClose={() => setModal(null)} onConflict={onMoveConflict}
           onDone={(source, target) => { setOrder(source); setModal(null); setKitchenNote(`Items moved to #${target.order_number}.`) }} />
       )}
+      {modal && typeof modal === 'object' && 'seat' in modal && (
+        <SeatModal branchId={branchId} order={order} line={modal.seat} onClose={() => setModal(null)} onDone={(res) => { setOrder(res); setModal(null) }} />
+      )}
+      {modal === 'split' && (
+        <SplitBillModal branchId={branchId} order={order} onClose={() => setModal(null)} onConflict={() => { setModal(null); setBanner('This order changed on another device. Check it and split again.'); reload() }}
+          onDone={() => { setModal(null); setKitchenNote('Bill split. Pay each part below.'); reload() }} />
+      )}
+      {modal === 'unsplit' && (
+        <UndoSplitModal branchId={branchId} order={order} onClose={() => setModal(null)} onConflict={() => { setModal(null); reload() }}
+          onDone={() => { setModal(null); setKitchenNote('Split undone.'); reload() }} />
+      )}
+      {modal && typeof modal === 'object' && 'payPart' in modal && (
+        <PayModal branchId={branchId} order={order} splitId={modal.payPart.id} canVoid={can('pos.payment.void')}
+          onClose={() => { setModal(null); reload() }}
+          onPaid={() => { setModal(null); reload() }} />
+      )}
       {modal === 'pay' && order.bill && (
         <PayModal branchId={branchId} order={order} canVoid={can('pos.payment.void')}
           onClose={() => { setModal(null); reload() }} onTaken={reload} onPaid={() => navigate(`/pos${q}`)} />
@@ -497,6 +524,7 @@ function LineRow({ line, onTap }: { line: OrderLine; onTap?: () => void }) {
         <span className={voided ? 'text-slate-400 line-through' : ''}>{Number(line.quantity)} × {line.item_name}{line.variant_name !== 'Regular' && ` (${line.variant_name})`}</span>
         {line.modifiers.length > 0 && <span className="block text-xs text-slate-500">{line.modifiers.map((m) => `+ ${m.option_name}`).join(', ')}</span>}
         {line.note && <span className="block text-xs italic text-slate-500">{line.note}</span>}
+        {line.seat_no ? <span className="block text-xs text-slate-600">Seat {line.seat_no}</span> : null}
         <KitchenChip line={line} />
         {voided && <span className="block text-xs text-slate-500">Voided: {line.void_reason}</span>}
       </span>

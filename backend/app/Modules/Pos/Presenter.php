@@ -73,7 +73,7 @@ class Presenter
             'line_subtotal' => $l->line_subtotal,
             'discount' => $l->line_discount_type === null ? null
                 : ['type' => $l->line_discount_type, 'value' => $l->line_discount_value, 'reason' => $l->discount_reason],
-            'discount_amount' => $l->line_discount_amount, 'note' => $l->note, 'kitchen_status' => $l->kitchen_status,
+            'discount_amount' => $l->line_discount_amount, 'note' => $l->note, 'seat_no' => $l->seat_no, 'kitchen_status' => $l->kitchen_status,
             'station_name' => $stationName, 'kitchen_updated_at' => $l->kitchen_updated_at ? Carbon::parse($l->kitchen_updated_at)->toIso8601String() : null,
             'voided_at' => $l->voided_at?->toIso8601String(), 'void_reason' => $l->void_reason,
             'voided_by' => $this->user($l->voided_by), 'added_by' => $this->user($l->added_by),
@@ -104,6 +104,12 @@ class Presenter
                 'rate' => Money::of($t->rate)->toScale(4)->__toString(), 'is_inclusive' => (bool) $t->is_inclusive,
                 'taxable_amount' => Money::str($t->taxable_amount), 'tax_amount' => Money::str($t->tax_amount),
             ])->all(),
+            // M10c §c2: live parts of a split bill; empty when not split.
+            'splits' => BillSplit::query()->where('bill_id', $bill->id)->where('status', '!=', 'void')->orderBy('part_no')->with('lines')->get()
+                ->map(fn (BillSplit $s) => ['id' => $s->id, 'part_no' => $s->part_no, 'label' => $s->label, 'seat_no' => $s->seat_no, 'status' => $s->status]
+                    + array_combine(BillSplit::MONEY, array_map(fn ($c) => Money::str($s->{$c}), BillSplit::MONEY))
+                    + ['lines' => $s->lines->map(fn (BillSplitLine $l) => ['bill_line_id' => $l->bill_line_id,
+                        'quantity' => Money::of($l->quantity)->toScale(3)->__toString(), 'total_amount' => Money::str($l->total_amount)])->all()])->all(),
             'issued_by' => $this->user($bill->issued_by), 'issued_at' => $bill->issued_at?->toIso8601String(),
             'print_count' => $bill->print_count,
             'voided_at' => $bill->voided_at?->toIso8601String(), 'void_reason' => $bill->void_reason,
@@ -113,7 +119,7 @@ class Presenter
     public function payment(Payment $p): array
     {
         return [
-            'id' => $p->id, 'bill_id' => $p->bill_id, 'method' => $p->method, 'amount' => $p->amount, 'tendered' => $p->tendered,
+            'id' => $p->id, 'bill_id' => $p->bill_id, 'bill_split_id' => $p->bill_split_id, 'method' => $p->method, 'amount' => $p->amount, 'tendered' => $p->tendered,
             'change_due' => $p->change_due, 'reference' => $p->reference, 'status' => $p->status,
             'received_by' => $this->user($p->received_by), 'received_at' => $p->received_at?->toIso8601String(),
             'voided_at' => $p->voided_at?->toIso8601String(), 'void_reason' => $p->void_reason,

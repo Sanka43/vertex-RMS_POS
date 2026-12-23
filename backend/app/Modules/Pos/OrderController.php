@@ -31,6 +31,7 @@ class OrderController
             // Not `distinct`: with a nested wildcard it compares across all lines. PosService::addLines checks per line.
             "{$prefix}.*.modifier_option_ids.*" => ['uuid'],
             "{$prefix}.*.note" => ['nullable', 'string', 'max:255'],
+            "{$prefix}.*.seat_no" => ['nullable', 'integer', 'between:1,99'], // M10c §c2
         ];
     }
 

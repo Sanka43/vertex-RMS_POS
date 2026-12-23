@@ -151,12 +151,21 @@ class OrderActions
      *
      * @return list<Payment>
      */
-    public function takePayments(Branch $branch, Order $order, Bill $bill, array $payments, User $user, array $extra = []): array
+    public function takePayments(Branch $branch, Order $order, Bill $bill, array $payments, User $user, array $extra = [], ?string $splitId = null): array
     {
         if ($bill->status !== 'issued') {
             throw new RuleViolation('bill_not_payable', 'This bill is already paid or void.');
         }
         $balance = Money::of($bill->balance_due);
+        // M10c §c2: a split bill is paid part by part; offline sync (no part) lands in the conflict queue.
+        $split = $this->splitFor($bill, $splitId);
+        if ($split) {
+            if ($split->status !== 'issued') {
+                throw new RuleViolation('split_not_payable', 'This part is already paid.', 409);
+            }
+            $balance = Money::of($split->balance_due);
+            $extra['bill_split_id'] = $split->id;
+        }
         $total = Money::sum(array_map(fn ($p) => Money::of($p['amount']), $payments));
         if ($total->isGreaterThan($balance)) {
             throw new RuleViolation('payment_exceeds_balance', "Payments total {$total} but only {$balance} is due.");
@@ -185,14 +194,39 @@ class OrderActions
             Audit::created($payment, $branch->id);
             $created[] = $payment;
         }
-        $this->applyTotals($bill, $order, $total, $user->id);
+        $this->applyTotals($bill, $order, $total, $user->id, $split?->id);
 
         return $created;
     }
 
-    /** Move paid totals by $delta (negative on void); settle the bill and order when nothing is due. */
-    public function applyTotals(Bill $bill, Order $order, BigDecimal $delta, string $userId): void
+    /** The live part a payment goes to: required (422) when the bill is split, refused when it is not. */
+    private function splitFor(Bill $bill, ?string $splitId): ?BillSplit
     {
+        $live = BillSplit::query()->where('bill_id', $bill->id)->where('status', '!=', 'void')->lockForUpdate()->get()->keyBy('id');
+        if ($live->isEmpty()) {
+            if ($splitId !== null) {
+                throw new RuleViolation('bill_not_split', 'This bill is not split.', 422);
+            }
+
+            return null;
+        }
+        if ($splitId === null) {
+            throw new RuleViolation('split_required', 'This bill is split: choose the part to pay.', 422);
+        }
+
+        return $live->get($splitId) ?? throw new RuleViolation('split_not_found', 'This part is not on the bill.', 422);
+    }
+
+    /** Move paid totals by $delta (negative on void); settle the bill and order when nothing is due. */
+    public function applyTotals(Bill $bill, Order $order, BigDecimal $delta, string $userId, ?string $splitId = null): void
+    {
+        if ($splitId !== null) {
+            $split = BillSplit::query()->lockForUpdate()->findOrFail($splitId);
+            $paid = Money::of($split->paid_total)->plus($delta);
+            $split->fill(['paid_total' => (string) $paid, 'balance_due' => (string) Money::of($split->grand_total)->minus($paid)]);
+            $split->status = Money::of($split->balance_due)->isZero() ? 'paid' : 'issued';
+            $split->save();
+        }
         $oldBill = ['paid_total' => $bill->paid_total, 'balance_due' => $bill->balance_due, 'status' => $bill->status];
         $paid = Money::of($bill->paid_total)->plus($delta);
         $bill->paid_total = (string) $paid;

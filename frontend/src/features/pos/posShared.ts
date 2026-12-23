@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { api, ApiError, apiPage, type FieldErrors } from '../../shared/api'
+import { api, ApiError, type FieldErrors } from '../../shared/api'
 import { isRuleCode, ruleMessage } from '../../shared/rules'
 import type { BadgeTone } from '../../shared/ui'
 import type { Order, OrderStatus, TableStatus, UserRef } from '../../shared/types'
@@ -114,16 +114,5 @@ export function orderGoneMessage(status: number | null): string | null {
   return null
 }
 
-/**
- * M10c c1: staff who can be assigned in this branch. Prefers a branch waiter list; until the API has one,
- * falls back to active users (needs users.view). The server still checks the waiter is active and in the branch.
- */
-export async function loadWaiters(branchId: string): Promise<UserRef[]> {
-  try {
-    return await api<UserRef[]>(`/branches/${branchId}/waiters`)
-  } catch (e) {
-    if (!(e instanceof ApiError) || (e.status !== 404 && e.status !== 405)) throw e
-    const users = await apiPage<UserRef & { status: string }>('/users', { query: { per_page: 100 } })
-    return users.items.filter((u) => u.status === 'active').map(({ id, name }) => ({ id, name }))
-  }
-}
+/** M10c c1: active staff who can be assigned in this branch (GET branches/{id}/waiters, orders.view). */
+export const loadWaiters = (branchId: string) => api<UserRef[]>(`/branches/${branchId}/waiters`)

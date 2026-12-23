@@ -11,13 +11,21 @@ import { useCurrentShift } from './shift/useShift'
 type Row = { tmp: string; method: 'cash' | 'card'; amountC: number; tenderedC: number | null; reference: string }
 type PayResponse = { bill: Bill; payments: Payment[]; order_status: string }
 
-export default function PayModal({ branchId, order, canVoid, onClose, onTaken, onPaid }: {
-  branchId: string; order: Order; canVoid: boolean; onClose: () => void; onTaken?: () => void; onPaid: () => void
+export default function PayModal({ branchId, order, splitId, canVoid, onClose, onTaken, onPaid }: {
+  branchId: string; order: Order; splitId?: string; canVoid: boolean; onClose: () => void; onTaken?: () => void; onPaid: () => void
 }) {
   const { q } = usePosBranch()
-  const [bill, setBill] = useState<Bill>(order.bill!)
+  const [fullBill, setBill] = useState<Bill>(order.bill!)
+  // M10c c2: paying one part of a split bill shows that part's money and takes payments against split_id.
+  const part = splitId ? fullBill.splits?.find((s) => s.id === splitId) : undefined
+  const bill: Bill = part ? {
+    ...fullBill, bill_number: `${fullBill.bill_number} · ${part.label ?? `Part ${part.part_no}`}`, taxes: [],
+    subtotal: part.subtotal, discount_total: part.discount_total, service_charge_total: part.service_charge_total, tax_total: part.tax_total,
+    grand_total: part.grand_total, paid_total: part.paid_total, balance_due: part.balance_due,
+    lines: (fullBill.lines ?? []).flatMap((l) => { const pl = part.lines.find((x) => x.bill_line_id === l.id); return pl ? [{ ...l, quantity: pl.quantity, total_amount: pl.total_amount }] : [] }),
+  } : fullBill
   const [version, setVersion] = useState(order.version)
-  const [taken, setTaken] = useState<Payment[]>((order.payments ?? []).filter((p) => p.status !== 'void'))
+  const [taken, setTaken] = useState<Payment[]>((order.payments ?? []).filter((p) => p.status !== 'void' && (!splitId || p.bill_split_id === splitId)))
   const [rows, setRows] = useState<Row[]>([])
   const [key, setKey] = useState(newKey)
   const [done, setDone] = useState<{ changeC: number } | null>(null)
@@ -67,7 +75,7 @@ export default function PayModal({ branchId, order, canVoid, onClose, onTaken, o
       res = await api<PayResponse>(`/branches/${branchId}/bills/${bill.id}/payments`, {
         method: 'POST', headers: { 'Idempotency-Key': key },
         body: {
-          version, payments: rows.map((r) => r.method === 'cash'
+          version, ...(splitId ? { split_id: splitId } : {}), payments: rows.map((r) => r.method === 'cash'
             ? { method: 'cash', amount: fromCents(r.amountC), tendered: fromCents(r.tenderedC ?? r.amountC) }
             : { method: 'card', amount: fromCents(r.amountC), reference: r.reference }),
         },
@@ -77,9 +85,10 @@ export default function PayModal({ branchId, order, canVoid, onClose, onTaken, o
     setKey(newKey())
     onTaken?.()
     const change = res.payments.reduce((n, p) => n + cents(p.change_due), 0)
-    if (res.order_status === 'paid' || res.bill.status === 'paid') { setDone({ changeC: change }); return }
+    const partDone = splitId && cents(res.bill.splits?.find((s) => s.id === splitId)?.balance_due ?? '0') === 0
+    if (res.order_status === 'paid' || res.bill.status === 'paid' || partDone) { setDone({ changeC: change }); return }
     setBill(res.bill); setTaken((t) => [...t, ...res!.payments]); setRows([]); setVersion((v) => v + 1)
-    setAmount(res.bill.balance_due)
+    setAmount(splitId ? (res.bill.splits?.find((s) => s.id === splitId)?.balance_due ?? '0') : res.bill.balance_due)
   }
 
   if (done) {
@@ -109,6 +118,8 @@ export default function PayModal({ branchId, order, canVoid, onClose, onTaken, o
           <dl className="space-y-1 border-t border-slate-200 pt-2">
             {cents(bill.discount_total) > 0 && <div className="flex justify-between"><dt>Discount</dt><dd className="tabular-nums">− {formatRs(bill.discount_total)}</dd></div>}
             {cents(bill.service_charge_total) > 0 && <div className="flex justify-between"><dt>Service charge</dt><dd className="tabular-nums">{formatRs(bill.service_charge_total)}</dd></div>}
+            {part && cents(bill.tax_total) > 0 && <div className="flex justify-between"><dt>Tax</dt><dd className="tabular-nums">{formatRs(bill.tax_total)}</dd></div>}
+            {part && cents(part.delivery_fee) > 0 && <div className="flex justify-between"><dt>Delivery fee</dt><dd className="tabular-nums">{formatRs(part.delivery_fee)}</dd></div>}
             {(bill.taxes ?? []).map((t) => <div key={t.tax_profile_id} className="flex justify-between"><dt>{t.tax_name}{t.is_inclusive && ' (incl.)'}</dt><dd className="tabular-nums">{formatRs(t.tax_amount)}</dd></div>)}
             <div className="flex justify-between font-semibold"><dt>Total</dt><dd className="tabular-nums">{formatRs(bill.grand_total)}</dd></div>
             {cents(bill.paid_total) > 0 && <div className="flex justify-between"><dt>Already paid</dt><dd className="tabular-nums">{formatRs(bill.paid_total)}</dd></div>}
@@ -192,7 +203,7 @@ export default function PayModal({ branchId, order, canVoid, onClose, onTaken, o
       )}
       {voiding && (
         <VoidPaymentModal branchId={branchId} payment={voiding} onClose={() => setVoiding(null)}
-          onDone={(res) => { setVoiding(null); setBill((b) => ({ ...b, ...res.bill })); setTaken((t) => t.filter((p) => p.id !== voiding.id)); setAmount(res.bill.balance_due); setVersion((v) => v + 1) }} />
+          onDone={(res) => { setVoiding(null); setBill((b) => ({ ...b, ...res.bill })); setTaken((t) => t.filter((p) => p.id !== voiding.id)); setAmount(splitId ? (res.bill.splits?.find((x) => x.id === splitId)?.balance_due ?? '0') : res.bill.balance_due); setVersion((v) => v + 1) }} />
       )}
     </Modal>
   )

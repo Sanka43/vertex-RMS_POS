@@ -19,6 +19,7 @@ class BillController
     {
         $old = ['status' => $bill->status];
         $bill->fill(['status' => 'void', 'voided_by' => $userId, 'voided_at' => now(), 'void_reason' => $reason])->save();
+        BillSplit::query()->where('bill_id', $bill->id)->where('status', '!=', 'void')->update(['status' => 'void', 'updated_at' => now()]); // M10c
         Audit::record('voided', $bill, $old, ['status' => 'void', 'void_reason' => $reason], $bill->branch_id);
     }
 

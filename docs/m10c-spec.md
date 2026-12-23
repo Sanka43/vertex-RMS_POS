@@ -35,6 +35,16 @@ Process: one slice at a time. Each slice ends with Pint + lint + build + full `p
 
 **Tests (Vera)** under `tests/Feature/M10c/`: each type's required fields, takeaway-style no-table rule, delivery fee on bill, assignment authz + branch scope + audit, filter, PII absent from broadcast payload, QR reload returns orders only for the same open session.
 
+## c2. Split bill by item and by seat (decisions, Forge)
+
+1. A split is made on an **issued bill with no payments**. The bill stays the order's one live bill (refunds, receipts, reports unchanged); its parts are child bills in `bill_splits` (+ `bill_split_lines`). 2 to 20 parts. One live split per bill.
+2. **By item**: the client sends parts, each a list of `{bill_line_id, quantity}`. Quantities may be fractional (3 dp) to share an item; every bill line must be shared out exactly in full (`split_lines_mismatch`, 422).
+3. **By seat**: `order_lines.seat_no` (1..99, optional, set on add-lines or `PATCH .../lines/{line}/seat` while open). One part per seat, labelled "Seat n"; lines without a seat are shared evenly between the seats (3 dp, remainder on the last). Fewer than two seats: `split_needs_seats` (422).
+4. **Money**: each bill column (subtotal, discount, service charge, tax, delivery fee, grand total) is shared in proportion to the matching bill-line amounts in each part, `BigDecimal`, cents rounded down with the remainder on the last part, so every column of the parts sums **exactly** to the bill. Delivery fee follows the line totals.
+5. **Payments**: on a split bill each payment names `split_id`; missing → `split_required` (422); more than the part's balance → `payment_exceeds_balance`. A part is paid at zero balance; the bill and order are paid when all parts are. Voiding a payment reopens its part. Offline payments without a part go to the conflict queue.
+6. **Undo**: `DELETE .../split` while no part has a payment (`split_has_payments`, 409); parts are voided, kept for audit, and the bill can be split again. Reopening the bill voids its parts.
+7. Every split write takes the order `version` (stale → 409) and bumps it. Permission `orders.manage` with branch scope. Audited (`bill_split`, `bill_unsplit`).
+
 ## c2–c6
 
 Detailed decisions are written at the start of each slice (same format), so they reflect what c1 teaches. Fixed now:

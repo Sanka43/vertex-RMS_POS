@@ -28,6 +28,7 @@ use App\Modules\Pos\PaymentController;
 use App\Modules\Pos\ReceiptController;
 use App\Modules\Pos\RefundController;
 use App\Modules\Pos\ShiftController;
+use App\Modules\Pos\SplitController;
 use App\Modules\Qr\QrController;
 use App\Modules\Reports\DashboardController;
 use App\Modules\Reports\ReportController;
@@ -180,6 +181,9 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
         Route::post('/branches/{branch}/orders/{order}/lines/move', [OrderMoveController::class, 'moveLines'])->middleware('permission:orders.manage')->whereUuid($o);
         Route::post('/branches/{branch}/orders/{order}/bill', [BillController::class, 'issue'])->middleware('permission:orders.manage')->whereUuid($o);
         Route::post('/branches/{branch}/orders/{order}/reopen', [BillController::class, 'reopen'])->middleware('permission:orders.cancel')->whereUuid($o);
+        Route::post('/branches/{branch}/bills/{bill}/split', [SplitController::class, 'store'])->middleware('permission:orders.manage')->whereUuid(['branch', 'bill']);
+        Route::delete('/branches/{branch}/bills/{bill}/split', [SplitController::class, 'destroy'])->middleware('permission:orders.manage')->whereUuid(['branch', 'bill']);
+        Route::patch('/branches/{branch}/orders/{order}/lines/{line}/seat', [SplitController::class, 'seat'])->middleware('permission:orders.manage')->whereUuid(['branch', 'order', 'line']);
         Route::get('/branches/{branch}/bills/{bill}', [BillController::class, 'show'])->middleware('permission:orders.view')->whereUuid(['branch', 'bill']);
         Route::post('/branches/{branch}/bills/{bill}/payments', [PaymentController::class, 'store'])->middleware('permission:payments.take')->whereUuid(['branch', 'bill']);
         Route::post('/branches/{branch}/payments/{payment}/void', [PaymentController::class, 'void'])->middleware('permission:pos.payment.void')->whereUuid(['branch', 'payment']);

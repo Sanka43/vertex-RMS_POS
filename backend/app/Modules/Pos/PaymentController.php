@@ -20,6 +20,7 @@ class PaymentController
         $this->pos->authorize($request->user(), 'payments.take', $branch);
         $data = $request->validate([
             'version' => ['required', 'integer'],
+            'split_id' => ['nullable', 'uuid'], // M10c §c2: required when the bill is split
             'payments' => ['required', 'array', 'min:1', 'max:10'],
             'payments.*.method' => ['required', Rule::in(['cash', 'card'])],
             'payments.*.amount' => ['required', 'numeric', 'gt:0', 'max:9999999999.99', 'decimal:0,2'],
@@ -31,7 +32,7 @@ class PaymentController
             // Lock order before bill, the same order cancel/reopen use, so concurrent writes cannot deadlock.
             $order = $this->pos->lockOrder($branch, BillController::findBill($branch, $bill)->order_id, $data['version']);
             $billModel = BillController::findBill($branch, $bill, true);
-            $created = $this->actions->takePayments($branch, $order, $billModel, $data['payments'], $request->user());
+            $created = $this->actions->takePayments($branch, $order, $billModel, $data['payments'], $request->user(), [], $data['split_id'] ?? null);
 
             return ApiResponse::ok([
                 'bill' => $this->present->bill($billModel->refresh()),
@@ -60,7 +61,7 @@ class PaymentController
             }
             $model->fill(['status' => 'void', 'voided_by' => $request->user()->id, 'voided_at' => now(), 'void_reason' => $data['reason']])->save();
             Audit::record('voided', $model, ['status' => 'completed'], ['status' => 'void', 'void_reason' => $data['reason']], $branch->id);
-            $this->actions->applyTotals($bill, $order, Money::of($model->amount)->negated(), $request->user()->id);
+            $this->actions->applyTotals($bill, $order, Money::of($model->amount)->negated(), $request->user()->id, $model->bill_split_id);
 
             return [$model, $bill];
         });

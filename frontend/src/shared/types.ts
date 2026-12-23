@@ -109,6 +109,7 @@ export type OrderLine = {
   quantity: string; unit_price: string; modifiers_total: string; modifiers: OrderLineModifier[]
   line_subtotal: string; discount: Discount; discount_amount: string; note: string | null; kitchen_status?: string; station_name?: string | null; kitchen_updated_at?: string | null
   voided_at: string | null; void_reason: string | null; added_by: UserRef | null; added_at?: string; created_at?: string
+  /** M10c c2 */ seat_no?: number | null
 }
 
 export type BillLine = {
@@ -123,11 +124,12 @@ export type Bill = {
   subtotal: string; discount_total: string; service_charge_total: string; tax_total: string; tax_inclusive_total: string
   grand_total: string; paid_total: string; balance_due: string; lines?: BillLine[]; taxes?: BillTax[]
   issued_by: UserRef | null; issued_at: string; print_count: number
+  /** M10c c2: live parts when the bill is split; empty otherwise. */ splits?: BillSplit[]
 }
 
 export type Payment = {
   id: string; method: 'cash' | 'card'; amount: string; tendered: string | null; change_due: string | null; reference: string | null
-  status: string; received_by: UserRef | null; received_at: string; void_reason?: string | null; bill_id?: string
+  status: string; received_by: UserRef | null; received_at: string; void_reason?: string | null; bill_id?: string; bill_split_id?: string | null
 }
 
 export type Refund = {
@@ -230,3 +232,11 @@ export type QrToken = {
 export type QrInboxLine = { id: string; item_name: string; variant_name: string | null; quantity: number; modifiers: string[]; note: string | null; line_subtotal: string }
 export type QrInboxItem = { id: string; order_id: string; table_id: string; table_code: string | null; qr_session_id: string; created_at: string; expires_at: string; lines: QrInboxLine[]; total: string }
 export type ServiceRequest = { id: string; type: 'waiter' | 'bill'; status: string; table_id: string; table_code: string | null; created_at: string; handled_at: string | null; handled_by: string | null }
+
+/** M10c c2 (docs/m10c-spec.md §c2): one part of a split bill. */
+export type BillSplit = {
+  id: string; part_no: number; label: string | null; seat_no: number | null; status: string
+  subtotal: string; discount_total: string; service_charge_total: string; tax_total: string; delivery_fee: string
+  grand_total: string; paid_total: string; balance_due: string
+  lines: { bill_line_id: string; quantity: string; total_amount: string }[]
+}
