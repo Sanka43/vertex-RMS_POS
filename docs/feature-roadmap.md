@@ -4,54 +4,54 @@ Source: *Universal RMS Marketing Team Project Brief* v1.0 (8 Dec 2026), §4 "Com
 compared with the code at commit `480c73c`. This file lists **only what is still missing**. Order = build order.
 **S. Mobile is last**: it starts only after the first public release.
 
-Legend: `[ ]` not built · `[~]` partly built (note says what exists)
+Legend: `[ ]` not built · `[x]` done · `[~]` partly built (note says what exists)
 
 ---
 
 ## M10: Professional pack (POS, tables, QR ordering)
 
 ### B. POS & billing (gaps)
-- [ ] Cash drawer & shift management: open shift, opening balance, cash in/out, close shift
-- [ ] Cash-up report (expected vs counted, per cashier, per payment method)
-- [ ] Hold / resume order (park bill)
-- [ ] Table transfer (move an order to another table)
-- [ ] Table merge / unmerge (one bill for several tables)
-- [ ] Split bill by item / by seat / equal split (in addition to split payment)
-- [ ] Pickup and delivery order types in POS (besides dine-in / takeaway)
-- [ ] Promotions / promotional pricing (time-based, item-based)
+- [x] Cash drawer & shift management: open shift, opening balance, cash in/out, close shift
+- [x] Cash-up report (expected vs counted, per cashier, per payment method)
+- [x] Hold / resume order (park bill)
+- [x] Table transfer (move an order to another table)
+- [x] Table merge / unmerge (one bill for several tables)
+- [x] Split bill by item / by seat / equal split (in addition to split payment)
+- [x] Pickup and delivery order types in POS (besides dine-in / takeaway)
+- [x] Promotions / promotional pricing (time-based, item-based)
 
 ### C. Tables, floor & service (gaps)
-- [ ] Visual floor plan editor (drag tables, shapes, sections)
-- [ ] Table sections and capacities shown on the plan
-- [ ] Statuses: reserved, cleaning (besides available / occupied)
-- [ ] Combine / split tables for group dining
-- [ ] Waiter assignment to tables / sections
-- [ ] Waiter call, bill request, service requests (from QR or staff)
+- [x] Visual floor plan editor (drag tables, shapes, sections)
+- [~] Table sections and capacities shown on the plan (capacity on plan; sections = floors)
+- [~] Statuses: reserved, cleaning (reserved exists; cleaning not built)
+- [~] Combine / split tables for group dining (table merge / unmerge in M10a; not drawn on plan)
+- [x] Waiter assignment to tables / sections
+- [x] Waiter call, bill request, service requests (from QR or staff)
 
 ### D. QR table ordering (all)
-- [ ] Secure QR token per table; generate, assign, deactivate, replace, print
-- [ ] Public mobile menu (no app, no login), photos, descriptions, variants, add-ons
-- [ ] Cart, quantities, notes, submit order
-- [ ] Table session: several orders from one table, add items to active session
-- [ ] Orders route to POS and KDS stations (staff approval option)
-- [ ] Customer order-status tracking page
-- [ ] Pay at counter / pay at table (online payment comes with R)
-- [ ] Request waiter, request bill, feedback
-- [ ] Branch menu, tax, currency respected; language setting (English first)
-- [ ] Rate limiting / abuse protection on public routes (security design first)
+- [x] Secure QR token per table; generate, assign, deactivate, replace, print
+- [x] Public mobile menu (no app, no login), photos, descriptions, variants, add-ons
+- [x] Cart, quantities, notes, submit order
+- [x] Table session: several orders from one table, add items to active session
+- [x] Orders route to POS and KDS stations (staff approval option)
+- [x] Customer order-status tracking page
+- [x] Pay at counter / pay at table (online payment comes with R)
+- [x] Request waiter, request bill, feedback
+- [x] Branch menu, tax, currency respected; language setting (English first)
+- [x] Rate limiting / abuse protection on public routes (security design first)
 
 ### E. KDS (gaps)
-- [ ] Hold / recall / prioritise tickets with permissions
-- [ ] Preparation-time tracking and delay alerts
+- [x] Hold / recall / prioritise tickets with permissions
+- [x] Preparation-time tracking and delay alerts
 - [ ] "Order ready" notification to front-of-house / waiter
-- [ ] Kitchen printer (KOT) as alternative/companion to screens
+- [x] Kitchen printer (KOT) as alternative/companion to screens
 
 ### F. Menu (gaps)
 - [ ] Menus per meal period / channel / service type
-- [ ] Scheduled availability (time of day, days of week)
-- [ ] Quick sold-out toggle (86) from POS/KDS
+- [x] Scheduled availability (time of day, days of week)
+- [~] Quick sold-out toggle (86) from POS/KDS (branch availability in admin; no POS/KDS button)
 - [ ] Combos / item combinations
-- [ ] Menu import / export (CSV/Excel) and bulk editing
+- [x] Menu import / export (CSV/Excel) and bulk editing
 - [ ] Item images upload
 
 ---
