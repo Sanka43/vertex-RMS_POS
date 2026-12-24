@@ -6,7 +6,7 @@ import { useLoad } from '../../shared/hooks'
 import type { BillLine, Order } from '../../shared/types'
 import { Badge, Button, Card, Field, FormError, Input, Modal, MoneyInput, Notice, PageHeader, Status } from '../../shared/ui'
 import { ReasonField } from './ReasonField'
-import { cents, orderGoneMessage, fromCents, newKey, ORDER_STATUS, orderTypeText, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
+import { cents, comboPartText, orderGoneMessage, fromCents, newKey, ORDER_STATUS, orderTypeText, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
 import { useInventoryModule } from '../inventory/inventoryShared'
 import { OpenShiftModal } from './shift/ShiftModals'
 import { useCurrentShift } from './shift/useShift'
@@ -76,6 +76,7 @@ export default function OrderDetailPage() {
             {bill && bill.status !== 'void' && bill.lines ? bill.lines.map((l) => (
               <li key={l.id} className="flex justify-between gap-2 py-2">
                 <span>{Number(l.quantity)} × {l.description} <span className="text-slate-500">@ {formatRs(l.unit_price)}</span>
+                  {(o.lines ?? []).find((x) => x.id === l.order_line_id)?.components?.map((c, j) => <span key={j} className="block pl-3 text-xs text-slate-500">{comboPartText(c, Number(c.quantity ?? 1) * Number(l.quantity))}</span>)}
                   {cents(l.discount_amount) > 0 && <span className="block text-xs text-amber-700">Discount − {formatRs(l.discount_amount)}</span>}
                   {Number(l.refunded_quantity ?? 0) > 0 && <span className="block text-xs text-slate-500">Refunded {Number(l.refunded_quantity)}</span>}</span>
                 <span className="tabular-nums">{formatRs(l.total_amount)}</span>
@@ -83,7 +84,7 @@ export default function OrderDetailPage() {
             )) : (o.lines ?? []).filter((l) => !l.voided_at).map((l) => (
               <li key={l.id} className="flex justify-between gap-2 py-2">
                 <span>{Number(l.quantity)} × {l.item_name}{l.variant_name !== 'Regular' && ` (${l.variant_name})`}
-                  {!!l.components?.length && <span className="block text-xs text-slate-500">{l.components.map((c) => c.name).join(', ')}</span>}{l.modifiers.length > 0 && <span className="block text-xs text-slate-500">{l.modifiers.map((m) => `+ ${m.option_name}`).join(', ')}</span>}</span>
+                  {l.components?.map((c, j) => <span key={j} className="block pl-3 text-xs text-slate-500">{comboPartText(c, Number(c.quantity ?? 1) * Number(l.quantity))}</span>)}{l.modifiers.length > 0 && <span className="block text-xs text-slate-500">{l.modifiers.map((m) => `+ ${m.option_name}`).join(', ')}</span>}</span>
                 <span className="tabular-nums">{formatRs(l.line_subtotal)}</span>
               </li>
             ))}

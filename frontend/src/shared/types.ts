@@ -11,6 +11,7 @@ export type Branch = {
   status?: 'active' | 'inactive'
   /** M10 H2: cash-up variance above this needs a manager (default 500). */
   cash_variance_threshold?: string | null
+  /** M11a */ count_approval_threshold?: string | null
 }
 
 export type Business = { id: string; name: string; business_code: string; base_currency: string; status: string }
@@ -76,7 +77,7 @@ export type MenuChannel = 'pos' | 'qr'
 export type ComboChoice = { item_variant_id: string; menu_item_id: string; name: string; variant_name: string; price_delta: string; is_default: boolean }
 export type ComboGroup = { id: string; name: string; min_select: number; max_select: number; sort_order: number; choices: ComboChoice[] }
 export type ItemKind = 'item' | 'combo'
-export type OrderLineComponent = { group_name: string; menu_item_id?: string; item_variant_id?: string; name: string; variant_name: string; price_delta: string }
+export type OrderLineComponent = { group_name: string; menu_item_id?: string; item_variant_id?: string; name: string; variant_name: string; price_delta: string; quantity?: string }
 
 export type MenuItem = {
   id: string; business_id: string; category_id: string; category_name: string; name: string; sku: string | null
@@ -190,7 +191,7 @@ export type Receipt = {
   business: { name: string; registration_no: string | null; tax_no: string | null }
   branch: { name: string; address: string | null; phone: string | null }
   bill: { bill_number: string; order_number: string; order_type: OrderType; table_code: string | null; issued_at: string; cashier: string | null; print_count: number; is_copy: boolean; status?: string; balance_due?: string }
-  lines: { description: string; quantity: string; unit_price: string; total: string; promotion_name?: string | null; promotion_discount?: string | null }[]
+  lines: { description: string; quantity: string; unit_price: string; total: string; promotion_name?: string | null; promotion_discount?: string | null; components?: { name: string; variant_name: string | null; quantity: string }[] }[]
   totals: { subtotal: string; discount_total: string; service_charge_total: string; tax_total: string; tax_inclusive_total: string; grand_total: string; paid_total?: string; balance_due?: string; promotion_total?: string }
   taxes: { name: string; amount: string }[]
   payments: { method: 'cash' | 'card'; amount: string; reference?: string | null; tendered?: string | null; change_due?: string | null }[]

@@ -69,9 +69,10 @@ class InventoryService
             $totals[$r->inventory_item_id] = ($totals[$r->inventory_item_id] ?? BigDecimal::zero())->plus($q);
         }
         ksort($totals); // fixed lock order across concurrent sales
+        $locationId = $totals ? self::defaultLocationId($order->business_id, $order->branch_id) : null;
         foreach ($totals as $itemId => $q) {
             if (! $q->isZero()) {
-                $this->move($order->business_id, $order->branch_id, $itemId, $q->negated(), 'sale', 'order', $order->id, null, $userId);
+                $this->move($order->business_id, $order->branch_id, $locationId, $itemId, $q->negated(), 'sale', 'order', $order->id, null, $userId);
             }
         }
 
@@ -87,8 +88,10 @@ class InventoryService
         if (! $quantities || ! self::db()->table('inventory_sale_applications')->where('order_id', $refund->order_id)->exists()) {
             return;
         }
-        $sold = self::db()->table('stock_movements')->where('reference_type', 'order')->where('reference_id', $refund->order_id)
-            ->where('movement_type', 'sale')->pluck('inventory_item_id')->all();
+        // Restock into the store the sale came from.
+        $soldAt = self::db()->table('stock_movements')->where('reference_type', 'order')->where('reference_id', $refund->order_id)
+            ->where('movement_type', 'sale')->pluck('location_id', 'inventory_item_id')->all();
+        $sold = array_keys($soldAt);
         $rows = self::db()->table('order_lines as l')
             ->join('menu_item_stock_links as k', 'k.menu_item_id', '=', 'l.menu_item_id')
             ->whereIn('l.id', array_keys($quantities))->whereIn('k.inventory_item_id', $sold)
@@ -110,7 +113,7 @@ class InventoryService
             $left = $deducted->minus($reversed);
             $q = $q->isGreaterThan($left) ? $left : $q;
             if ($q->isPositive()) {
-                $this->move($refund->business_id, $refund->branch_id, $itemId, $q, 'sale_reversal', 'refund', $refund->id, null, $userId);
+                $this->move($refund->business_id, $refund->branch_id, $soldAt[$itemId], $itemId, $q, 'sale_reversal', 'refund', $refund->id, null, $userId);
             }
         }
         if ($totals) {
@@ -123,8 +126,9 @@ class InventoryService
      *
      * @param  list<array{inventory_item_id:string, quantity_after?:mixed, delta?:mixed}>  $items
      */
-    public function adjust(Branch $branch, string $type, string $reason, array $items, string $userId): StockAdjustment
+    public function adjust(Branch $branch, string $type, string $reason, array $items, string $userId, ?string $locationId = null): StockAdjustment
     {
+        $locationId ??= self::defaultLocationId($branch->business_id, $branch->id);
         $ids = array_column($items, 'inventory_item_id');
         $known = InventoryItem::query()->where('business_id', $branch->business_id)->whereIn('id', $ids)->get()->keyBy('id');
         foreach ($items as $in) {
@@ -133,8 +137,8 @@ class InventoryService
                 throw new RuleViolation('item_inactive', "\"{$item->name}\" is inactive.");
             }
         }
-        if ($type === 'opening' && self::db()->table('stock_movements')->where('branch_id', $branch->id)->whereIn('inventory_item_id', $ids)->exists()) {
-            throw new RuleViolation('opening_not_allowed', 'Opening stock is only allowed for items with no stock history in this branch.');
+        if ($type === 'opening' && self::db()->table('stock_movements')->where('location_id', $locationId)->whereIn('inventory_item_id', $ids)->exists()) {
+            throw new RuleViolation('opening_not_allowed', 'Opening stock is only allowed for items with no stock history in this store.');
         }
 
         $seq = self::db()->selectOne('INSERT INTO branch_adjustment_sequences (branch_id, last_adjustment_number) VALUES (?, 1)
@@ -148,9 +152,9 @@ class InventoryService
         usort($items, fn ($a, $b) => strcmp($a['inventory_item_id'], $b['inventory_item_id']));
         $changed = 0;
         foreach ($items as $in) {
-            $before = $this->lockBalance($branch->business_id, $branch->id, $in['inventory_item_id']);
-            if ($type === 'opening' && self::db()->table('stock_movements')->where('branch_id', $branch->id)->where('inventory_item_id', $in['inventory_item_id'])->exists()) {
-                throw new RuleViolation('opening_not_allowed', 'Opening stock is only allowed for items with no stock history in this branch.');
+            $before = $this->lockBalance($branch->business_id, $branch->id, $locationId, $in['inventory_item_id']);
+            if ($type === 'opening' && self::db()->table('stock_movements')->where('location_id', $locationId)->where('inventory_item_id', $in['inventory_item_id'])->exists()) {
+                throw new RuleViolation('opening_not_allowed', 'Opening stock is only allowed for items with no stock history in this store.');
             }
             $after = array_key_exists('quantity_after', $in) && $in['quantity_after'] !== null
                 ? self::qty($in['quantity_after']) : $before->plus(self::qty($in['delta']));
@@ -160,43 +164,142 @@ class InventoryService
             }
             StockAdjustmentItem::create(['adjustment_id' => $adjustment->id, 'inventory_item_id' => $in['inventory_item_id'],
                 'quantity_before' => (string) $before, 'quantity_after' => (string) $after]);
-            $this->move($branch->business_id, $branch->id, $in['inventory_item_id'], $delta, $type, 'stock_adjustment', $adjustment->id, $adjustment->reason, $userId, $before);
+            $this->move($branch->business_id, $branch->id, $locationId, $in['inventory_item_id'], $delta, $type, 'stock_adjustment', $adjustment->id, $adjustment->reason, $userId, $before);
             $changed++;
         }
         if ($changed === 0) {
             throw new RuleViolation('quantity_invalid', 'No quantity changed.');
         }
         Audit::record($type === 'opening' ? 'inventory.opening' : 'inventory.adjusted', $adjustment, null,
-            ['adjustment_number' => $adjustment->adjustment_number, 'reason' => $adjustment->reason, 'items' => $changed], $branch->id);
+            ['adjustment_number' => $adjustment->adjustment_number, 'reason' => $adjustment->reason, 'items' => $changed, 'location_id' => $locationId], $branch->id);
 
         return $adjustment;
     }
 
-    /** Lock (creating at 0 if missing) and return the on-hand quantity. */
-    private function lockBalance(string $businessId, string $branchId, string $itemId): BigDecimal
+    /** Lock (creating at 0 if missing) and return the on-hand quantity of one item in one store. */
+    public function lockBalance(string $businessId, string $branchId, string $locationId, string $itemId): BigDecimal
     {
-        self::db()->table('stock_balances')->insertOrIgnore(['inventory_item_id' => $itemId, 'branch_id' => $branchId,
+        self::db()->table('stock_balances')->insertOrIgnore(['inventory_item_id' => $itemId, 'location_id' => $locationId, 'branch_id' => $branchId,
             'business_id' => $businessId, 'quantity_on_hand' => '0', 'updated_at' => now()]);
-        $row = self::db()->table('stock_balances')->where('inventory_item_id', $itemId)->where('branch_id', $branchId)->lockForUpdate()->first();
+        $row = self::db()->table('stock_balances')->where('inventory_item_id', $itemId)->where('location_id', $locationId)->lockForUpdate()->first();
 
         return self::qty($row->quantity_on_hand);
     }
 
-    private function move(string $businessId, string $branchId, string $itemId, BigDecimal $qty, string $type, string $refType, string $refId,
+    public function move(string $businessId, string $branchId, string $locationId, string $itemId, BigDecimal $qty, string $type, string $refType, string $refId,
         ?string $reason, string $userId, ?BigDecimal $before = null): void
     {
-        $before ??= $this->lockBalance($businessId, $branchId, $itemId);
-        StockMovement::create(['business_id' => $businessId, 'inventory_item_id' => $itemId, 'branch_id' => $branchId, 'movement_type' => $type,
-            'quantity' => (string) $qty, 'reference_type' => $refType, 'reference_id' => $refId, 'reason' => $reason, 'created_by' => $userId]);
-        self::db()->table('stock_balances')->where('inventory_item_id', $itemId)->where('branch_id', $branchId)
+        $before ??= $this->lockBalance($businessId, $branchId, $locationId, $itemId);
+        StockMovement::create(['business_id' => $businessId, 'inventory_item_id' => $itemId, 'branch_id' => $branchId, 'location_id' => $locationId,
+            'movement_type' => $type, 'quantity' => (string) $qty, 'reference_type' => $refType, 'reference_id' => $refId, 'reason' => $reason, 'created_by' => $userId]);
+        self::db()->table('stock_balances')->where('inventory_item_id', $itemId)->where('location_id', $locationId)
             ->update(['quantity_on_hand' => (string) $before->plus($qty), 'updated_at' => now()]);
     }
 
-    /** Items with on-hand and low-stock state for a branch. Threshold = branch reorder_level, else minimum_stock. */
-    public function stockQuery(Branch $branch)
+    /** The branch's default store, created on first use for branches added after M11a (decision 2). */
+    public static function defaultLocationId(string $businessId, string $branchId): string
     {
+        $id = self::db()->table('inventory_locations')->where('branch_id', $branchId)->where('is_default', true)->value('id');
+        if ($id) {
+            return $id;
+        }
+        self::db()->table('inventory_locations')->insertOrIgnore(['id' => (string) Str::uuid7(), 'business_id' => $businessId, 'branch_id' => $branchId,
+            'name' => 'Main store', 'is_default' => true, 'status' => 'active', 'created_at' => now(), 'updated_at' => now()]);
+
+        return self::db()->table('inventory_locations')->where('branch_id', $branchId)->where('is_default', true)->value('id');
+    }
+
+    /** An active store of this branch, or the default store when $id is null. */
+    public static function location(Branch $branch, ?string $id): string
+    {
+        if ($id === null) {
+            return self::defaultLocationId($branch->business_id, $branch->id);
+        }
+        if (! self::db()->table('inventory_locations')->where('branch_id', $branch->id)->where('status', 'active')->where('id', $id)->exists()) {
+            throw new RuleViolation('location_not_found', 'Store not found in this branch.', 422);
+        }
+
+        return $id;
+    }
+
+    /** Next per-branch document number, e.g. WST-000001 (kind: wastage, count). */
+    public static function nextNumber(string $branchId, string $kind, string $prefix): string
+    {
+        $row = self::db()->selectOne('INSERT INTO inventory_document_sequences (branch_id, kind, last_number) VALUES (?, ?, 1)
+            ON CONFLICT (branch_id, kind) DO UPDATE SET last_number = inventory_document_sequences.last_number + 1 RETURNING last_number', [$branchId, $kind]);
+
+        return $prefix.'-'.str_pad((string) $row->last_number, 6, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * Quantity in $unitId converted to the item's base unit (decision 4): base unit ×1, else the item's own unit factor,
+     * else a business conversion to the base unit. Scale 3 HALF_UP. Refuses any other unit (unit_not_allowed).
+     */
+    public static function toBase(InventoryItem $item, ?string $unitId, mixed $quantity): BigDecimal
+    {
+        $q = BigDecimal::of((string) $quantity);
+        if ($unitId === null || $unitId === $item->base_unit_id) {
+            return $q->toScale(self::SCALE, RoundingMode::HalfUp);
+        }
+        $factor = self::db()->table('inventory_item_units')->where('inventory_item_id', $item->id)->where('unit_id', $unitId)->value('factor_to_base')
+            ?? self::db()->table('unit_conversions')->where('business_id', $item->business_id)->where('from_unit_id', $unitId)
+                ->where('to_unit_id', $item->base_unit_id)->value('factor')
+            ?? throw new RuleViolation('unit_not_allowed', "This unit is not set up for \"{$item->name}\".", 422);
+
+        return $q->multipliedBy(BigDecimal::of((string) $factor))->toScale(self::SCALE, RoundingMode::HalfUp);
+    }
+
+    /**
+     * Post wastage (docs/m11-spec.md §a): one record, one item row and one negative `wastage` movement per item. Audited.
+     *
+     * @param  list<array{inventory_item_id:string, quantity:mixed, unit_id?:?string}>  $items
+     */
+    public function wastage(Branch $branch, string $locationId, string $reason, ?string $note, array $items, string $userId): WastageRecord
+    {
+        $note = $note === null ? null : trim($note);
+        if ($reason === 'other' && mb_strlen((string) $note) < 3) {
+            throw new RuleViolation('reason_required', 'Describe the wastage when the reason is "other".', 422);
+        }
+        $known = InventoryItem::query()->where('business_id', $branch->business_id)->whereIn('id', array_column($items, 'inventory_item_id'))->get()->keyBy('id');
+        $rows = [];
+        foreach ($items as $in) {
+            $item = $known->get($in['inventory_item_id']) ?? throw new RuleViolation('item_not_found', 'A stock item is not in this business.', 422);
+            if ($item->status !== 'active') {
+                throw new RuleViolation('item_inactive', "\"{$item->name}\" is inactive.");
+            }
+            $base = self::toBase($item, $in['unit_id'] ?? null, $in['quantity']);
+            if (! $base->isPositive()) {
+                throw new RuleViolation('quantity_invalid', "Quantity for \"{$item->name}\" is too small.");
+            }
+            $rows[$item->id] = [$item, self::qty($in['quantity']), $in['unit_id'] ?? $item->base_unit_id, $base];
+        }
+        ksort($rows);
+
+        $record = WastageRecord::create(['business_id' => $branch->business_id, 'branch_id' => $branch->id, 'location_id' => $locationId,
+            'wastage_number' => self::nextNumber($branch->id, 'wastage', 'WST'), 'reason' => $reason, 'note' => $note ?: null, 'created_by' => $userId]);
+        foreach ($rows as [$item, $qty, $unitId, $base]) {
+            WastageItem::create(['wastage_id' => $record->id, 'inventory_item_id' => $item->id, 'quantity' => (string) $qty, 'unit_id' => $unitId, 'base_quantity' => (string) $base]);
+            $this->move($branch->business_id, $branch->id, $locationId, $item->id, $base->negated(), 'wastage', 'wastage', $record->id, $reason, $userId);
+        }
+        Audit::record('inventory.wastage', $record, null, ['wastage_number' => $record->wastage_number, 'reason' => $reason, 'items' => count($rows),
+            'location_id' => $locationId], $branch->id);
+
+        return $record;
+    }
+
+    /** Unit cost for count valuation: item standard_cost until slice d brings average cost (decision 5). */
+    public static function unitCost(InventoryItem $item): BigDecimal
+    {
+        return BigDecimal::of((string) ($item->standard_cost ?? '0'));
+    }
+
+    /** Items with on-hand and low-stock state for one store of a branch (default store when $locationId is null). Threshold = branch reorder_level, else minimum_stock. */
+    public function stockQuery(Branch $branch, ?string $locationId = null)
+    {
+        $locationId ??= self::defaultLocationId($branch->business_id, $branch->id);
+
         return InventoryItem::query()->from('inventory_items as i')
-            ->leftJoin('stock_balances as b', fn ($j) => $j->on('b.inventory_item_id', '=', 'i.id')->where('b.branch_id', $branch->id))
+            ->leftJoin('stock_balances as b', fn ($j) => $j->on('b.inventory_item_id', '=', 'i.id')->where('b.location_id', $locationId))
             ->leftJoin('inventory_item_branch_settings as s', fn ($j) => $j->on('s.inventory_item_id', '=', 'i.id')->where('s.branch_id', $branch->id))
             ->leftJoin('units_of_measure as u', 'u.id', '=', 'i.base_unit_id')
             ->where('i.business_id', $branch->business_id)

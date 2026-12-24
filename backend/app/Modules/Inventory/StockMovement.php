@@ -9,11 +9,11 @@ class StockMovement extends TenantModel
 {
     use AppendOnly;
 
-    public const TYPES = ['sale', 'sale_reversal', 'adjustment', 'opening'];
+    public const TYPES = ['sale', 'sale_reversal', 'adjustment', 'opening', 'wastage', 'count_variance', 'transfer_out', 'transfer_in', 'purchase', 'purchase_return', 'production'];
 
     const UPDATED_AT = null;
 
-    protected $fillable = ['business_id', 'inventory_item_id', 'branch_id', 'movement_type', 'quantity', 'reference_type', 'reference_id', 'reason', 'created_by'];
+    protected $fillable = ['business_id', 'inventory_item_id', 'branch_id', 'location_id', 'movement_type', 'quantity', 'reference_type', 'reference_id', 'reason', 'created_by'];
 
     protected $casts = ['quantity' => 'decimal:3'];
 }

@@ -26,6 +26,12 @@ import { AuthProvider, RequireAuth } from '../shared/auth'
 const StockPage = lazy(() => import('../features/inventory/StockPage'))
 const AdjustPage = lazy(() => import('../features/inventory/AdjustPage'))
 const InventoryGate = lazy(() => import('../features/inventory/InventoryGate'))
+const StoresPage = lazy(() => import('../features/inventory/StoresPage'))
+const WastagePage = lazy(() => import('../features/inventory/WastagePage'))
+const CountsPage = lazy(() => import('../features/inventory/CountsPage'))
+const CountPage = lazy(() => import('../features/inventory/CountPage'))
+const ReorderPage = lazy(() => import('../features/inventory/ReorderPage'))
+const KitchenWastage = lazy(() => import('../features/inventory/KitchenWastage'))
 const ConflictsPage = lazy(() => import('../features/admin/ConflictsPage'))
 const CloseShiftPage = lazy(() => import('../features/pos/shift/CloseShiftPage'))
 const CashUpReport = lazy(() => import('../features/pos/shift/CashUpReport'))
@@ -74,6 +80,11 @@ export default function App() {
             <Route path="inventory" element={<Guard permission="inventory.view"><InventoryGate><StockPage /></InventoryGate></Guard>} />
             <Route path="inventory/low" element={<Guard permission="inventory.view"><InventoryGate><StockPage key="low" lowOnly /></InventoryGate></Guard>} />
             <Route path="inventory/adjust" element={<Guard permission="inventory.adjust"><InventoryGate><AdjustPage /></InventoryGate></Guard>} />
+            <Route path="inventory/stores" element={<Guard permission="inventory.view"><InventoryGate><StoresPage /></InventoryGate></Guard>} />
+            <Route path="inventory/wastage" element={<Guard permission="inventory.wastage"><InventoryGate><WastagePage /></InventoryGate></Guard>} />
+            <Route path="inventory/counts" element={<Guard permission="inventory.adjust"><InventoryGate><CountsPage /></InventoryGate></Guard>} />
+            <Route path="inventory/counts/:countId" element={<Guard permission="inventory.adjust"><InventoryGate><CountPage /></InventoryGate></Guard>} />
+            <Route path="inventory/reorder" element={<Guard permission="inventory.view"><InventoryGate><ReorderPage /></InventoryGate></Guard>} />
             <Route path="sync-conflicts" element={<Guard permission="sync.conflicts.manage"><ConflictsPage /></Guard>} />
             <Route path="cash-drawers" element={<Guard permission="branches.manage"><CashDrawersPage /></Guard>} />
             <Route path="qr" element={<Guard permission="qr.manage" module="qr"><TableCodesPage /></Guard>} />
@@ -93,6 +104,7 @@ export default function App() {
             <Route path="shift/close" element={<Guard permission="pos.shift"><CloseShiftPage /></Guard>} />
             <Route path="shift/:shiftId/report" element={<Guard permission="pos.shift"><CashUpReport /></Guard>} />
           </Route>
+          <Route path="/kds/wastage" element={<RequireAuth><Guard permission="inventory.wastage"><InventoryGate><KitchenWastage /></InventoryGate></Guard></RequireAuth>} />
           <Route path="/kds" element={<RequireAuth><Guard permission="kds.view"><StationPicker /></Guard></RequireAuth>} />
           <Route path="/kds/:stationId" element={<RequireAuth><Guard permission="kds.view"><TicketBoard /></Guard></RequireAuth>} />
           <Route path="/platform/*" element={<PlatformApp />} />

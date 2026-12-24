@@ -53,7 +53,7 @@ export function useSubmit(onForbidden?: () => void) {
         setFields(e.fields)
         setCode(e.code)
         if (e.status === 403) onForbidden?.()
-        setError(e.status === 403 ? 'You do not have permission to do this.' : isRuleCode(e.code) ? ruleMessage(e) : e.message)
+        setError(isRuleCode(e.code) ? ruleMessage(e) : e.status === 403 ? 'You do not have permission to do this.' : e.message)
       } else setError('Something went wrong.')
       return false
     } finally {

@@ -14,6 +14,7 @@ use App\Modules\Business\BusinessController;
 use App\Modules\Business\TaxProfileController;
 use App\Modules\Customers\CustomerController;
 use App\Modules\Inventory\InventoryController;
+use App\Modules\Inventory\StockOpsController;
 use App\Modules\Kitchen\StationController;
 use App\Modules\Kitchen\TicketController;
 use App\Modules\Menu\BranchMenuController;
@@ -268,6 +269,24 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
             Route::get('/branches/{branch}/stock/movements', [InventoryController::class, 'movements'])->middleware('permission:inventory.view')->whereUuid($b);
             Route::get('/branches/{branch}/stock/low', [InventoryController::class, 'low'])->middleware('permission:inventory.view')->whereUuid($b);
             Route::get('/branches/{branch}/stock/summary', [InventoryController::class, 'summary'])->middleware('permission:inventory.view')->whereUuid($b);
+
+            // M11a inventory foundation (docs/m11-spec.md §a): stores, item units, wastage, counts, reorder suggestions.
+            Route::get('/branches/{branch}/inventory/locations', [StockOpsController::class, 'locations'])->middleware('permission:inventory.view')->whereUuid($b);
+            Route::post('/branches/{branch}/inventory/locations', [StockOpsController::class, 'storeLocation'])->middleware('permission:inventory.manage')->whereUuid($b);
+            Route::patch('/branches/{branch}/inventory/locations/{location}', [StockOpsController::class, 'updateLocation'])->middleware('permission:inventory.manage')->whereUuid([$b, 'location']);
+            Route::get('/inventory/items/{item}/units', [StockOpsController::class, 'units'])->middleware('permission:inventory.view')->whereUuid('item');
+            Route::put('/inventory/items/{item}/units', [StockOpsController::class, 'saveUnits'])->middleware('permission:inventory.manage')->whereUuid('item');
+            Route::get('/branches/{branch}/stock/wastage/options', [StockOpsController::class, 'wastageOptions'])->middleware('permission:inventory.wastage')->whereUuid($b);
+            Route::get('/branches/{branch}/stock/wastage', [StockOpsController::class, 'wastageList'])->middleware('permission:inventory.wastage')->whereUuid($b);
+            Route::post('/branches/{branch}/stock/wastage', [StockOpsController::class, 'wastage'])->middleware('permission:inventory.wastage')->whereUuid($b);
+            Route::get('/branches/{branch}/stock/counts', [StockOpsController::class, 'countList'])->middleware('permission:inventory.adjust')->whereUuid($b);
+            Route::post('/branches/{branch}/stock/counts', [StockOpsController::class, 'countStart'])->middleware('permission:inventory.adjust')->whereUuid($b);
+            Route::get('/branches/{branch}/stock/counts/{count}', [StockOpsController::class, 'countShow'])->middleware('permission:inventory.adjust')->whereUuid([$b, 'count']);
+            Route::put('/branches/{branch}/stock/counts/{count}/lines', [StockOpsController::class, 'countLines'])->middleware('permission:inventory.adjust')->whereUuid([$b, 'count']);
+            Route::post('/branches/{branch}/stock/counts/{count}/submit', [StockOpsController::class, 'countSubmit'])->middleware('permission:inventory.adjust')->whereUuid([$b, 'count']);
+            Route::post('/branches/{branch}/stock/counts/{count}/post', [StockOpsController::class, 'countPost'])->middleware('permission:inventory.adjust')->whereUuid([$b, 'count']);
+            Route::post('/branches/{branch}/stock/counts/{count}/cancel', [StockOpsController::class, 'countCancel'])->middleware('permission:inventory.adjust')->whereUuid([$b, 'count']);
+            Route::get('/branches/{branch}/stock/reorder-suggestions', [StockOpsController::class, 'reorder'])->middleware('permission:inventory.view')->whereUuid($b);
         });
 
         // M10b QR table ordering, staff side (docs/m10b-ui.md §6). Branch scope is checked in QrController.

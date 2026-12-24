@@ -3,6 +3,7 @@
 use App\Modules\Business\Business;
 use App\Modules\Inventory\DefaultUnits;
 use App\Modules\Inventory\InventoryItem;
+use App\Modules\Inventory\InventoryService;
 use App\Modules\Inventory\StockAdjustment;
 use App\Modules\Inventory\StockMovement;
 use App\Modules\Inventory\UnitOfMeasure;
@@ -21,11 +22,12 @@ beforeEach(function () {
         'business' => Business::query()->orderBy('created_at')->value('id'),
         'user' => User::query()->orderBy('created_at')->value('id'),
         'kg' => UnitOfMeasure::query()->where('abbreviation', 'kg')->value('id'),
+        'location' => InventoryService::defaultLocationId(Business::query()->orderBy('created_at')->value('id'), $this->main->id),
     ]);
     $this->item = fn (array $extra = []) => ($this->in)(fn () => InventoryItem::create($extra + ['business_id' => $this->ctx['business'],
         'item_code' => 'RICE-'.Str::random(6), 'name' => 'Rice', 'base_unit_id' => $this->ctx['kg']])->id);
     $this->move = fn (string $item, array $extra = []) => ($this->in)(fn () => StockMovement::create($extra + ['business_id' => $this->ctx['business'],
-        'inventory_item_id' => $item, 'branch_id' => $this->main->id, 'movement_type' => 'adjustment', 'quantity' => '1.500',
+        'inventory_item_id' => $item, 'branch_id' => $this->main->id, 'location_id' => $this->ctx['location'], 'movement_type' => 'adjustment', 'quantity' => '1.500',
         'reference_type' => null, 'reference_id' => null, 'reason' => 'count', 'created_by' => $this->ctx['user']]));
     /** Run raw SQL in the tenant and expect the database to refuse it. */
     $this->refused = fn (Closure $fn) => expect(fn () => ($this->in)($fn))->toThrow(QueryException::class);
@@ -61,7 +63,7 @@ it('checks branch thresholds, link quantities and allows negative balances', fun
     ($this->refused)(fn () => ($this->db)()->table('inventory_item_branch_settings')->insert($row(['reorder_level' => '1', 'reorder_quantity' => '0'])));
     ($this->in)(fn () => ($this->db)()->table('inventory_item_branch_settings')->insert($row(['reorder_level' => '2.5'])));
 
-    ($this->in)(fn () => ($this->db)()->table('stock_balances')->insert($row(['quantity_on_hand' => '-3.250'])));
+    ($this->in)(fn () => ($this->db)()->table('stock_balances')->insert($row(['quantity_on_hand' => '-3.250', 'location_id' => $this->ctx['location']])));
     expect(($this->in)(fn () => ($this->db)()->table('stock_balances')->value('quantity_on_hand')))->toBe('-3.250');
 
     $link = fn (string $q) => ['menu_item_id' => $this->ids['teaItem'], 'inventory_item_id' => $item, 'business_id' => $this->ctx['business'], 'quantity_per_sale' => $q];

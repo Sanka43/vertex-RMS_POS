@@ -90,6 +90,18 @@ const MESSAGES: Record<string, string> = {
   split_required: 'This bill is split: choose the part to pay.',
   split_not_payable: 'This part is already paid.',
   split_not_found: 'This part is no longer on the bill. Refresh.',
+  location_has_stock: 'This store still has stock. Adjust its stock to zero before deactivating it.',
+  location_is_default: 'This is the default store. Make another store the default first.',
+  location_inactive: 'This store is inactive. Activate it first, or pick another store.',
+  location_not_found: 'That store no longer exists in this branch. Reload and pick another.',
+  location_name_taken: 'Another store in this branch already has this name.',
+  unit_not_allowed: 'That unit can’t be used for this item. Add it under the item’s units first (the base unit is always 1).',
+  unit_not_found: 'That unit no longer exists. Reload and pick another.',
+  count_not_editable: 'This count is no longer open for changes. It may have been submitted, posted or cancelled on another device.',
+  count_approval_required: 'This count’s variance is above the branch limit. A manager with count approval must post it.',
+  count_empty: 'Nothing to count or submit. Enter at least one counted quantity (or pick a category with active items).',
+  item_not_in_count: 'An item is not part of this count. Reload the count.',
+  reason_required: 'Add a note explaining the reason.',
   max_select_exceeds_options: 'Max choices is more than the number of active options. Lower max choices or add options.',
 }
 

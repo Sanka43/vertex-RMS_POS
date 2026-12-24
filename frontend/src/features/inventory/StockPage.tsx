@@ -5,9 +5,11 @@ import { formatDateTime } from '../../shared/format'
 import { useLoad, useSubmit } from '../../shared/hooks'
 import { Badge, Button, Field, FormError, Input, Modal, PageHeader, Select, Status } from '../../shared/ui'
 import {
-  isQty, MOVEMENT_LABELS, qty, useInvCategories, useInventoryBranch, useInventoryCan, useUnits,
-  type InvCategory, type Movement, type StockItem, type Unit,
+  isQty, ITEM_TYPES, locQuery, MOVEMENT_LABELS, qty, useInvCategories, useInventoryBranch, useInventoryCan, useLocationPick, useUnits,
+  type InvCategory, type ItemType, type Movement, type StockItem, type Unit,
 } from './inventoryShared'
+import { LocationSelect } from './LocationSelect'
+import { UnitsModal } from './UnitsModal'
 
 /** Stock list per branch (m7-spec Frontend 2): on-hand, unit, threshold, low badge, search, "low only", item form, movements. */
 export default function StockPage({ lowOnly = false }: { lowOnly?: boolean }) {
@@ -18,12 +20,16 @@ export default function StockPage({ lowOnly = false }: { lowOnly?: boolean }) {
   const [onlyLow, setOnlyLow] = useState(lowOnly)
   const [editing, setEditing] = useState<StockItem | 'new' | null>(null)
   const [history, setHistory] = useState<StockItem | null>(null)
+  const [unitsFor, setUnitsFor] = useState<StockItem | null>(null)
+  const [type, setType] = useState<ItemType | ''>('')
+  const { locations, locationId, setLocationId } = useLocationPick(branchId)
   const units = useUnits(branchId)
   const categories = useInvCategories(branchId)
   const items = useLoad(useCallback(() => (branchId
-    ? (onlyLow ? api<StockItem[]>(`/branches/${branchId}/stock/low`) : api<StockItem[]>('/inventory/items', { query: { branch_id: branchId, q: search || undefined } }))
-    : Promise.resolve([])), [branchId, onlyLow, search]))
-  const rows = onlyLow && search ? (items.data ?? []).filter((i) => `${i.name} ${i.item_code}`.toLowerCase().includes(search.toLowerCase())) : items.data ?? []
+    ? (onlyLow ? api<StockItem[]>(`/branches/${branchId}/stock/low`, { query: locQuery(locationId) })
+      : api<StockItem[]>('/inventory/items', { query: { branch_id: branchId, q: search || undefined, item_type: type || undefined, ...locQuery(locationId) } }))
+    : Promise.resolve([])), [branchId, onlyLow, search, type, locationId]))
+  const rows = (items.data ?? []).filter((i) => (!onlyLow || !search || `${i.name} ${i.item_code}`.toLowerCase().includes(search.toLowerCase())) && (!onlyLow || !type || i.item_type === type))
 
   if (!branches.length) return <><PageHeader title="Stock" /><p className="text-slate-500">You have no branch with inventory access.</p></>
 
@@ -37,6 +43,8 @@ export default function StockPage({ lowOnly = false }: { lowOnly?: boolean }) {
         {branches.length > 1 && (
           <div className="w-48"><Field label="Branch"><Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field></div>
         )}
+        <LocationSelect locations={locations} value={locationId} onChange={setLocationId} />
+        <div className="w-44"><Field label="Type"><Select value={type} onChange={(e) => setType(e.target.value as ItemType | '')}><option value="">All types</option>{Object.entries(ITEM_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field></div>
         <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); setSearch(q.trim()) }}>
           <div className="w-56"><Field label="Search"><Input type="search" placeholder="Name or code" value={q} onChange={(e) => { setQ(e.target.value); if (!e.target.value) setSearch('') }} /></Field></div>
           <Button type="submit" variant="secondary">Search</Button>
@@ -53,7 +61,7 @@ export default function StockPage({ lowOnly = false }: { lowOnly?: boolean }) {
             <tbody>
               {rows.map((i) => (
                 <tr key={i.id} className="border-t border-slate-100">
-                  <td className="p-3 font-medium">{i.name}</td>
+                  <td className="p-3 font-medium">{i.name}{i.item_type && <span className="block text-xs font-normal text-slate-500">{ITEM_TYPES[i.item_type]}</span>}</td>
                   <td className="p-3 text-slate-600">{i.item_code}</td>
                   <td className={`p-3 text-right tabular-nums ${Number(i.on_hand) < 0 ? 'text-red-700' : ''}`}>{qty(i.on_hand)} <span className="text-slate-500">{i.unit}</span></td>
                   <td className="p-3 text-right tabular-nums">{qty(i.reorder_level)}</td>
@@ -64,6 +72,7 @@ export default function StockPage({ lowOnly = false }: { lowOnly?: boolean }) {
                   </td>
                   <td className="p-3 text-right whitespace-nowrap space-x-2">
                     <Button variant="secondary" onClick={() => setHistory(i)}>History</Button>
+                    <Button variant="secondary" onClick={() => setUnitsFor(i)}>Units</Button>
                     {allowed('inventory.manage') && <Button variant="secondary" onClick={() => setEditing(i)}>Edit</Button>}
                   </td>
                 </tr>
@@ -77,7 +86,8 @@ export default function StockPage({ lowOnly = false }: { lowOnly?: boolean }) {
         <ItemForm branchId={branchId} item={editing === 'new' ? null : editing} units={units.data ?? []} categories={categories.data ?? []}
           onClose={() => setEditing(null)} onSaved={() => { setEditing(null); items.reload() }} />
       )}
-      {history && <MovementsModal branchId={branchId} item={history} onClose={() => setHistory(null)} />}
+      {history && <MovementsModal branchId={branchId} locationId={locationId} item={history} onClose={() => setHistory(null)} />}
+      {unitsFor && <UnitsModal branchId={branchId} item={unitsFor} units={units.data ?? []} canEdit={allowed('inventory.manage')} onClose={() => setUnitsFor(null)} />}
     </>
   )
 }
@@ -88,6 +98,7 @@ function ItemForm({ branchId, item, units, categories, onClose, onSaved }: {
   const [form, setForm] = useState({
     item_code: item?.item_code ?? '', name: item?.name ?? '', base_unit_id: item?.base_unit_id ?? units[0]?.id ?? '',
     category_id: item?.category_id ?? '', minimum_stock: item ? String(Number(item.minimum_stock)) : '0', status: item?.status ?? 'active',
+    item_type: item?.item_type ?? 'ingredient', standard_cost: item?.standard_cost != null ? String(Number(item.standard_cost)) : '',
   })
   const [level, setLevel] = useState(item ? String(Number(item.reorder_level)) : '')
   const { busy, error, fields, run, setError } = useSubmit()
@@ -97,7 +108,8 @@ function ItemForm({ branchId, item, units, categories, onClose, onSaved }: {
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (!isQty(form.minimum_stock) || (level && !isQty(level))) { setError('Quantities need a number with up to 3 decimal places.'); return }
-    const body: Record<string, unknown> = { ...form, base_unit_id: unitId, branch_id: branchId, category_id: form.category_id || null }
+    if (form.standard_cost && !/^\d+(\.\d{1,4})?$/.test(form.standard_cost.trim())) { setError('Standard cost needs a number with up to 4 decimal places.'); return }
+    const body: Record<string, unknown> = { ...form, base_unit_id: unitId, branch_id: branchId, category_id: form.category_id || null, standard_cost: form.standard_cost.trim() || null }
     if (!item) delete body.status
     const ok = await run(async () => {
       const saved = await api<StockItem>(item ? `/inventory/items/${item.id}` : '/inventory/items', { method: item ? 'PUT' : 'POST', body })
@@ -135,6 +147,12 @@ function ItemForm({ branchId, item, units, categories, onClose, onSaved }: {
           <Field label="Minimum stock (all branches)" error={fields.minimum_stock}><Input inputMode="decimal" value={form.minimum_stock} onChange={(e) => setForm({ ...form, minimum_stock: e.target.value })} required /></Field>
           <Field label="Low-stock level (this branch)" error={fields.reorder_level}><Input inputMode="decimal" value={level} onChange={(e) => setLevel(e.target.value)} placeholder="Uses minimum" /></Field>
         </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Type" error={fields.item_type}>
+            <Select value={form.item_type} onChange={(e) => setForm({ ...form, item_type: e.target.value as ItemType })}>{Object.entries(ITEM_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
+          </Field>
+          <Field label="Standard cost per unit (Rs)" error={fields.standard_cost}><Input inputMode="decimal" value={form.standard_cost} onChange={(e) => setForm({ ...form, standard_cost: e.target.value })} placeholder="Optional" /></Field>
+        </div>
         {item && (
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.status === 'active'} onChange={(e) => setForm({ ...form, status: e.target.checked ? 'active' : 'inactive' })} /> Active</label>
         )}
@@ -148,9 +166,9 @@ function ItemForm({ branchId, item, units, categories, onClose, onSaved }: {
   )
 }
 
-function MovementsModal({ branchId, item, onClose }: { branchId: string; item: StockItem; onClose: () => void }) {
+function MovementsModal({ branchId, locationId, item, onClose }: { branchId: string; locationId: string; item: StockItem; onClose: () => void }) {
   const [page, setPage] = useState(1)
-  const list = useLoad(useCallback(() => apiPage<Movement>(`/branches/${branchId}/stock/movements`, { query: { item_id: item.id, per_page: 20, page } }), [branchId, item.id, page]))
+  const list = useLoad(useCallback(() => apiPage<Movement>(`/branches/${branchId}/stock/movements`, { query: { item_id: item.id, per_page: 20, page, ...locQuery(locationId) } }), [branchId, locationId, item.id, page]))
   const meta = list.data?.meta as unknown as { current_page?: number; last_page?: number } | undefined
 
   return (

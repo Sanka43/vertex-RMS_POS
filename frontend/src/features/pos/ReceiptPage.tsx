@@ -5,7 +5,7 @@ import { formatDateTime, formatRs } from '../../shared/format'
 import { useLoad } from '../../shared/hooks'
 import type { Receipt } from '../../shared/types'
 import { Button, FormError, Status } from '../../shared/ui'
-import { cents, usePosBranch } from './posShared'
+import { cents, comboPartText, usePosBranch } from './posShared'
 
 const num = (x: string | number) => new Intl.NumberFormat('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(x))
 
@@ -82,6 +82,7 @@ export default function ReceiptPage() {
         {r.lines.map((l, i) => (
           <div key={i}>
             <div>{l.description}</div>
+            {(l.components ?? []).map((c, j) => <div key={j}>{`  ${comboPartText(c, c.quantity)}`}</div>)}
             <R l={`  ${Number(l.quantity)} x ${num(l.unit_price)}`} r={num(l.total)} />
             {l.promotion_name && cents(l.promotion_discount ?? '0') > 0 && <R l={`  ${l.promotion_name}`} r={`-${num(l.promotion_discount!)}`} />}
           </div>

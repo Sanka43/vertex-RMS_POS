@@ -32,6 +32,7 @@ class BusinessController
         $business = DB::connection('tenant')->transaction(function () use ($data) {
             $business = Business::create($data);
             DefaultUnits::seed($business->id);
+            DefaultUnits::seedConversions($business->id);
             Audit::created($business);
 
             return $business;

@@ -35,6 +35,7 @@ class OwnerSetup
             ]);
 
             DefaultUnits::seed($business->id);
+            DefaultUnits::seedConversions($business->id);
 
             if (! Branch::query()->where('business_id', $business->id)->exists()) {
                 Branch::create([

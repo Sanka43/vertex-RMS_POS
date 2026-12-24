@@ -8,9 +8,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class InventoryItem extends TenantModel
 {
-    protected $fillable = ['business_id', 'item_code', 'name', 'category_id', 'base_unit_id', 'minimum_stock', 'status'];
+    protected $fillable = ['business_id', 'item_code', 'name', 'category_id', 'base_unit_id', 'minimum_stock', 'status', 'item_type', 'standard_cost'];
 
-    protected $casts = ['minimum_stock' => 'decimal:3'];
+    public const TYPES = ['ingredient', 'raw_material', 'packaging', 'finished_product'];
+
+    protected $casts = ['minimum_stock' => 'decimal:3', 'standard_cost' => 'decimal:4'];
 
     public function unit(): BelongsTo
     {

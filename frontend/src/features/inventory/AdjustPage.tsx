@@ -3,7 +3,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../../shared/api'
 import { useLoad, useSubmit } from '../../shared/hooks'
 import { Button, Card, Field, FormError, Input, Notice, PageHeader, Select, Status, Textarea } from '../../shared/ui'
-import { isQty, qty, useInventoryBranch, type StockItem } from './inventoryShared'
+import { isQty, locQuery, qty, useInventoryBranch, useLocationPick, type StockItem } from './inventoryShared'
+import { LocationSelect } from './LocationSelect'
 
 type Line = { id: string; mode: 'set' | 'delta'; value: string }
 type Posted = { adjustment_number: string; items: { inventory_item_id: string; quantity_before: string; quantity_after: string }[] }
@@ -12,7 +13,8 @@ type Posted = { adjustment_number: string; items: { inventory_item_id: string; q
 export default function AdjustPage() {
   const { branches, branchId, setBranchId } = useInventoryBranch()
   const navigate = useNavigate()
-  const items = useLoad(useCallback(() => (branchId ? api<StockItem[]>('/inventory/items', { query: { branch_id: branchId, status: 'active' } }) : Promise.resolve([])), [branchId]))
+  const { locations, locationId, setLocationId } = useLocationPick(branchId)
+  const items = useLoad(useCallback(() => (branchId ? api<StockItem[]>('/inventory/items', { query: { branch_id: branchId, status: 'active', ...locQuery(locationId) } }) : Promise.resolve([])), [branchId, locationId]))
   const [type, setType] = useState<'adjustment' | 'opening'>('adjustment')
   const [lines, setLines] = useState<Line[]>([])
   const [pick, setPick] = useState('')
@@ -38,7 +40,7 @@ export default function AdjustPage() {
     const ok = await run(async () => {
       result = await api<Posted>(`/branches/${branchId}/stock/${type === 'opening' ? 'opening' : 'adjustments'}`, {
         method: 'POST', headers: { 'Idempotency-Key': key },
-        body: { reason: reason.trim(), items: lines.map((l) => (l.mode === 'set' ? { inventory_item_id: l.id, quantity_after: l.value.trim() } : { inventory_item_id: l.id, delta: l.value.trim() })) },
+        body: { ...locQuery(locationId), reason: reason.trim(), items: lines.map((l) => (l.mode === 'set' ? { inventory_item_id: l.id, quantity_after: l.value.trim() } : { inventory_item_id: l.id, delta: l.value.trim() })) },
       })
     })
     setConfirming(false)
@@ -64,6 +66,7 @@ export default function AdjustPage() {
             {branches.length > 1 && (
               <div className="w-48"><Field label="Branch"><Select value={branchId} onChange={(e) => { setBranchId(e.target.value); setLines([]); setConfirming(false) }}>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field></div>
             )}
+            <LocationSelect locations={locations} value={locationId} onChange={(id) => { setLocationId(id); setLines([]); setConfirming(false) }} />
             <div className="flex gap-1" role="group" aria-label="Type">
               {(['adjustment', 'opening'] as const).map((t) => (
                 <button type="button" key={t} aria-pressed={type === t} onClick={() => { setType(t); setConfirming(false); setPosted(null) }}
@@ -71,7 +74,7 @@ export default function AdjustPage() {
               ))}
             </div>
           </div>
-          {type === 'opening' && <p className="mb-3 text-xs text-slate-500">Opening stock is only for items with no stock history yet in this branch.</p>}
+          {type === 'opening' && <p className="mb-3 text-xs text-slate-500">Opening stock is only for items with no stock history yet in this store.</p>}
           <Status loading={items.loading} error={items.error} onRetry={items.reload} />
           {!items.loading && items.data?.length === 0 && <p className="text-sm text-slate-500">No active stock items. <Link className="underline" to="/admin/inventory">Add one first.</Link></p>}
           {!!items.data?.length && (

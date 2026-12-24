@@ -72,7 +72,7 @@ class Presenter
                 'price_delta' => Money::str($m->price_delta), 'quantity' => (int) $m->quantity])->all(),
             // M10d d4.3: combo components (empty for plain items).
             'components' => $l->components->map(fn ($c) => ['group_name' => $c->group_name, 'menu_item_id' => $c->menu_item_id, 'item_variant_id' => $c->item_variant_id,
-                'name' => $c->name, 'variant_name' => $c->variant_name, 'price_delta' => Money::str($c->price_delta)])->values()->all(),
+                'name' => $c->name, 'variant_name' => $c->variant_name, 'price_delta' => Money::str($c->price_delta), 'quantity' => Money::of($c->quantity)->strippedOfTrailingZeros()->__toString()])->values()->all(),
             'line_subtotal' => $l->line_subtotal,
             'discount' => $l->line_discount_type === null ? null
                 : ['type' => $l->line_discount_type, 'value' => $l->line_discount_value, 'reason' => $l->discount_reason],

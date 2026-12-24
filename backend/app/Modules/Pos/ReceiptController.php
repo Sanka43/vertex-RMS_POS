@@ -32,6 +32,8 @@ class ReceiptController
             ? ['method' => 'card', 'amount' => $p->amount, 'reference' => self::mask($p->reference)]
             : ['method' => 'cash', 'amount' => $p->amount, 'tendered' => $p->tendered, 'change_due' => $p->change_due]);
 
+        $parts = OrderLineComponent::query()->whereIn('order_line_id', $model->lines()->pluck('order_line_id'))->orderBy('created_at')->orderBy('id')->get()->groupBy('order_line_id');
+
         return ApiResponse::ok([
             'business' => ['name' => $business->legal_name ?: $business->name, 'registration_no' => $business->registration_number,
                 'tax_no' => $business->tax_number],
@@ -41,6 +43,9 @@ class ReceiptController
                 'cashier' => $this->present->user($model->issued_by)['name'] ?? null, 'status' => $model->status,
                 'print_count' => $model->print_count, 'is_copy' => $model->print_count >= 1],
             'lines' => $model->lines()->get()->map(fn (BillLine $l) => ['description' => $l->description,
+                // m11-spec decision 1: combo parts print indented under the combo line, without a price.
+                'components' => ($parts[$l->order_line_id] ?? collect())->map(fn ($c) => ['name' => $c->name, 'variant_name' => $c->variant_name,
+                    'quantity' => Money::of($c->quantity)->multipliedBy(Money::of($l->quantity))->strippedOfTrailingZeros()->__toString()])->values()->all(),
                 'quantity' => Money::of($l->quantity)->strippedOfTrailingZeros()->__toString(), 'unit_price' => Money::str($l->unit_price),
                 'total' => (string) Money::of($l->unit_price)->multipliedBy(Money::of($l->quantity))->toScale(2, RoundingMode::HalfUp),
                 'promotion_name' => $l->promotion_name, 'promotion_discount' => Money::str($l->promotion_discount ?? '0')])->all(),

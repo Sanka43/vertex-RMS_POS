@@ -69,6 +69,7 @@ class BranchController
             'email' => ['nullable', 'email', 'max:255'],
             'status' => ['sometimes', Rule::in(['active', 'inactive'])],
             'cash_variance_threshold' => ['sometimes', 'numeric', 'min:0', 'max:9999999999.99', 'decimal:0,2'], // M10 H2
+            'count_approval_threshold' => ['sometimes', 'numeric', 'min:0', 'max:9999999999.99', 'decimal:0,2'], // M11a
         ];
     }
 }

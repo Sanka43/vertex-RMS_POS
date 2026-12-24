@@ -7,6 +7,7 @@ use App\Core\Tenant\TenantManager;
 use App\Modules\Business\Branch;
 use App\Modules\Business\Business;
 use App\Modules\Inventory\DefaultUnits;
+use App\Modules\Inventory\InventoryService;
 use App\Modules\Pos\Money;
 use App\Modules\Pos\PosService;
 use App\Modules\Pos\TaxCalculator;
@@ -126,6 +127,7 @@ class LoadSeed extends Command
         }
 
         DefaultUnits::seed($business->id);
+        DefaultUnits::seedConversions($business->id);
         $pcs = $this->db->table('units_of_measure')->where('business_id', $business->id)->where('abbreviation', 'pcs')->value('id');
         $items = $this->db->table('menu_items')->where('business_id', $business->id)->orderBy('sku')->get(['id', 'sku', 'name']);
         $stockOf = [];
@@ -171,7 +173,9 @@ class LoadSeed extends Command
             }
         }
 
-        return compact('business', 'branches', 'users', 'stockOf', 'profiles', 'tables', 'variants');
+        $locations = $branches->mapWithKeys(fn ($br) => [$br->id => InventoryService::defaultLocationId($business->id, $br->id)])->all();
+
+        return compact('business', 'branches', 'locations', 'users', 'stockOf', 'profiles', 'tables', 'variants');
     }
 
     private function history(TaxCalculator $calculator, array $s, int $total): void
@@ -215,14 +219,14 @@ class LoadSeed extends Command
         foreach ($branches as $branch) {
             foreach (array_unique($s['stockOf']) as $stockId) {
                 $this->push('stock_movements', ['id' => (string) Str::uuid7(), 'business_id' => $business->id, 'inventory_item_id' => $stockId,
-                    'branch_id' => $branch->id, 'movement_type' => 'opening', 'quantity' => '1000000.000', 'reference_type' => null,
+                    'branch_id' => $branch->id, 'location_id' => $s['locations'][$branch->id], 'movement_type' => 'opening', 'quantity' => '1000000.000', 'reference_type' => null,
                     'reference_id' => null, 'reason' => 'Load test opening stock', 'created_by' => $userId, 'created_at' => $opening]);
             }
         }
         $this->flush();
-        $this->db->statement('INSERT INTO stock_balances (inventory_item_id, branch_id, business_id, quantity_on_hand, updated_at)
-            SELECT inventory_item_id, branch_id, business_id, sum(quantity), now() FROM stock_movements GROUP BY 1, 2, 3
-            ON CONFLICT (inventory_item_id, branch_id) DO UPDATE SET quantity_on_hand = EXCLUDED.quantity_on_hand, updated_at = now()');
+        $this->db->statement('INSERT INTO stock_balances (inventory_item_id, location_id, branch_id, business_id, quantity_on_hand, updated_at)
+            SELECT inventory_item_id, location_id, branch_id, business_id, sum(quantity), now() FROM stock_movements GROUP BY 1, 2, 3, 4
+            ON CONFLICT (inventory_item_id, location_id) DO UPDATE SET quantity_on_hand = EXCLUDED.quantity_on_hand, updated_at = now()');
     }
 
     private function order(TaxCalculator $calculator, array $s, Branch $branch, CarbonImmutable $date, int $seq, int &$bills, array &$sold): void
@@ -350,7 +354,7 @@ class LoadSeed extends Command
         }
         foreach ($perItem as $stock => $q) {
             $this->push('stock_movements', ['id' => (string) Str::uuid7(), 'business_id' => $business->id, 'inventory_item_id' => $stock,
-                'branch_id' => $branch->id, 'movement_type' => 'sale', 'quantity' => (string) -$q, 'reference_type' => 'order',
+                'branch_id' => $branch->id, 'location_id' => $s['locations'][$branch->id], 'movement_type' => 'sale', 'quantity' => (string) -$q, 'reference_type' => 'order',
                 'reference_id' => $orderId, 'reason' => null, 'created_by' => $cashier, 'created_at' => $paidAt]);
         }
 
@@ -379,7 +383,7 @@ class LoadSeed extends Command
                 }
                 foreach ($back as $stock => $q) {
                     $this->push('stock_movements', ['id' => (string) Str::uuid7(), 'business_id' => $business->id, 'inventory_item_id' => $stock,
-                        'branch_id' => $branch->id, 'movement_type' => 'sale_reversal', 'quantity' => (string) $q, 'reference_type' => 'refund',
+                        'branch_id' => $branch->id, 'location_id' => $s['locations'][$branch->id], 'movement_type' => 'sale_reversal', 'quantity' => (string) $q, 'reference_type' => 'refund',
                         'reference_id' => $refundId, 'reason' => 'Load test complaint', 'created_by' => $cashier, 'created_at' => $refundAt]);
                 }
                 $status = $refunded->isEqualTo($grand) ? 'refunded' : 'partially_refunded';

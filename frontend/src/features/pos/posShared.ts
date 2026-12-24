@@ -119,3 +119,8 @@ export function orderGoneMessage(status: number | null): string | null {
 
 /** M10c c1: active staff who can be assigned in this branch (GET branches/{id}/waiters, orders.view). */
 export const loadWaiters = (branchId: string) => api<UserRef[]>(`/branches/${branchId}/waiters`)
+
+/** m11-spec decision 1: a combo part as printed under its combo line, no price: "- 1 x Chicken Kottu (Large)". */
+export function comboPartText(c: { name: string; variant_name: string | null }, quantity: number | string): string {
+  return `- ${Number(quantity)} x ${c.name}${c.variant_name && c.variant_name !== 'Regular' ? ` (${c.variant_name})` : ''}`
+}

@@ -9,6 +9,7 @@ use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
 use App\Modules\Menu\MenuItem;
 use App\Modules\Pos\Idempotency;
+use Brick\Math\BigDecimal;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -80,8 +81,9 @@ class InventoryController
     {
         $b = $this->branch($request, 'inventory.view');
         $f = $request->validate(['q' => ['nullable', 'string', 'max:100'], 'low' => ['nullable', 'boolean'], 'category_id' => ['nullable', 'uuid'],
-            'status' => ['nullable', Rule::in(['active', 'inactive', 'all'])]]);
-        $rows = $this->inventory->stockQuery($b)
+            'status' => ['nullable', Rule::in(['active', 'inactive', 'all'])], 'item_type' => ['nullable', Rule::in(InventoryItem::TYPES)]]);
+        $rows = $this->inventory->stockQuery($b, $this->locationId($request, $b))
+            ->when($f['item_type'] ?? null, fn ($q, $v) => $q->where('i.item_type', $v))
             ->when($f['q'] ?? null, fn ($q, $s) => $q->where(fn ($w) => $w->where('i.name', 'ilike', '%'.addcslashes($s, '%_\\').'%')
                 ->orWhere('i.item_code', 'ilike', '%'.addcslashes($s, '%_\\').'%')))
             ->when($f['category_id'] ?? null, fn ($q, $c) => $q->where('i.category_id', $c))
@@ -124,6 +126,8 @@ class InventoryController
             'category_id' => ['nullable', 'uuid'], 'base_unit_id' => [$req, 'uuid'],
             'minimum_stock' => ['sometimes', 'numeric', 'decimal:0,3', 'min:0', 'max:99999999999'],
             'status' => $create ? ['prohibited'] : ['sometimes', Rule::in(['active', 'inactive'])],
+            'item_type' => ['sometimes', Rule::in(InventoryItem::TYPES)],
+            'standard_cost' => ['sometimes', 'nullable', 'numeric', 'decimal:0,4', 'min:0', 'max:9999999999'],
         ]);
         unset($data['branch_id']);
         if (isset($data['item_code']) && InventoryItem::query()->where('business_id', $b->business_id)->where('item_code', $data['item_code'])
@@ -220,7 +224,7 @@ class InventoryController
         ]);
 
         return $this->idempotency->run($request, "stock.$type:".$b->id, function () use ($request, $b, $type, $data) {
-            $adj = $this->inventory->adjust($b, $type, $data['reason'], $data['items'], $request->user()->id);
+            $adj = $this->inventory->adjust($b, $type, $data['reason'], $data['items'], $request->user()->id, $this->locationId($request, $b));
 
             return ApiResponse::ok([
                 'id' => $adj->id, 'adjustment_number' => $adj->adjustment_number, 'adjustment_type' => $adj->adjustment_type, 'reason' => $adj->reason,
@@ -235,6 +239,7 @@ class InventoryController
         $f = $request->validate(['item_id' => ['nullable', 'uuid'], 'type' => ['nullable', Rule::in(StockMovement::TYPES)],
             'from' => ['nullable', 'date'], 'to' => ['nullable', 'date'], 'per_page' => ['nullable', 'integer', 'between:1,200']]);
         $page = StockMovement::query()->where('branch_id', $b->id)
+            ->when($request->filled('location_id'), fn ($q) => $q->where('location_id', $this->locationId($request, $b)))
             ->when($f['item_id'] ?? null, fn ($q, $v) => $q->where('inventory_item_id', $v))
             ->when($f['type'] ?? null, fn ($q, $v) => $q->where('movement_type', $v))
             ->when($f['from'] ?? null, fn ($q, $v) => $q->where('created_at', '>=', $v))
@@ -242,7 +247,7 @@ class InventoryController
             ->orderByDesc('created_at')->orderByDesc('id')->paginate($f['per_page'] ?? 50);
 
         return ApiResponse::ok(collect($page->items())->map(fn (StockMovement $m) => [
-            'id' => $m->id, 'inventory_item_id' => $m->inventory_item_id, 'movement_type' => $m->movement_type, 'quantity' => $m->quantity,
+            'id' => $m->id, 'inventory_item_id' => $m->inventory_item_id, 'location_id' => $m->location_id, 'movement_type' => $m->movement_type, 'quantity' => $m->quantity,
             'reference_type' => $m->reference_type, 'reference_id' => $m->reference_id, 'reason' => $m->reason,
             'created_by' => $m->created_by, 'created_at' => $m->created_at?->toIso8601String(),
         ])->all(), 'OK', 200, ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $page->total()]);
@@ -252,16 +257,17 @@ class InventoryController
     {
         $b = $this->branch($request, 'inventory.view', $branch);
 
-        return ApiResponse::ok($this->inventory->stockQuery($b)->whereRaw(InventoryService::LOW_SQL)->orderBy('i.name')->get()->map(fn ($r) => self::present($r))->all());
+        return ApiResponse::ok($this->inventory->stockQuery($b, $this->locationId($request, $b))->whereRaw(InventoryService::LOW_SQL)->orderBy('i.name')->get()->map(fn ($r) => self::present($r))->all());
     }
 
     public function summary(Request $request, string $branch): JsonResponse
     {
         $b = $this->branch($request, 'inventory.view', $branch);
-        $q = $this->inventory->stockQuery($b);
+        $loc = $this->locationId($request, $b);
+        $q = $this->inventory->stockQuery($b, $loc);
 
         return ApiResponse::ok([
-            'branch_id' => $b->id,
+            'branch_id' => $b->id, 'location_id' => $loc,
             'item_count' => (clone $q)->where('i.status', 'active')->count(),
             'low_stock_count' => (clone $q)->whereRaw(InventoryService::LOW_SQL)->count(),
         ]);
@@ -274,6 +280,15 @@ class InventoryController
             'unit' => $r->unit, 'status' => $r->status, 'minimum_stock' => (string) InventoryService::qty($r->minimum_stock),
             'on_hand' => (string) InventoryService::qty($r->on_hand), 'reorder_level' => (string) InventoryService::qty($r->reorder_level),
             'reorder_quantity' => $r->reorder_quantity === null ? null : (string) InventoryService::qty($r->reorder_quantity), 'is_low' => (bool) $r->is_low,
+            'item_type' => $r->item_type, 'standard_cost' => $r->standard_cost === null ? null : (string) BigDecimal::of((string) $r->standard_cost)->toScale(4),
         ];
+    }
+
+    /** Optional location_id (M11a): an active store of this branch; the default store when absent. */
+    public function locationId(Request $request, Branch $b): string
+    {
+        $id = $request->validate(['location_id' => ['nullable', 'uuid']])['location_id'] ?? null;
+
+        return InventoryService::location($b, $id);
     }
 }
