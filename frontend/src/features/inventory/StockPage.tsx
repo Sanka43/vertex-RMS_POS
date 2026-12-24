@@ -1,3 +1,5 @@
+import { PurchaseCostPanel } from './PurchaseCostPanel'
+import { usePurchasingCan } from './purchasingShared'
 import { useCallback, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { api, apiPage } from '../../shared/api'
@@ -169,11 +171,13 @@ function ItemForm({ branchId, item, units, categories, onClose, onSaved }: {
 function MovementsModal({ branchId, locationId, item, onClose }: { branchId: string; locationId: string; item: StockItem; onClose: () => void }) {
   const [page, setPage] = useState(1)
   const list = useLoad(useCallback(() => apiPage<Movement>(`/branches/${branchId}/stock/movements`, { query: { item_id: item.id, per_page: 20, page, ...locQuery(locationId) } }), [branchId, locationId, item.id, page]))
+  const canPurchasing = usePurchasingCan()
   const meta = list.data?.meta as unknown as { current_page?: number; last_page?: number } | undefined
 
   return (
     <Modal title={`History: ${item.name}`} onClose={onClose} wide>
       <p className="mb-3 text-sm text-slate-600">On hand now: <span className="font-medium tabular-nums">{qty(item.on_hand)} {item.unit}</span></p>
+      {canPurchasing('purchasing.view') && <PurchaseCostPanel branchId={branchId} itemId={item.id} unit={item.unit} />}
       <Status loading={list.loading} error={list.error} empty={list.data?.items.length === 0} onRetry={list.reload} />
       {!!list.data?.items.length && (
         <ul className="divide-y divide-slate-100 text-sm">

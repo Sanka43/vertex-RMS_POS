@@ -33,6 +33,12 @@ const CountPage = lazy(() => import('../features/inventory/CountPage'))
 const ReorderPage = lazy(() => import('../features/inventory/ReorderPage'))
 const PrepRecipesPage = lazy(() => import('../features/inventory/PrepRecipesPage'))
 const FoodCostPage = lazy(() => import('../features/inventory/FoodCostPage'))
+const SuppliersPage = lazy(() => import('../features/inventory/SuppliersPage'))
+const PurchaseOrdersPage = lazy(() => import('../features/inventory/PurchaseOrdersPage'))
+const PurchaseOrderPage = lazy(() => import('../features/inventory/PurchaseOrderPage'))
+const GoodsReceiptsPage = lazy(() => import('../features/inventory/GoodsReceiptsPage'))
+const SupplierInvoicesPage = lazy(() => import('../features/inventory/SupplierInvoicesPage'))
+const SupplierReturnsPage = lazy(() => import('../features/inventory/SupplierReturnsPage'))
 const KitchenWastage = lazy(() => import('../features/inventory/KitchenWastage'))
 const ConflictsPage = lazy(() => import('../features/admin/ConflictsPage'))
 const CloseShiftPage = lazy(() => import('../features/pos/shift/CloseShiftPage'))
@@ -88,6 +94,12 @@ export default function App() {
             <Route path="inventory/counts/:countId" element={<Guard permission="inventory.adjust"><InventoryGate><CountPage /></InventoryGate></Guard>} />
             <Route path="inventory/recipes" element={<Guard permission="inventory.view"><InventoryGate><PrepRecipesPage /></InventoryGate></Guard>} />
             <Route path="inventory/food-cost" element={<Guard permission="inventory.view"><InventoryGate><FoodCostPage /></InventoryGate></Guard>} />
+            <Route path="purchasing/suppliers" element={<Guard permission="purchasing.view"><InventoryGate><SuppliersPage /></InventoryGate></Guard>} />
+            <Route path="purchasing/orders" element={<Guard permission="purchasing.view"><InventoryGate><PurchaseOrdersPage /></InventoryGate></Guard>} />
+            <Route path="purchasing/orders/:orderId" element={<Guard permission="purchasing.view"><InventoryGate><PurchaseOrderPage /></InventoryGate></Guard>} />
+            <Route path="purchasing/receipts" element={<Guard permission="purchasing.view"><InventoryGate><GoodsReceiptsPage /></InventoryGate></Guard>} />
+            <Route path="purchasing/invoices" element={<Guard permission="purchasing.view"><InventoryGate><SupplierInvoicesPage /></InventoryGate></Guard>} />
+            <Route path="purchasing/returns" element={<Guard permission="purchasing.view"><InventoryGate><SupplierReturnsPage /></InventoryGate></Guard>} />
             <Route path="inventory/reorder" element={<Guard permission="inventory.view"><InventoryGate><ReorderPage /></InventoryGate></Guard>} />
             <Route path="sync-conflicts" element={<Guard permission="sync.conflicts.manage"><ConflictsPage /></Guard>} />
             <Route path="cash-drawers" element={<Guard permission="branches.manage"><CashDrawersPage /></Guard>} />

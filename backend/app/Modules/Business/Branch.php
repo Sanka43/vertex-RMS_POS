@@ -8,9 +8,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Branch extends TenantModel
 {
-    protected $fillable = ['business_id', 'branch_code', 'name', 'address', 'phone', 'email', 'timezone', 'currency', 'status', 'cash_variance_threshold', 'qr_requires_approval', 'qr_max_order_value', 'count_approval_threshold'];
+    protected $fillable = ['business_id', 'branch_code', 'name', 'address', 'phone', 'email', 'timezone', 'currency', 'status', 'cash_variance_threshold', 'qr_requires_approval', 'qr_max_order_value', 'count_approval_threshold', 'po_approval_threshold'];
 
-    protected $casts = ['cash_variance_threshold' => 'decimal:2', 'qr_requires_approval' => 'boolean', 'qr_max_order_value' => 'decimal:2', 'count_approval_threshold' => 'decimal:2'];
+    protected $casts = ['cash_variance_threshold' => 'decimal:2', 'qr_requires_approval' => 'boolean', 'qr_max_order_value' => 'decimal:2', 'count_approval_threshold' => 'decimal:2', 'po_approval_threshold' => 'decimal:2'];
 
     public function business(): BelongsTo
     {

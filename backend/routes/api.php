@@ -14,6 +14,7 @@ use App\Modules\Business\BusinessController;
 use App\Modules\Business\TaxProfileController;
 use App\Modules\Customers\CustomerController;
 use App\Modules\Inventory\InventoryController;
+use App\Modules\Inventory\PurchasingController;
 use App\Modules\Inventory\RecipeController;
 use App\Modules\Inventory\StockOpsController;
 use App\Modules\Kitchen\StationController;
@@ -301,6 +302,32 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
             Route::post('/recipes/{recipe}/archive', [RecipeController::class, 'archive'])->middleware('permission:inventory.manage')->whereUuid('recipe');
             Route::get('/recipes/{recipe}/cost', [RecipeController::class, 'cost'])->middleware('permission:inventory.view')->whereUuid('recipe');
             Route::get('/branches/{branch}/food-cost', [RecipeController::class, 'foodCost'])->middleware('permission:inventory.view')->whereUuid($b);
+
+            // M11c suppliers and purchasing (docs/m11-spec.md decision 8, §c; spec §6.11).
+            $p = PurchasingController::class;
+            Route::get('/suppliers', [$p, 'suppliers'])->middleware('permission:purchasing.view');
+            Route::post('/suppliers', [$p, 'storeSupplier'])->middleware('permission:purchasing.manage');
+            Route::get('/suppliers/{supplier}', [$p, 'showSupplier'])->middleware('permission:purchasing.view')->whereUuid('supplier');
+            Route::patch('/suppliers/{supplier}', [$p, 'updateSupplier'])->middleware('permission:purchasing.manage')->whereUuid('supplier');
+            Route::get('/inventory/items/{item}/purchase-costs', [$p, 'costHistory'])->middleware('permission:purchasing.view')->whereUuid('item');
+            Route::get('/branches/{branch}/purchase-orders', [$p, 'orders'])->middleware('permission:purchasing.view')->whereUuid($b);
+            Route::post('/branches/{branch}/purchase-orders', [$p, 'storeOrder'])->middleware('permission:purchasing.manage')->whereUuid($b);
+            Route::get('/branches/{branch}/purchase-orders/{order}', [$p, 'showOrder'])->middleware('permission:purchasing.view')->whereUuid([$b, 'order']);
+            Route::put('/branches/{branch}/purchase-orders/{order}', [$p, 'updateOrder'])->middleware('permission:purchasing.manage')->whereUuid([$b, 'order']);
+            Route::post('/branches/{branch}/purchase-orders/{order}/submit', [$p, 'submitOrder'])->middleware('permission:purchasing.manage')->whereUuid([$b, 'order']);
+            Route::post('/branches/{branch}/purchase-orders/{order}/approve', [$p, 'approveOrder'])->middleware('permission:purchasing.approve')->whereUuid([$b, 'order']);
+            Route::post('/branches/{branch}/purchase-orders/{order}/reject', [$p, 'rejectOrder'])->middleware('permission:purchasing.approve')->whereUuid([$b, 'order']);
+            Route::post('/branches/{branch}/purchase-orders/{order}/cancel', [$p, 'cancelOrder'])->middleware('permission:purchasing.manage')->whereUuid([$b, 'order']);
+            Route::post('/branches/{branch}/purchase-orders/{order}/receipts', [$p, 'receive'])->middleware('permission:purchasing.receive')->whereUuid([$b, 'order']);
+            Route::get('/branches/{branch}/goods-receipts', [$p, 'receipts'])->middleware('permission:purchasing.view')->whereUuid($b);
+            Route::get('/branches/{branch}/goods-receipts/{receipt}', [$p, 'showReceipt'])->middleware('permission:purchasing.view')->whereUuid([$b, 'receipt']);
+            Route::get('/branches/{branch}/supplier-invoices', [$p, 'invoices'])->middleware('permission:purchasing.view')->whereUuid($b);
+            Route::post('/branches/{branch}/supplier-invoices', [$p, 'storeInvoice'])->middleware('permission:purchasing.manage')->whereUuid($b);
+            Route::get('/branches/{branch}/supplier-invoices/{invoice}', [$p, 'showInvoice'])->middleware('permission:purchasing.view')->whereUuid([$b, 'invoice']);
+            Route::post('/branches/{branch}/supplier-invoices/{invoice}/payments', [$p, 'payInvoice'])->middleware('permission:purchasing.pay')->whereUuid([$b, 'invoice']);
+            Route::post('/branches/{branch}/supplier-invoices/{invoice}/cancel', [$p, 'cancelInvoice'])->middleware('permission:purchasing.manage')->whereUuid([$b, 'invoice']);
+            Route::get('/branches/{branch}/supplier-returns', [$p, 'returns'])->middleware('permission:purchasing.view')->whereUuid($b);
+            Route::post('/branches/{branch}/supplier-returns', [$p, 'storeReturn'])->middleware('permission:purchasing.receive')->whereUuid($b);
         });
 
         // M10b QR table ordering, staff side (docs/m10b-ui.md §6). Branch scope is checked in QrController.

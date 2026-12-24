@@ -12,6 +12,7 @@ export type Branch = {
   /** M10 H2: cash-up variance above this needs a manager (default 500). */
   cash_variance_threshold?: string | null
   /** M11a */ count_approval_threshold?: string | null
+  /** M11c */ po_approval_threshold?: string | null
 }
 
 export type Business = { id: string; name: string; business_code: string; base_currency: string; status: string }
