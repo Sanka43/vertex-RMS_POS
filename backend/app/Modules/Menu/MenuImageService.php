@@ -17,20 +17,25 @@ class MenuImageService
 {
     public const MAX_SOURCE_SIDE = 4000;
 
+    public const MAX_SOURCE_PIXELS = 16_000_000;
+
     public function __construct(private TenantManager $tenants) {}
 
     /** @return array{image_path: string, thumb_path: string} */
     public function store(UploadedFile $file): array
     {
         $bytes = (string) file_get_contents($file->getRealPath());
+        // Read the header first: GD would allocate the full bitmap while decoding a tiny file that claims huge sides.
         $size = @getimagesizefromstring($bytes);
-        $src = $size ? @imagecreatefromstring($bytes) : false;
-        if (! $size || $src === false) {
-            throw ValidationException::withMessages(['image' => 'The file is not a valid image.']);
+        if (! $size || ! in_array($size[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP], true)) {
+            throw ValidationException::withMessages(['image' => 'The file is not a valid JPG, PNG or WebP image.']);
         }
-        if ($size[0] > self::MAX_SOURCE_SIDE || $size[1] > self::MAX_SOURCE_SIDE) {
-            imagedestroy($src);
+        if ($size[0] > self::MAX_SOURCE_SIDE || $size[1] > self::MAX_SOURCE_SIDE || $size[0] * $size[1] > self::MAX_SOURCE_PIXELS) {
             throw ValidationException::withMessages(['image' => 'The image may be at most '.self::MAX_SOURCE_SIDE.' px on each side.']);
+        }
+        $src = @imagecreatefromstring($bytes);
+        if ($src === false) {
+            throw ValidationException::withMessages(['image' => 'The file is not a valid JPG, PNG or WebP image.']);
         }
 
         $base = 'tenants/'.$this->tenants->current()->id.'/menu/'.Str::uuid();

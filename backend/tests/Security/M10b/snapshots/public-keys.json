@@ -34,7 +34,17 @@
         "categories[].items[].modifier_groups[].options[].price",
         "orders",
         "categories[].items[].kind",
-        "categories[].items[].combo_groups"
+        "categories[].items[].combo_groups",
+        "categories[].items[].combo_groups[].id",
+        "categories[].items[].combo_groups[].name",
+        "categories[].items[].combo_groups[].min_select",
+        "categories[].items[].combo_groups[].max_select",
+        "categories[].items[].combo_groups[].choices",
+        "categories[].items[].combo_groups[].choices[].item_variant_id",
+        "categories[].items[].combo_groups[].choices[].name",
+        "categories[].items[].combo_groups[].choices[].variant_name",
+        "categories[].items[].combo_groups[].choices[].price",
+        "categories[].items[].combo_groups[].choices[].is_default"
     ],
     "status": [
         "table",

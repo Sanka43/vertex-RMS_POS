@@ -116,3 +116,24 @@ it('keeps the bump successful when the broadcaster fails', function () {
     Log::shouldHaveReceived('warning')->withArgs(fn ($m, $ctx) => $ctx['event'] === 'order.ready')->once();
     expect(collect(($this->tickets)('?status=ready')->json('data'))->pluck('order_id')->all())->toContain($o['id']);
 });
+
+it('lists a ready order opened on the previous business date unless a date is given', function () {
+    $o = ($this->open)([($this->kottuLine)()]);
+    ($this->send)($o)->assertCreated();
+    ($this->toReady)($o);
+    $yesterday = ($this->in)(function () use ($o) {
+        $d = date('Y-m-d', strtotime(substr(DB::connection('tenant')->table('orders')->where('id', $o['id'])->value('business_date'), 0, 10).' -1 day'));
+        DB::connection('tenant')->table('orders')->where('id', $o['id'])->update(['business_date' => $d]);
+
+        return $d;
+    });
+
+    $list = fn (string $q) => collect(($this->req)('cashier', 'GET', "{$this->b}/orders?$q")->assertOk()->json('data'))->pluck('id')->all();
+    expect($list('kitchen_status=ready'))->toBe([$o['id']]);
+    app('auth')->forgetGuards();
+    expect($list('kitchen_status=ready&business_date='.date('Y-m-d', strtotime($yesterday.' +1 day'))))->toBe([]);
+    app('auth')->forgetGuards();
+    expect($list('kitchen_status=ready&business_date='.$yesterday))->toBe([$o['id']]);
+    app('auth')->forgetGuards();
+    expect($list('status=open'))->not->toContain($o['id']);
+});

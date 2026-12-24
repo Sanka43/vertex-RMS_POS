@@ -114,6 +114,14 @@ it('#8 refuses POST without a matching Origin (403) and non-JSON bodies', functi
 });
 
 it('#9 public responses expose only the allow-listed keys', function () {
+    // A combo on the menu so the nested combo_groups / choices keys are part of the snapshot too.
+    ($this->in)(fn () => DB::connection('tenant')->table('user_roles')
+        ->where('user_id', DB::connection('tenant')->table('users')->where('email', "manager@{$this->tenant->slug}.test")->value('id'))->update(['branch_id' => null]));
+    $cat = ($this->in)(fn () => DB::connection('tenant')->table('menu_items')->where('id', $this->ids['teaItem'])->value('category_id'));
+    $combo = ($this->req)('manager', 'POST', '/menu-items', ['business_id' => $this->biz, 'category_id' => $cat, 'name' => 'Tea Combo',
+        'base_price' => '500.00', 'kind' => 'combo'])->assertCreated()->json('data');
+    ($this->req)('manager', 'PUT', "/menu-items/{$combo['id']}/combo-groups", ['groups' => [['name' => 'Drink', 'min_select' => 1, 'max_select' => 1,
+        'choices' => [['item_variant_id' => $this->ids['tea'], 'is_default' => true]]]]])->assertOk();
     ($this->seat)('T1');
     $tok = ($this->tokenFor)('T1')['token'];
     [$menu, $c] = ($this->scan)($tok);

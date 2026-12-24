@@ -1,4 +1,4 @@
-# Universal RMS: Handoff (2026-12-22)
+# Universal RMS: Handoff (2026-12-24)
 
 Read first: `CLAUDE.md`, `docs/spec.md` (§17.1 = first release), `docs/decisions.md`, `docs/setup.md`.
 Scope: first release only. Sri Lanka, LKR, English UI, Windows native dev. One milestone at a time: finish, tests pass, commit.
@@ -15,9 +15,10 @@ Scope: first release only. Sri Lanka, LKR, English UI, Windows native dev. One m
 | M7 | Inventory, stock deduction on pay, refund restock, adjustments, low stock, offline Dismiss | `956dda7` |
 | M8 | Customers, reports, dashboard, platform admin API + UI | `04682af`, `b69582a` |
 | M9 | Backup/restore, platform 2FA, Docker/Nginx, load seed + load test, security review | see `git log` |
-| M10a | In progress (uncommitted): §1 shifts/cash-up, §2 transfer/merge/move, §3 hold/resume: schema (Dax) + API (Forge) + UI (Pixel) done | — |
+| M10a–M10c | Shifts/cash-up, transfer/merge/move, hold/resume; QR ordering; pickup, promotions | see `git log` (pushed to `e030543`) |
+| M10d | FOH ready list + order.ready, item images (WebP), POS/QR channels, combos; review fixes | `d697c17`..HEAD |
 
-Last checks (2026-12-22, M10a §1–3 API + UI): backend 303/303 pass, Pint clean, oxlint clean, `npm run build` clean.
+Last checks (2026-12-24, M10d end): backend 418/418 pass, Pint clean, oxlint clean, `npm run build` clean; Aegis review fixes in (image dims checked before decode, JPEG/PNG/WebP only; combo parts checked per channel; nested QR snapshot keys; Ready list ignores default date).
 Earlier checks (2026-12-21): backend 289/289 pass, Pint clean, oxlint clean, `npm run build` clean, `composer audit` / `npm audit` clean, runbook restore passed on scratch tenant `qarestore`.
 
 ## M10a §1 shifts API (Forge, 2026-12-22)
@@ -58,9 +59,10 @@ All `POST /api/v1/branches/{branch}/orders/{order}/...`, body always has `versio
 - Not verified: browser run against the real API (dev tenants not migrated), phone widths, real 80mm print.
 
 ## Next
-- M10a: Aegis + Vera diff review, browser check on a migrated tenant, then one commit.
-- Existing tenants need `rms:tenant:migrate` (shift tables) and a permission sync so Cashier/Manager get `pos.shift*`; until a drawer exists and a shift is opened, **cash payments are refused**.
-- Plan the next milestone. First items: reports page shows "Narrow the dates or download the CSV" + CSV button on `range_too_large` (Pixel); the "Open from M8" list below.
+- M11 (plan at start; combo components are already recorded for it).
+- Printed bill does not list combo parts (spec only requires KOT/KDS): decide in M11.
+- Demo: T3 QR code was rotated in QA, reprint it. Dev setups need `http://127.0.0.1:5173` in `QR_ALLOWED_ORIGINS`.
+- Not verified on screen: `item_not_on_channel` / `combo_selection_invalid` messages (API-verified), FOH header Ready count for a previous-day order (API test), multi-station combo split (backend test), offline sync with combos.
 - Before launch (Sanka): off-site backup location and key holders; server and domain; accountant review of VAT/SSCL/service charge; privacy text review.
 
 ## Not verified in M9

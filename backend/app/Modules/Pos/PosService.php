@@ -228,7 +228,7 @@ class PosService
 
             $chosen = $this->chooseModifiers($item, $input['modifier_option_ids'] ?? []);
             // M10d d4.3: a combo's price is its own variant price plus the chosen upgrades; client prices are never read.
-            $components = $this->chooseComponents($branch, $item, $input, $pricedAt);
+            $components = $this->chooseComponents($branch, $item, $input, $pricedAt, $channel);
             $unit = Money::of($override?->price ?? $variant->base_price)->plus(Money::sum(array_map(fn ($c) => $c['choice']->price_delta, $components)));
             $modsTotal = Money::sum(array_map(fn ($m) => $m['option']->price_delta, $chosen));
             $qty = (int) $input['quantity'];
@@ -270,7 +270,7 @@ class PosService
      *
      * @return list<array{group: ComboGroup, choice: ComboGroupChoice, variant: ItemVariant}>
      */
-    private function chooseComponents(Branch $branch, $item, array $input, ?CarbonInterface $pricedAt): array
+    private function chooseComponents(Branch $branch, $item, array $input, ?CarbonInterface $pricedAt, string $channel): array
     {
         $sent = $input['components'] ?? null;
         if (! $item->isCombo()) {
@@ -321,6 +321,8 @@ class PosService
             $v = $p['variant'];
             if ($v->item->isCombo() || $v->item->archived_at !== null || $v->item->category?->archived_at !== null || ! $v->is_active || $closed->has($v->id)) {
                 $details[$p['group']->id] = "{$v->item->name} is not available.";
+            } elseif (! $v->item->onChannel($channel)) {
+                $details[$p['group']->id] = "{$v->item->name} is not offered on this channel.";
             } elseif (isset($offSchedule[$v->menu_item_id])) {
                 $details[$p['group']->id] = "{$v->item->name} is not available at this time.";
             }

@@ -95,3 +95,37 @@ it('hides QR-only items from the POS menu and refuses them on a POS order', func
     [, $c] = ($this->scan)($tok);
     expect(($this->submit)($tok, $c, [($this->qrLine)()])->status())->toBeIn([200, 201]);
 });
+
+/** Review fix: a tiny PNG header claiming 30000×30000 must be refused before GD decodes it. */
+function m10dPngHeader(int $w, int $h): string
+{
+    $chunk = fn (string $type, string $data) => pack('N', strlen($data)).$type.$data.pack('N', crc32($type.$data));
+
+    return "\x89PNG\r\n\x1a\n".$chunk('IHDR', pack('NNCCCCC', $w, $h, 8, 2, 0, 0, 0))
+        .$chunk('IDAT', gzcompress(str_repeat("\0", 64))).$chunk('IEND', '');
+}
+
+it('refuses a small PNG claiming huge dimensions and a GIF with 422 before decoding', function () {
+    $huge = UploadedFile::fake()->createWithContent('huge.png', m10dPngHeader(30000, 30000));
+    expect($huge->getSize())->toBeLessThan(2048 * 1024);
+    ($this->img)('manager', $huge)->assertUnprocessable()->assertJsonValidationErrors('image', 'error.details');
+    $gif = UploadedFile::fake()->createWithContent('a.png', base64_decode('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'));
+    ($this->img)('manager', $gif)->assertUnprocessable()->assertJsonValidationErrors('image', 'error.details');
+    expect(Storage::disk('public')->allFiles())->toBeEmpty();
+});
+
+it('refuses a POS-only component inside a QR combo with combo_selection_invalid', function () {
+    $cat = ($this->in)(fn () => DB::connection('tenant')->table('menu_items')->where('id', $this->ids['teaItem'])->value('category_id'));
+    $combo = ($this->req)('manager', 'POST', '/menu-items', ['business_id' => $this->biz, 'category_id' => $cat, 'name' => 'Tea Combo',
+        'base_price' => '500.00', 'kind' => 'combo'])->assertCreated()->json('data');
+    $group = ($this->req)('manager', 'PUT', "/menu-items/{$combo['id']}/combo-groups", ['groups' => [['name' => 'Drink', 'min_select' => 1, 'max_select' => 1,
+        'choices' => [['item_variant_id' => $this->ids['tea'], 'is_default' => true]]]]])->assertOk()->json('data.combo_groups.0.id');
+    ($this->channels)(['pos'])->assertOk();
+    ($this->seat)('T1');
+    $tok = ($this->tokenFor)('T1')['token'];
+    [, $c] = ($this->scan)($tok);
+    $line = ['menu_item_id' => $combo['id'], 'variant_id' => $combo['variants'][0]['id'], 'modifier_ids' => [], 'qty' => 1,
+        'components' => [['group_id' => $group, 'item_variant_id' => $this->ids['tea']]]];
+    ($this->submit)($tok, $c, [$line])->assertUnprocessable()->assertJsonPath('error.code', 'combo_selection_invalid')
+        ->assertJsonPath("error.details.groups.{$group}", 'Ceylon Tea is not offered on this channel.');
+});

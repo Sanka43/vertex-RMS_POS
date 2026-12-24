@@ -65,7 +65,9 @@ class OrderController
         }
 
         $page = Order::query()->where('branch_id', $branch->id)->with('table')
-            ->where('business_date', $f['business_date'] ?? $this->pos->businessDate($branch))
+            // M10d d2.6: the ready list spans business dates (a ticket can be ready past midnight) unless a date is given.
+            ->when(isset($f['business_date']) || ($f['kitchen_status'] ?? null) !== 'ready',
+                fn ($q) => $q->where('business_date', $f['business_date'] ?? $this->pos->businessDate($branch)))
             ->when($statuses, fn ($q) => $q->whereIn('status', $statuses))
             ->when($f['order_type'] ?? null, fn ($q, $t) => $q->where('order_type', $t))
             ->when(isset($f['held']), fn ($q) => filter_var($f['held'], FILTER_VALIDATE_BOOLEAN) ? $q->whereNotNull('held_at') : $q->whereNull('held_at'))
