@@ -324,7 +324,7 @@ class PurchasingService
     // ---- Supplier returns ----
 
     /**
-     * Return goods to a supplier from a store: one `purchase_return` movement per item (negative stock allowed, decision 6).
+     * Return goods to a supplier from a store: one `purchase_return` movement per item (refused when the store is short: insufficient_stock).
      * With a goods_receipt_id, each item must be on that GRN and is capped at received minus earlier returns; its cost is the GRN cost.
      * Without one, the cost is the item's last purchase cost from this supplier, else standard_cost.
      */
@@ -334,6 +334,9 @@ class PurchasingService
             throw new RuleViolation('grn_not_found', 'Goods receipt not found for this supplier and branch.', 422);
         }
         $db = InventoryService::db();
+        if ($grn) { // serialise returns against one GRN so the "left to return" sum below can't be raced (M11 review M1)
+            GoodsReceipt::query()->whereKey($grn->id)->lockForUpdate()->first();
+        }
         $rows = [];
         foreach ($this->lines($branch->business_id, $items) as $itemId => [$item, $qty, $unitId, $base]) {
             if ($grn) {
@@ -350,6 +353,7 @@ class PurchasingService
                 $baseCost = self::cost($db->table('purchase_cost_history')->where('supplier_id', $supplier->id)->where('inventory_item_id', $itemId)
                     ->orderByDesc('effective_at')->orderByDesc('id')->value('base_unit_cost') ?? $item->standard_cost ?? 0);
             }
+            InventoryService::requireOnHand($this->inventory->lockBalance($branch->business_id, $branch->id, $locationId, $itemId), $base, $item->name);
             $rows[$itemId] = [$item, $qty, $unitId, $base, $baseCost, self::money($base->multipliedBy($baseCost))];
         }
         $total = array_reduce($rows, fn ($c, $r) => $c->plus($r[5]), BigDecimal::zero());

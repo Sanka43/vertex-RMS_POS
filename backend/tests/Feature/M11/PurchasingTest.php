@@ -166,10 +166,11 @@ it('returns goods to the supplier against a GRN, capped at what was received', f
         ->assertJsonPath('data.return_number', 'RTN-000001')->assertJsonPath('data.total', '600.00')->assertJsonPath('data.items.0.base_quantity', '6.000');
     $ret([['inventory_item_id' => $this->cola, 'quantity' => '7']], $grn['id'])->assertStatus(422)->assertJsonPath('error.code', 'return_exceeds_received');
     $ret([['inventory_item_id' => $this->rice, 'quantity' => '1']], $grn['id'])->assertStatus(422)->assertJsonPath('error.code', 'item_not_on_grn');
-    // Without a GRN: last purchase cost from this supplier (cola 100), else standard cost (rice 200).
-    $ret([['inventory_item_id' => $this->cola, 'quantity' => '1'], ['inventory_item_id' => $this->rice, 'quantity' => '0.5']])->assertCreated()->assertJsonPath('data.total', '200.00');
-    expect(($this->onHand)($this->cola))->toBe('5.000')->and(($this->onHand)($this->rice))->toBe('-0.500')
-        ->and(($this->in)(fn () => ($this->db)()->table('stock_movements')->where('movement_type', 'purchase_return')->count()))->toBe(3)
+    // Without a GRN: last purchase cost from this supplier (cola 100). Rice has no stock, so it is refused (M11 review M2).
+    $ret([['inventory_item_id' => $this->cola, 'quantity' => '1'], ['inventory_item_id' => $this->rice, 'quantity' => '0.5']])->assertStatus(409)->assertJsonPath('error.code', 'insufficient_stock');
+    $ret([['inventory_item_id' => $this->cola, 'quantity' => '1']])->assertCreated()->assertJsonPath('data.total', '100.00');
+    expect(($this->onHand)($this->cola))->toBe('5.000')->and(($this->onHand)($this->rice))->toBe('0.000')
+        ->and(($this->in)(fn () => ($this->db)()->table('stock_movements')->where('movement_type', 'purchase_return')->count()))->toBe(2)
         ->and(($this->audits)('purchasing.goods_returned'))->toBe(2);
 
     $inv = ($this->req)('manager', 'POST', "{$this->b}/supplier-invoices", ['supplier_id' => $this->acme, 'purchase_order_id' => $po['id'], 'invoice_number' => 'A1', 'subtotal' => '600'])->json('data');

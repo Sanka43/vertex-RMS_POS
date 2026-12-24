@@ -61,13 +61,29 @@ class StockFlowService
         }
         $rows = $this->lines($from->business_id, $items);
         $internal = $from->id === $to->id;
+        // Lock every balance row both stores touch in one fixed (location, item) order so opposite transfers can't deadlock (L1),
+        // then refuse if the source is short (M2).
+        $locks = [];
+        foreach ($rows as [$item]) {
+            $locks[] = [$fromLocation, $item->id, $from->id];
+            if ($internal) {
+                $locks[] = [$toLocation, $item->id, $to->id];
+            }
+        }
+        usort($locks, fn ($a, $b) => [$a[0], $a[1]] <=> [$b[0], $b[1]]);
+        $onHand = [];
+        foreach ($locks as [$loc, $itemId, $branchId]) {
+            $onHand[$loc.'|'.$itemId] = $this->inventory->lockBalance($from->business_id, $branchId, $loc, $itemId);
+        }
+        foreach ($rows as [$item, $qty, $unitId, $base]) {
+            InventoryService::requireOnHand($onHand[$fromLocation.'|'.$item->id], $base, $item->name);
+        }
         $t = StockTransfer::create(['business_id' => $from->business_id, 'from_branch_id' => $from->id, 'from_location_id' => $fromLocation,
             'to_branch_id' => $to->id, 'to_location_id' => $toLocation, 'transfer_number' => InventoryService::nextNumber($from->id, 'transfer', 'TRF'),
             'status' => $internal ? 'received' : 'in_transit', 'note' => $note ? trim($note) : null, 'created_by' => $userId]
             + ($internal ? ['received_by' => $userId, 'received_at' => now()] : []));
         $total = BigDecimal::zero();
         foreach ($rows as [$item, $qty, $unitId, $base]) {
-            $this->inventory->lockBalance($from->business_id, $from->id, $fromLocation, $item->id);
             $cost = InventoryService::unitCost($item, $fromLocation)->toScale(4, RoundingMode::HalfUp);
             self::db()->table('stock_transfer_items')->insert(['id' => (string) Str::uuid7(), 'stock_transfer_id' => $t->id, 'inventory_item_id' => $item->id,
                 'quantity' => (string) $qty, 'unit_id' => $unitId, 'base_quantity' => (string) $base, 'base_unit_cost' => (string) $cost, 'created_at' => now()]);
@@ -101,6 +117,9 @@ class StockFlowService
         }
         if ($t->status !== 'in_transit') {
             throw new RuleViolation('transfer_not_in_transit', "This transfer is already {$t->status}.", 409);
+        }
+        if (! self::db()->table('inventory_locations')->where('id', $t->to_location_id)->where('branch_id', $branch->id)->where('status', 'active')->exists()) {
+            throw new RuleViolation('location_inactive', 'The receiving store is no longer active. Reactivate it, or cancel the transfer from the sending branch.', 409);
         }
         foreach (self::db()->table('stock_transfer_items')->where('stock_transfer_id', $t->id)->orderBy('inventory_item_id')->get() as $l) {
             $this->inventory->move($t->business_id, $branch->id, $t->to_location_id, $l->inventory_item_id, InventoryService::qty($l->base_quantity), 'transfer_in',
@@ -160,7 +179,7 @@ class StockFlowService
         $total = BigDecimal::zero();
         $costs = [];
         foreach ($inputs as $itemId => $q) { // lock in item order, then price at the locked average
-            $this->inventory->lockBalance($branch->business_id, $branch->id, $locationId, $itemId);
+            InventoryService::requireOnHand($this->inventory->lockBalance($branch->business_id, $branch->id, $locationId, $itemId), $q, $items[$itemId]->name);
             $costs[$itemId] = InventoryService::unitCost($items[$itemId], $locationId)->toScale(4, RoundingMode::HalfUp);
             $total = $total->plus($q->multipliedBy($costs[$itemId]));
         }
@@ -290,7 +309,7 @@ class StockFlowService
                 'unit_cost' => $cost === null ? null : (string) $cost, 'theoretical_value' => self::s($val($r['theoretical'])),
                 'actual_value' => self::s($val($actual)), 'variance_value' => self::s($val($variance))];
         }
-        usort($rows, fn ($a, $b) => [(float) ($b['variance_value'] ?? 0), $a['name']] <=> [(float) ($a['variance_value'] ?? 0), $b['name']]);
+        usort($rows, fn ($a, $b) => BigDecimal::of((string) ($b['variance_value'] ?? 0))->compareTo((string) ($a['variance_value'] ?? 0)) ?: $a['name'] <=> $b['name']);
 
         return ['rows' => $rows, 'totals' => array_map(fn ($v) => (string) $v->toScale(2, RoundingMode::HalfUp), $tot)];
     }

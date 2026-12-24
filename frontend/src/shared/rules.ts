@@ -109,6 +109,7 @@ const MESSAGES: Record<string, string> = {
   recipe_too_deep: 'Prep recipes are nested too deeply (more than 5 levels). Flatten one level.',
   sub_recipe_not_found: 'A prep recipe on this recipe no longer exists. Remove that line.',
   variant_not_found: 'That size is not part of this menu item. Reload the page.',
+  insufficient_stock: 'Not enough stock in the source store for this. Check the on-hand quantity, or receive or count stock first.',
   transfer_same_store: 'Choose a different store to move the stock to.',
   transfer_branch_invalid: 'That branch isn’t an active branch of this business. Choose another branch.',
   transfer_not_found: 'This transfer no longer exists for this branch. Reload the page.',

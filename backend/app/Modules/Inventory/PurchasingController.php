@@ -98,7 +98,7 @@ class PurchasingController
         $owed = self::db()->table('supplier_invoices')->where('supplier_id', $s->id)->where('branch_id', $b->id)->whereIn('status', ['unpaid', 'partially_paid'])
             ->selectRaw('COALESCE(SUM(total - amount_paid), 0) as owed')->value('owed');
 
-        return ApiResponse::ok(self::presentSupplier($s) + ['balance_due' => number_format((float) $owed, 2, '.', '')]);
+        return ApiResponse::ok(self::presentSupplier($s) + ['balance_due' => (string) BigDecimal::of((string) $owed)->toScale(2, RoundingMode::HalfUp)]);
     }
 
     public function updateSupplier(Request $request, string $supplier): JsonResponse

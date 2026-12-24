@@ -171,6 +171,14 @@ class InventoryService
         return self::qty($row->quantity_on_hand);
     }
 
+    /** Refuse a deliberate stock-out document (transfer, production, supplier return) when the locked on-hand is short (M11 review M2). */
+    public static function requireOnHand(BigDecimal $onHand, BigDecimal $need, string $name): void
+    {
+        if ($onHand->isLessThan($need)) {
+            throw new RuleViolation('insufficient_stock', "Not enough \"{$name}\" in this store: {$onHand} on hand, {$need} needed.", 409);
+        }
+    }
+
     /** Movement types that bring stock in at a known cost and so move the store's weighted average (decision 5). */
     public const COSTED_IN = ['purchase', 'transfer_in', 'production'];
 
