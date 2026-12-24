@@ -43,16 +43,16 @@ Legend: `[ ]` not built · `[x]` done · `[~]` partly built (note says what exis
 ### E. KDS (gaps)
 - [x] Hold / recall / prioritise tickets with permissions
 - [x] Preparation-time tracking and delay alerts
-- [ ] "Order ready" notification to front-of-house / waiter
+- [x] "Order ready" notification to front-of-house / waiter
 - [x] Kitchen printer (KOT) as alternative/companion to screens
 
 ### F. Menu (gaps)
-- [ ] Menus per meal period / channel / service type
+- [~] Menus per meal period / channel / service type (M10d: per-item POS/QR channels; meal periods via item schedules; no separate menu objects or service-type menus)
 - [x] Scheduled availability (time of day, days of week)
 - [~] Quick sold-out toggle (86) from POS/KDS (branch availability in admin; no POS/KDS button)
-- [ ] Combos / item combinations
+- [x] Combos / item combinations
 - [x] Menu import / export (CSV/Excel) and bulk editing
-- [ ] Item images upload
+- [x] Item images upload
 
 ---
 
