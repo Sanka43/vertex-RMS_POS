@@ -23,8 +23,8 @@ export default function SupplierInvoicesPage() {
     <>
       <PageHeader title="Supplier invoices">{can('purchasing.manage') && <Button onClick={() => setCreating(true)}>Record invoice</Button>}</PageHeader>
       <div className="mb-4 flex flex-wrap items-end gap-3">
-        {branches.length > 1 && <div className="w-48"><Field label="Branch"><Select value={branchId} onChange={(e) => { setBranchId(e.target.value); setPage(1) }}>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field></div>}
-        <div className="w-44"><Field label="Status"><Select value={status} onChange={(e) => { setStatus(e.target.value as InvoiceStatus | ''); setPage(1) }}>
+        {branches.length > 1 && <div className="w-48"><Field label="Branch"><Select aria-label="Branch" value={branchId} onChange={(e) => { setBranchId(e.target.value); setPage(1) }}>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field></div>}
+        <div className="w-44"><Field label="Status"><Select aria-label="Status" value={status} onChange={(e) => { setStatus(e.target.value as InvoiceStatus | ''); setPage(1) }}>
           <option value="">All</option>{Object.entries(INVOICE_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </Select></Field></div>
         <div className="pb-2"><Toggle checked={overdue} onChange={(v) => { setOverdue(v); setPage(1) }} label="Overdue only" /></div>
@@ -76,18 +76,18 @@ function InvoiceForm({ branchId, onClose, onSaved }: { branchId: string; onClose
     <Modal title="Record supplier invoice" onClose={onClose} wide>
       <form onSubmit={(e) => void submit(e)} className="grid gap-3 sm:grid-cols-2">
         <div className="sm:col-span-2"><FormError error={error} /></div>
-        <Field label="Supplier" error={fields.supplier_id}><Select value={f.supplier_id} onChange={(e) => setF({ ...f, supplier_id: e.target.value, purchase_order_id: '' })} required>
+        <Field label="Supplier" error={fields.supplier_id}><Select aria-label="Supplier" value={f.supplier_id} onChange={(e) => setF({ ...f, supplier_id: e.target.value, purchase_order_id: '' })} required>
           <option value="">Pick a supplier…</option>{(suppliers.data ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </Select></Field>
-        <Field label="Purchase order (optional)" error={fields.purchase_order_id}><Select value={f.purchase_order_id} onChange={set('purchase_order_id')} disabled={!f.supplier_id}>
+        <Field label="Purchase order (optional)" error={fields.purchase_order_id}><Select aria-label="Purchase order (optional)" value={f.purchase_order_id} onChange={set('purchase_order_id')} disabled={!f.supplier_id}>
           <option value="">None</option>{(orders.data ?? []).map((o) => <option key={o.id} value={o.id}>{o.po_number} · {formatRs(o.total)}</option>)}
         </Select></Field>
-        <Field label="Invoice number" error={fields.invoice_number}><Input value={f.invoice_number} onChange={set('invoice_number')} required maxLength={60} /></Field>
-        <Field label="Invoice date" error={fields.invoice_date}><Input type="date" value={f.invoice_date} onChange={set('invoice_date')} /></Field>
-        <Field label="Subtotal (LKR)" error={fields.subtotal}><MoneyInput value={f.subtotal} onChange={set('subtotal')} required /></Field>
-        <Field label="Tax (LKR)" error={fields.tax_total}><MoneyInput value={f.tax_total} onChange={set('tax_total')} /></Field>
-        <Field label="Due date (blank = supplier terms)" error={fields.due_date}><Input type="date" value={f.due_date} min={f.invoice_date} onChange={set('due_date')} /></Field>
-        <Field label="Note" error={fields.note}><Input value={f.note} onChange={set('note')} maxLength={255} /></Field>
+        <Field label="Invoice number" error={fields.invoice_number}><Input aria-label="Invoice number" value={f.invoice_number} onChange={set('invoice_number')} required maxLength={60} /></Field>
+        <Field label="Invoice date" error={fields.invoice_date}><Input aria-label="Invoice date" type="date" value={f.invoice_date} onChange={set('invoice_date')} /></Field>
+        <Field label="Subtotal (LKR)" error={fields.subtotal}><MoneyInput aria-label="Subtotal (LKR)" value={f.subtotal} onChange={set('subtotal')} required /></Field>
+        <Field label="Tax (LKR)" error={fields.tax_total}><MoneyInput aria-label="Tax (LKR)" value={f.tax_total} onChange={set('tax_total')} /></Field>
+        <Field label="Due date (blank = supplier terms)" error={fields.due_date}><Input aria-label="Due date (blank = supplier terms)" type="date" value={f.due_date} min={f.invoice_date} onChange={set('due_date')} /></Field>
+        <Field label="Note" error={fields.note}><Input aria-label="Note" value={f.note} onChange={set('note')} maxLength={255} /></Field>
         <div className="flex justify-end gap-2 pt-2 sm:col-span-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Record invoice'}</Button></div>
       </form>
     </Modal>
@@ -171,9 +171,9 @@ function PayModal({ branchId, invoice, onClose, onDone }: { branchId: string; in
       <form onSubmit={(e) => void submit(e)} className="space-y-3">
         <FormError error={error} />
         <p className="text-sm">Balance: <span className="font-semibold tabular-nums">{formatRs(invoice.balance)}</span></p>
-        <Field label="Amount (LKR)" error={fields.amount}><MoneyInput value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
-        <Field label="Method" error={fields.payment_method}><Select value={method} onChange={(e) => setMethod(e.target.value as PayMethod)}>{Object.entries(PAY_METHODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
-        <Field label="Reference (cheque or transfer no.)" error={fields.reference}><Input value={ref} onChange={(e) => setRef(e.target.value)} maxLength={60} /></Field>
+        <Field label="Amount (LKR)" error={fields.amount}><MoneyInput aria-label="Amount (LKR)" value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
+        <Field label="Method" error={fields.payment_method}><Select aria-label="Method" value={method} onChange={(e) => setMethod(e.target.value as PayMethod)}>{Object.entries(PAY_METHODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
+        <Field label="Reference (cheque or transfer no.)" error={fields.reference}><Input aria-label="Reference (cheque or transfer no.)" value={ref} onChange={(e) => setRef(e.target.value)} maxLength={60} /></Field>
         <div className="flex justify-end gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Record payment'}</Button></div>
       </form>
     </Modal>

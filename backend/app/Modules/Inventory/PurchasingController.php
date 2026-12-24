@@ -240,7 +240,8 @@ class PurchasingController
         $b = $this->branch($request, 'purchasing.receive', $branch);
         $data = $request->validate(['received_date' => ['nullable', 'date'], 'supplier_reference' => ['nullable', 'string', 'max:60'], 'note' => ['nullable', 'string', 'max:255'],
             'items' => ['required', 'array', 'min:1', 'max:200'], 'items.*.purchase_order_item_id' => ['required', 'uuid', 'distinct'],
-            'items.*.quantity' => ['required', ...self::QTY], 'items.*.unit_id' => ['nullable', 'uuid'], 'items.*.unit_cost' => ['nullable', ...self::COST]]);
+            'items.*.quantity' => ['required', ...self::QTY], 'items.*.unit_id' => ['nullable', 'uuid'], 'items.*.unit_cost' => ['nullable', ...self::COST],
+            'items.*.batch_number' => ['nullable', 'string', 'max:40'], 'items.*.expiry_date' => ['nullable', 'date']]);
 
         return $this->idempotency->run($request, 'purchasing.grn:'.$b->id, function () use ($request, $b, $order, $data) {
             $grn = $this->purchasing->receive($b, PurchasingService::lockOrder($b, $order), $data, $request->user()->id);
@@ -278,7 +279,7 @@ class PurchasingController
             $out['items'] = self::db()->table('goods_receipt_items as l')->join('inventory_items as i', 'i.id', '=', 'l.inventory_item_id')
                 ->join('units_of_measure as u', 'u.id', '=', 'l.unit_id')->where('l.goods_receipt_id', $g->id)->orderBy('i.name')
                 ->get(['l.id', 'l.purchase_order_item_id', 'l.inventory_item_id', 'i.name', 'l.quantity', 'l.unit_id', 'u.abbreviation as unit', 'l.base_quantity',
-                    'l.unit_cost', 'l.base_unit_cost', 'l.line_total'])->map(fn ($r) => (array) $r)->all();
+                    'l.unit_cost', 'l.base_unit_cost', 'l.line_total', 'l.batch_number', 'l.expiry_date'])->map(fn ($r) => (array) $r)->all();
         }
 
         return $out;

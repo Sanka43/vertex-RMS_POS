@@ -100,7 +100,7 @@ export function Toggle({ checked, onChange, label, disabled, srOnlyLabel = false
 export function MoneyInput({ invalid, ...props }: InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }) {
   return (
     <span className="relative block">
-      <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-slate-500">Rs</span>
+      <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-slate-500">Rs</span>
       <input
         type="text"
         inputMode="decimal"

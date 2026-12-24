@@ -15,7 +15,8 @@ use Illuminate\Support\Str;
 /**
  * Suppliers and purchasing (spec §6.11, docs/m11-spec.md decisions 5 + 8, §c). Callers run these inside one tenant transaction.
  * A PO never moves stock. A GRN writes one `purchase` movement per item into the PO's store and one cost history row; a supplier
- * return writes `purchase_return` movements. Item standard_cost follows the last GRN base unit cost until slice d brings average cost.
+ * return writes `purchase_return` movements. A GRN re-averages the store's cost (slice d); item standard_cost still follows the last GRN base unit cost
+ * (fallback for stores with no average yet).
  */
 class PurchasingService
 {
@@ -216,7 +217,8 @@ class PurchasingService
             }
             $lineTotal = self::money($qty->multipliedBy($cost));
             $baseCost = self::cost($lineTotal->toScale(10)->dividedBy($base, 10, RoundingMode::HalfUp));
-            $rows[$item->id] = [$line, $item, $qty, $unitId, $base, $cost, $baseCost, $lineTotal];
+            $batch = isset($in['batch_number']) ? trim((string) $in['batch_number']) : null;
+            $rows[$item->id] = [$line, $item, $qty, $unitId, $base, $cost, $baseCost, $lineTotal, $batch ?: null, $in['expiry_date'] ?? null];
         }
         ksort($rows);
 
@@ -226,16 +228,16 @@ class PurchasingService
             'received_date' => $data['received_date'] ?? now()->toDateString(), 'supplier_reference' => $data['supplier_reference'] ?? null,
             'note' => $data['note'] ?? null, 'status' => 'posted', 'total' => (string) self::money($total), 'received_by' => $userId]);
         $db = InventoryService::db();
-        foreach ($rows as [$line, $item, $qty, $unitId, $base, $cost, $baseCost, $lineTotal]) {
+        foreach ($rows as [$line, $item, $qty, $unitId, $base, $cost, $baseCost, $lineTotal, $batch, $expiry]) {
             $db->table('goods_receipt_items')->insert(['id' => (string) Str::uuid7(), 'goods_receipt_id' => $grn->id, 'purchase_order_item_id' => $line->id,
                 'inventory_item_id' => $item->id, 'quantity' => (string) $qty, 'unit_id' => $unitId, 'base_quantity' => (string) $base,
-                'unit_cost' => (string) $cost, 'base_unit_cost' => (string) $baseCost, 'line_total' => (string) $lineTotal, 'created_at' => now()]);
+                'unit_cost' => (string) $cost, 'base_unit_cost' => (string) $baseCost, 'line_total' => (string) $lineTotal, 'batch_number' => $batch, 'expiry_date' => $expiry, 'created_at' => now()]);
             $db->table('purchase_order_items')->where('id', $line->id)
                 ->update(['received_base_quantity' => (string) InventoryService::qty($line->received_base_quantity)->plus($base), 'updated_at' => now()]);
             $db->table('purchase_cost_history')->insert(['id' => (string) Str::uuid7(), 'business_id' => $branch->business_id, 'branch_id' => $branch->id,
                 'supplier_id' => $po->supplier_id, 'inventory_item_id' => $item->id, 'goods_receipt_id' => $grn->id, 'base_unit_cost' => (string) $baseCost,
                 'base_quantity' => (string) $base, 'effective_at' => now()]);
-            $this->inventory->move($branch->business_id, $branch->id, $po->location_id, $item->id, $base, 'purchase', 'goods_receipt', $grn->id, $grn->receipt_number, $userId);
+            $this->inventory->move($branch->business_id, $branch->id, $po->location_id, $item->id, $base, 'purchase', 'goods_receipt', $grn->id, $grn->receipt_number, $userId, null, $baseCost);
             if ($item->standard_cost === null || ! BigDecimal::of((string) $item->standard_cost)->isEqualTo($baseCost)) {
                 Audit::saveWithTrail($item->fill(['standard_cost' => (string) $baseCost]), $branch->id);
             }
@@ -358,7 +360,7 @@ class PurchasingService
             $db->table('supplier_return_items')->insert(['id' => (string) Str::uuid7(), 'supplier_return_id' => $ret->id, 'inventory_item_id' => $item->id,
                 'quantity' => (string) $qty, 'unit_id' => $unitId, 'base_quantity' => (string) $base, 'base_unit_cost' => (string) $baseCost,
                 'line_total' => (string) $lineTotal, 'created_at' => now()]);
-            $this->inventory->move($branch->business_id, $branch->id, $locationId, $item->id, $base->negated(), 'purchase_return', 'supplier_return', $ret->id, $ret->return_number, $userId);
+            $this->inventory->move($branch->business_id, $branch->id, $locationId, $item->id, $base->negated(), 'purchase_return', 'supplier_return', $ret->id, $ret->return_number, $userId, null, $baseCost);
         }
         Audit::record('purchasing.goods_returned', $ret, null, ['return_number' => $ret->return_number, 'supplier_id' => $supplier->id,
             'goods_receipt_id' => $grn?->id, 'items' => count($rows), 'total' => $ret->total, 'location_id' => $locationId], $branch->id);

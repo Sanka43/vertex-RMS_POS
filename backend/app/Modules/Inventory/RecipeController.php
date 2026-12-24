@@ -103,7 +103,7 @@ class RecipeController
     public function storePrep(Request $request): JsonResponse
     {
         $b = $this->branch($request, 'inventory.manage');
-        $data = $request->validate($this->rules(true) + ['name' => ['required_without:family_id', 'nullable', 'string', 'max:120'], 'family_id' => ['nullable', 'uuid']]);
+        $data = $request->validate($this->rules(true) + ['name' => ['required_without:family_id', 'nullable', 'string', 'max:120'], 'family_id' => ['nullable', 'uuid'], 'output_item_id' => ['nullable', 'uuid']]);
         if (! empty($data['family_id'])) {
             $prev = InventoryService::db()->table('recipes')->where('business_id', $b->business_id)->where('family_id', $data['family_id'])->where('kind', 'prep')
                 ->orderByDesc('version')->first() ?? throw new RuleViolation('recipe_not_found', 'Recipe not found.', 404);
@@ -125,7 +125,7 @@ class RecipeController
     public function update(Request $request, string $recipe): JsonResponse
     {
         $b = $this->branch($request, 'inventory.manage');
-        $data = $request->validate($this->rules(false) + ['name' => ['sometimes', 'string', 'max:120']]);
+        $data = $request->validate($this->rules(false) + ['name' => ['sometimes', 'string', 'max:120'], 'output_item_id' => ['sometimes', 'nullable', 'uuid']]);
         InventoryService::db()->transaction(fn () => $this->recipes->updateDraft($this->find($b, $recipe), $data, $b->id));
 
         return ApiResponse::ok($this->present($this->find($b, $recipe)), 'Recipe saved');
@@ -175,7 +175,7 @@ class RecipeController
     private function present(object $r, bool $lines = true): array
     {
         $out = ['id' => $r->id, 'family_id' => $r->family_id, 'kind' => $r->kind, 'menu_item_id' => $r->menu_item_id, 'item_variant_id' => $r->item_variant_id,
-            'name' => $r->name, 'version' => (int) $r->version, 'status' => $r->status, 'yield_quantity' => (string) $r->yield_quantity, 'notes' => $r->notes,
+            'name' => $r->name, 'version' => (int) $r->version, 'status' => $r->status, 'yield_quantity' => (string) $r->yield_quantity, 'notes' => $r->notes, 'output_item_id' => $r->output_item_id ?? null,
             'activated_at' => $r->activated_at, 'created_at' => $r->created_at, 'updated_at' => $r->updated_at];
         if ($lines) {
             $out['lines'] = InventoryService::db()->table('recipe_lines as l')->leftJoin('inventory_items as i', 'i.id', '=', 'l.inventory_item_id')

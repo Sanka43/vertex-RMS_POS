@@ -99,9 +99,34 @@ class RecipeService
                     $totals[$l->inventory_item_id] = ($totals[$l->inventory_item_id] ?? BigDecimal::zero())->plus($gross);
                 }
             } elseif ($sub = self::db()->table('recipes')->where('family_id', $l->sub_family_id)->where('status', 'active')->first()) {
-                $this->expand($sub, $gross, $totals, $depth + 1);
+                if ($sub->output_item_id) { // produced into stock (slice d): use the prepared item, not its raw inputs
+                    $totals[$sub->output_item_id] = ($totals[$sub->output_item_id] ?? BigDecimal::zero())->plus($gross);
+                } else {
+                    $this->expand($sub, $gross, $totals, $depth + 1);
+                }
             }
         }
+    }
+
+    /**
+     * Base-unit inputs to make $portions of a recipe (production, slice d): same expansion as a sale, rounded scale 3.
+     *
+     * @return array<string, BigDecimal>
+     */
+    public function usageForRecipe(object $recipe, BigDecimal $portions): array
+    {
+        $totals = [];
+        $this->expand($recipe, $portions, $totals, 0);
+        $out = [];
+        foreach ($totals as $id => $q) {
+            $q = $q->toScale(InventoryService::SCALE, RoundingMode::HalfUp);
+            if ($q->isPositive()) {
+                $out[$id] = $q;
+            }
+        }
+        ksort($out);
+
+        return $out;
     }
 
     /** Quantity before preparation loss: base × 100 / (100 − loss%). */
@@ -135,6 +160,8 @@ class RecipeService
             'menu_item_id' => $target['menu_item_id'] ?? null, 'item_variant_id' => $target['item_variant_id'] ?? null, 'name' => $data['name'] ?? $target['name'] ?? null,
             'version' => $version, 'status' => 'draft', 'yield_quantity' => (string) InventoryService::qty($data['yield_quantity'] ?? 1),
             'notes' => $data['notes'] ?? null, 'created_by' => $userId, 'created_at' => now(), 'updated_at' => now(),
+            'output_item_id' => ($target['kind'] ?? 'menu') === 'prep' ? $this->outputItem($businessId, array_key_exists('output_item_id', $data)
+                ? $data['output_item_id'] : self::db()->table('recipes')->where('family_id', $familyId)->orderByDesc('version')->value('output_item_id')) : null,
         ]);
         $this->writeLines($businessId, $id, $familyId, $data['lines']);
         $recipe = self::db()->table('recipes')->find($id);
@@ -152,6 +179,9 @@ class RecipeService
             'name' => $recipe->kind === 'prep' ? ($data['name'] ?? null) : null], fn ($v) => $v !== null);
         if (array_key_exists('notes', $data)) {
             $set['notes'] = $data['notes'];
+        }
+        if ($recipe->kind === 'prep' && array_key_exists('output_item_id', $data)) {
+            $set['output_item_id'] = $this->outputItem($recipe->business_id, $data['output_item_id']);
         }
         self::db()->table('recipes')->where('id', $recipe->id)->update($set + ['updated_at' => now()]);
         if (array_key_exists('lines', $data)) {
@@ -186,6 +216,19 @@ class RecipeService
         }
         self::db()->table('recipes')->where('id', $recipe->id)->update(['status' => 'archived', 'updated_at' => now()]);
         Audit::record('recipe.archived', Recipe::query()->findOrFail($recipe->id), ['status' => $recipe->status], ['recipe_id' => $recipe->id, 'status' => 'archived'], $branchId);
+    }
+
+    /** A prep recipe's output stock item (slice d), or null. */
+    private function outputItem(string $businessId, ?string $id): ?string
+    {
+        if ($id === null) {
+            return null;
+        }
+        if (! InventoryItem::query()->where('business_id', $businessId)->whereKey($id)->exists()) {
+            throw new RuleViolation('item_not_found', 'The output stock item is not in this business.', 422);
+        }
+
+        return $id;
     }
 
     private function writeLines(string $businessId, string $recipeId, string $familyId, array $lines): void
@@ -237,7 +280,7 @@ class RecipeService
     }
 
     /**
-     * Food cost of one portion (decision 5: standard_cost until slice d), plus price and gross margin for menu recipes in $branch.
+     * Food cost of one portion at the branch's average cost (decision 5; standard_cost where no stock-in yet), plus price and gross margin for menu recipes in $branch.
      * Lines without a cost are listed in missing_costs and count as 0.
      */
     public function cost(object $recipe, Branch $branch): array
@@ -249,10 +292,11 @@ class RecipeService
             ->leftJoin('units_of_measure as u', 'u.id', '=', 'r.unit_id')->where('r.recipe_id', $recipe->id)->orderBy('r.sort_order')
             ->get(['r.id', 'r.inventory_item_id', 'r.sub_family_id', 'r.quantity', 'r.base_quantity', 'r.loss_percent', 'u.abbreviation as unit',
                 'i.name', 'i.standard_cost']);
+        $costs = InventoryService::branchCosts($branch->id, $rows->pluck('inventory_item_id')->filter()->all());
         foreach ($rows as $r) {
             $gross = self::gross($r->base_quantity, $r->loss_percent);
             if ($r->inventory_item_id) {
-                $unit = $r->standard_cost === null ? null : BigDecimal::of((string) $r->standard_cost);
+                $unit = $costs[$r->inventory_item_id] ?? null;
                 $name = $r->name;
                 if ($unit === null) {
                     $missing[] = $r->name;

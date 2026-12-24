@@ -23,7 +23,7 @@ export type PurchaseOrder = {
 export type GoodsReceipt = {
   id: string; purchase_order_id: string; po_number: string | null; supplier_id: string; supplier_name: string; receipt_number: string; received_date: string
   supplier_reference: string | null; note: string | null; total: string; created_at: string
-  items?: { id: string; purchase_order_item_id: string; inventory_item_id: string; name: string; quantity: string; unit_id: string; unit: string; base_quantity: string; unit_cost: string; line_total: string }[]
+  items?: { id: string; purchase_order_item_id: string; inventory_item_id: string; name: string; quantity: string; unit_id: string; unit: string; base_quantity: string; unit_cost: string; line_total: string; batch_number?: string | null; expiry_date?: string | null }[]
 }
 export type InvoiceStatus = 'unpaid' | 'partially_paid' | 'paid' | 'cancelled'
 export type SupplierInvoice = {
@@ -65,8 +65,9 @@ export function useSuppliers(branchId: string, status?: 'active') {
   return useLoad(useCallback(() => (branchId ? api<Supplier[]>('/suppliers', { query: { branch_id: branchId, status } }) : Promise.resolve([])), [branchId, status]))
 }
 
-export function useActiveItems(branchId: string) {
-  return useLoad(useCallback(() => (branchId ? api<StockItem[]>('/inventory/items', { query: { branch_id: branchId, status: 'active' } }) : Promise.resolve([])), [branchId]))
+/** Active stock items; on_hand is for `locationId` when given, else the branch's default store. */
+export function useActiveItems(branchId: string, locationId = '') {
+  return useLoad(useCallback(() => (branchId ? api<StockItem[]>('/inventory/items', { query: { branch_id: branchId, status: 'active', ...(locationId ? { location_id: locationId } : {}) } }) : Promise.resolve([])), [branchId, locationId]))
 }
 
 export const isMoney = (v: string) => /^\d+(\.\d{1,2})?$/.test(v.trim())

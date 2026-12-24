@@ -107,7 +107,7 @@ class StockCountService
         $lines = $count->lines()->whereNotNull('variance')->get();
         $items = InventoryItem::query()->whereIn('id', $lines->pluck('inventory_item_id'))->get()->keyBy('id');
         foreach ($lines as $l) {
-            $sum = $sum->plus(BigDecimal::of((string) $l->variance)->multipliedBy(InventoryService::unitCost($items[$l->inventory_item_id]))->abs());
+            $sum = $sum->plus(BigDecimal::of((string) $l->variance)->multipliedBy(InventoryService::unitCost($items[$l->inventory_item_id], $count->location_id))->abs());
         }
 
         return $sum->toScale(2, RoundingMode::HalfUp);

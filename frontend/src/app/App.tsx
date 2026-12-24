@@ -39,6 +39,9 @@ const PurchaseOrderPage = lazy(() => import('../features/inventory/PurchaseOrder
 const GoodsReceiptsPage = lazy(() => import('../features/inventory/GoodsReceiptsPage'))
 const SupplierInvoicesPage = lazy(() => import('../features/inventory/SupplierInvoicesPage'))
 const SupplierReturnsPage = lazy(() => import('../features/inventory/SupplierReturnsPage'))
+const TransfersPage = lazy(() => import('../features/inventory/TransfersPage'))
+const ProductionPage = lazy(() => import('../features/inventory/ProductionPage'))
+const StockReportsPage = lazy(() => import('../features/inventory/StockReportsPage'))
 const KitchenWastage = lazy(() => import('../features/inventory/KitchenWastage'))
 const ConflictsPage = lazy(() => import('../features/admin/ConflictsPage'))
 const CloseShiftPage = lazy(() => import('../features/pos/shift/CloseShiftPage'))
@@ -100,6 +103,9 @@ export default function App() {
             <Route path="purchasing/receipts" element={<Guard permission="purchasing.view"><InventoryGate><GoodsReceiptsPage /></InventoryGate></Guard>} />
             <Route path="purchasing/invoices" element={<Guard permission="purchasing.view"><InventoryGate><SupplierInvoicesPage /></InventoryGate></Guard>} />
             <Route path="purchasing/returns" element={<Guard permission="purchasing.view"><InventoryGate><SupplierReturnsPage /></InventoryGate></Guard>} />
+            <Route path="inventory/transfers" element={<Guard permission="inventory.view"><InventoryGate><TransfersPage /></InventoryGate></Guard>} />
+            <Route path="inventory/production" element={<Guard permission="inventory.view"><InventoryGate><ProductionPage /></InventoryGate></Guard>} />
+            <Route path="inventory/reports" element={<Guard permission="inventory.view"><InventoryGate><StockReportsPage /></InventoryGate></Guard>} />
             <Route path="inventory/reorder" element={<Guard permission="inventory.view"><InventoryGate><ReorderPage /></InventoryGate></Guard>} />
             <Route path="sync-conflicts" element={<Guard permission="sync.conflicts.manage"><ConflictsPage /></Guard>} />
             <Route path="cash-drawers" element={<Guard permission="branches.manage"><CashDrawersPage /></Guard>} />

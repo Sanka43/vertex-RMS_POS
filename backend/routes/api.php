@@ -16,6 +16,7 @@ use App\Modules\Customers\CustomerController;
 use App\Modules\Inventory\InventoryController;
 use App\Modules\Inventory\PurchasingController;
 use App\Modules\Inventory\RecipeController;
+use App\Modules\Inventory\StockFlowController;
 use App\Modules\Inventory\StockOpsController;
 use App\Modules\Kitchen\StationController;
 use App\Modules\Kitchen\TicketController;
@@ -328,6 +329,20 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
             Route::post('/branches/{branch}/supplier-invoices/{invoice}/cancel', [$p, 'cancelInvoice'])->middleware('permission:purchasing.manage')->whereUuid([$b, 'invoice']);
             Route::get('/branches/{branch}/supplier-returns', [$p, 'returns'])->middleware('permission:purchasing.view')->whereUuid($b);
             Route::post('/branches/{branch}/supplier-returns', [$p, 'storeReturn'])->middleware('permission:purchasing.receive')->whereUuid($b);
+
+            // M11d inventory+ (docs/m11-spec.md decision 5, slice d): transfers, production, expiry, usage variance, movement report.
+            $f = StockFlowController::class;
+            Route::get('/branches/{branch}/stock/transfers', [$f, 'transfers'])->middleware('permission:inventory.view')->whereUuid($b);
+            Route::post('/branches/{branch}/stock/transfers', [$f, 'storeTransfer'])->middleware('permission:inventory.transfer')->whereUuid($b);
+            Route::get('/branches/{branch}/stock/transfers/{transfer}', [$f, 'showTransfer'])->middleware('permission:inventory.view')->whereUuid([$b, 'transfer']);
+            Route::post('/branches/{branch}/stock/transfers/{transfer}/receive', [$f, 'receiveTransfer'])->middleware('permission:inventory.transfer')->whereUuid([$b, 'transfer']);
+            Route::post('/branches/{branch}/stock/transfers/{transfer}/cancel', [$f, 'cancelTransfer'])->middleware('permission:inventory.transfer')->whereUuid([$b, 'transfer']);
+            Route::get('/branches/{branch}/stock/production', [$f, 'production'])->middleware('permission:inventory.view')->whereUuid($b);
+            Route::post('/branches/{branch}/stock/production', [$f, 'storeProduction'])->middleware('permission:inventory.production')->whereUuid($b);
+            Route::get('/branches/{branch}/stock/production/{record}', [$f, 'showProduction'])->middleware('permission:inventory.view')->whereUuid([$b, 'record']);
+            Route::get('/branches/{branch}/stock/expiring', [$f, 'expiring'])->middleware('permission:inventory.view')->whereUuid($b);
+            Route::get('/branches/{branch}/stock/usage-variance', [$f, 'usageVariance'])->middleware('permission:inventory.view')->whereUuid($b);
+            Route::get('/branches/{branch}/stock/movement-report', [$f, 'movementReport'])->middleware('permission:inventory.view')->whereUuid($b);
         });
 
         // M10b QR table ordering, staff side (docs/m10b-ui.md §6). Branch scope is checked in QrController.

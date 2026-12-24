@@ -131,7 +131,7 @@ function CancelPo({ branchId, orderId, onClose, onDone }: { branchId: string; or
 /** Receive against the PO in base units; a partial receipt leaves the rest open. Sends an Idempotency-Key. */
 function ReceiveModal({ branchId, order, onClose, onDone }: { branchId: string; order: PurchaseOrder; onClose: () => void; onDone: (g: GoodsReceipt) => void }) {
   const open = (order.items ?? []).filter((l) => Number(l.remaining_base_quantity) > 0)
-  const [lines, setLines] = useState(() => open.map((l) => ({ id: l.id, quantity: String(Number(l.remaining_base_quantity)), unit_cost: '' })))
+  const [lines, setLines] = useState(() => open.map((l) => ({ id: l.id, quantity: String(Number(l.remaining_base_quantity)), unit_cost: '', batch_number: '', expiry_date: '' })))
   const [date, setDate] = useState(today())
   const [ref, setRef] = useState('')
   const [note, setNote] = useState('')
@@ -147,7 +147,8 @@ function ReceiveModal({ branchId, order, onClose, onDone }: { branchId: string; 
       g = await api<GoodsReceipt>(`/branches/${branchId}/purchase-orders/${order.id}/receipts`, {
         method: 'POST', headers: { 'Idempotency-Key': key },
         body: { received_date: date, supplier_reference: ref.trim() || null, note: note.trim() || null,
-          items: send.map((l) => ({ purchase_order_item_id: l.id, quantity: l.quantity.trim(), ...(l.unit_cost.trim() ? { unit_cost: l.unit_cost.trim() } : {}) })) },
+          items: send.map((l) => ({ purchase_order_item_id: l.id, quantity: l.quantity.trim(), ...(l.unit_cost.trim() ? { unit_cost: l.unit_cost.trim() } : {}),
+            batch_number: l.batch_number.trim() || null, expiry_date: l.expiry_date || null })) },
       })
     })
     if (ok && g) onDone(g)
@@ -158,7 +159,7 @@ function ReceiveModal({ branchId, order, onClose, onDone }: { branchId: string; 
         <FormError error={error} />
         <p className="text-sm text-slate-600">Enter what arrived, in the order’s unit. Leave a line at 0 if it didn’t come; the rest stays open for a later delivery. Leave cost empty to use the order cost.</p>
         <table className="w-full text-left text-sm">
-          <thead className="text-slate-600"><tr><th className="p-2">Item</th><th className="p-2 text-right">Still to come</th><th className="p-2 w-28">Received</th><th className="p-2 w-36">Cost per base unit</th></tr></thead>
+          <thead className="text-slate-600"><tr><th className="p-2">Item</th><th className="p-2 text-right">Still to come</th><th className="p-2 w-28">Received</th><th className="p-2 w-36">Cost per base unit</th><th className="p-2 w-32">Batch no.</th><th className="p-2 w-40">Expiry</th></tr></thead>
           <tbody>
             {open.map((l, i) => (
               <tr key={l.id} className="border-t border-slate-100">
@@ -166,6 +167,8 @@ function ReceiveModal({ branchId, order, onClose, onDone }: { branchId: string; 
                 <td className="p-2 text-right tabular-nums">{qty(l.remaining_base_quantity)} {l.base_unit}</td>
                 <td className="p-2"><Input aria-label={`Received ${l.name}`} inputMode="decimal" value={lines[i].quantity} onChange={(e) => edit(i, { quantity: e.target.value })} /></td>
                 <td className="p-2"><Input aria-label={`Cost ${l.name}`} inputMode="decimal" value={lines[i].unit_cost} onChange={(e) => edit(i, { unit_cost: e.target.value })} placeholder="Order cost" /></td>
+                <td className="p-2"><Input aria-label={`Batch number ${l.name}`} value={lines[i].batch_number} onChange={(e) => edit(i, { batch_number: e.target.value })} maxLength={40} placeholder="Optional" /></td>
+                <td className="p-2"><Input aria-label={`Expiry date ${l.name}`} type="date" value={lines[i].expiry_date} onChange={(e) => edit(i, { expiry_date: e.target.value })} /></td>
               </tr>
             ))}
           </tbody>
@@ -191,8 +194,8 @@ export function ReceiptModal({ branchId, receiptId, onClose }: { branchId: strin
           <p>{g.data.supplier_name} · PO {g.data.po_number ?? '—'} · received {g.data.received_date}{g.data.supplier_reference && ` · delivery note ${g.data.supplier_reference}`}</p>
           <p className="text-xs text-slate-500">Recorded {formatDateTime(g.data.created_at)}{g.data.note && ` · ${g.data.note}`}</p>
           <table className="w-full text-left">
-            <thead className="text-slate-600"><tr><th className="p-2">Item</th><th className="p-2 text-right">Quantity</th><th className="p-2 text-right">Unit cost</th><th className="p-2 text-right">Line</th></tr></thead>
-            <tbody>{g.data.items?.map((l) => <tr key={l.id} className="border-t border-slate-100"><td className="p-2">{l.name}</td><td className="p-2 text-right tabular-nums">{qty(l.quantity)} {l.unit}</td><td className="p-2 text-right tabular-nums">{formatRs(l.unit_cost)}</td><td className="p-2 text-right tabular-nums">{formatRs(l.line_total)}</td></tr>)}</tbody>
+            <thead className="text-slate-600"><tr><th className="p-2">Item</th><th className="p-2">Batch</th><th className="p-2">Expiry</th><th className="p-2 text-right">Quantity</th><th className="p-2 text-right">Unit cost</th><th className="p-2 text-right">Line</th></tr></thead>
+            <tbody>{g.data.items?.map((l) => <tr key={l.id} className="border-t border-slate-100"><td className="p-2">{l.name}</td><td className="p-2">{l.batch_number ?? '—'}</td><td className="p-2">{l.expiry_date?.slice(0, 10) ?? '—'}</td><td className="p-2 text-right tabular-nums">{qty(l.quantity)} {l.unit}</td><td className="p-2 text-right tabular-nums">{formatRs(l.unit_cost)}</td><td className="p-2 text-right tabular-nums">{formatRs(l.line_total)}</td></tr>)}</tbody>
           </table>
           <p className="text-right font-semibold tabular-nums">Total {formatRs(g.data.total)}</p>
         </div>

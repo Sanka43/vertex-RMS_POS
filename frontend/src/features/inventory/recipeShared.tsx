@@ -28,7 +28,9 @@ export function RecipeEditor({ recipeId, branchId, canEdit, onChanged }: { recip
 function EditorForm({ recipe, branchId, canEdit, onChanged }: { recipe: Recipe; branchId: string; canEdit: boolean; onChanged: () => void }) {
   const editable = canEdit && recipe.status === 'draft'
   const units = useUnits(editable ? branchId : '')
-  const stock = useLoad(useCallback(() => (editable ? api<StockItem[]>('/inventory/items', { query: { branch_id: branchId, status: 'active' } }) : Promise.resolve([])), [editable, branchId]))
+  const isPrep = recipe.kind === 'prep'
+  const stock = useLoad(useCallback(() => (editable || isPrep ? api<StockItem[]>('/inventory/items', { query: { branch_id: branchId, status: editable ? 'active' : undefined } }) : Promise.resolve([])), [editable, isPrep, branchId]))
+  const [outputId, setOutputId] = useState(recipe.output_item_id ?? '')
   const preps = useLoad(useCallback(() => (editable ? api<Recipe[]>('/recipes', { query: { branch_id: branchId } }) : Promise.resolve([])), [editable, branchId]))
   const [lines, setLines] = useState<DraftLine[]>((recipe.lines ?? []).map(toDraft))
   const [yieldQty, setYield] = useState(String(Number(recipe.yield_quantity)))
@@ -49,7 +51,7 @@ function EditorForm({ recipe, branchId, canEdit, onChanged }: { recipe: Recipe; 
     if (lines.some((l) => !isQty(l.quantity) || Number(l.quantity) <= 0)) { setError('Each quantity must be more than 0, with up to 3 decimal places.'); return false }
     if (lines.some((l) => !/^\d+(\.\d{1,2})?$/.test(l.loss_percent.trim() || '0') || Number(l.loss_percent) >= 100)) { setError('Loss % must be from 0 to below 100.'); return false }
     const body = {
-      branch_id: branchId, yield_quantity: yieldQty.trim(), notes: notes.trim() || null,
+      branch_id: branchId, yield_quantity: yieldQty.trim(), notes: notes.trim() || null, ...(isPrep ? { output_item_id: outputId || null } : {}),
       lines: lines.map((l) => ({ inventory_item_id: l.source === 'item' ? l.ref : null, sub_family_id: l.source === 'sub' ? l.ref : null,
         quantity: l.quantity.trim(), unit_id: l.source === 'item' && l.unit_id ? l.unit_id : null, loss_percent: l.loss_percent.trim() || '0', note: l.note.trim() || null })),
     }
@@ -76,6 +78,15 @@ function EditorForm({ recipe, branchId, canEdit, onChanged }: { recipe: Recipe; 
         <Field label="Notes">{editable ? <Textarea rows={2} maxLength={2000} value={notes} onChange={(e) => { setDirty(true); setNotes(e.target.value) }} /> : <p className="py-2 text-sm text-slate-700">{recipe.notes || '—'}</p>}</Field>
       </div>
 
+      {isPrep && (
+        <div className="sm:w-96">
+          <Field label="Output stock item (for production)">{editable
+            ? <Select value={outputId} onChange={(e) => { setDirty(true); setOutputId(e.target.value) }}><option value="">None: use the raw ingredients</option>
+              {(stock.data ?? []).map((i) => <option key={i.id} value={i.id}>{i.name} ({i.unit})</option>)}</Select>
+            : <p className="py-2 text-sm text-slate-700">{(stock.data ?? []).find((i) => i.id === recipe.output_item_id)?.name ?? (recipe.output_item_id ? 'Stock item' : 'None')}</p>}</Field>
+          <p className="text-xs text-slate-500">With an output item, you can record production of this recipe, and dishes using it deduct the prepared item instead of its ingredients.</p>
+        </div>
+      )}
       <div className="overflow-x-auto rounded-lg border border-slate-200">
         <table className="w-full text-left text-sm">
           <thead className="bg-slate-50 text-slate-600">

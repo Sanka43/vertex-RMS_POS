@@ -9,6 +9,7 @@ export type StockItem = {
   id: string; item_code: string; name: string; category_id: string | null; base_unit_id: string; unit: string | null
   status: 'active' | 'inactive'; minimum_stock: string; on_hand: string; reorder_level: string; reorder_quantity: string | null; is_low: boolean
   /** M11a */ item_type?: ItemType; standard_cost?: string | null; location_id?: string
+  /** M11d: weighted average cost per base unit in the listed store */ avg_unit_cost?: string | null
 }
 export type ItemType = 'ingredient' | 'raw_material' | 'packaging' | 'finished_product'
 export const ITEM_TYPES: Record<ItemType, string> = { ingredient: 'Ingredient', raw_material: 'Raw material', packaging: 'Packaging', finished_product: 'Finished product' }

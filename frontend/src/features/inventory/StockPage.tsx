@@ -3,7 +3,7 @@ import { usePurchasingCan } from './purchasingShared'
 import { useCallback, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { api, apiPage } from '../../shared/api'
-import { formatDateTime } from '../../shared/format'
+import { formatDateTime, formatRs } from '../../shared/format'
 import { useLoad, useSubmit } from '../../shared/hooks'
 import { Badge, Button, Field, FormError, Input, Modal, PageHeader, Select, Status } from '../../shared/ui'
 import {
@@ -58,7 +58,7 @@ export default function StockPage({ lowOnly = false }: { lowOnly?: boolean }) {
         <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-slate-600">
-              <tr><th className="p-3">Item</th><th className="p-3">Code</th><th className="p-3 text-right">On hand</th><th className="p-3 text-right">Low at</th><th className="p-3">Status</th><th className="p-3"><span className="sr-only">Actions</span></th></tr>
+              <tr><th className="p-3">Item</th><th className="p-3">Code</th><th className="p-3 text-right">On hand</th><th className="p-3 text-right">Avg cost</th><th className="p-3 text-right">Low at</th><th className="p-3">Status</th><th className="p-3"><span className="sr-only">Actions</span></th></tr>
             </thead>
             <tbody>
               {rows.map((i) => (
@@ -66,6 +66,7 @@ export default function StockPage({ lowOnly = false }: { lowOnly?: boolean }) {
                   <td className="p-3 font-medium">{i.name}{i.item_type && <span className="block text-xs font-normal text-slate-500">{ITEM_TYPES[i.item_type]}</span>}</td>
                   <td className="p-3 text-slate-600">{i.item_code}</td>
                   <td className={`p-3 text-right tabular-nums ${Number(i.on_hand) < 0 ? 'text-red-700' : ''}`}>{qty(i.on_hand)} <span className="text-slate-500">{i.unit}</span></td>
+                  <td className="p-3 text-right tabular-nums">{i.avg_unit_cost != null ? formatRs(i.avg_unit_cost) : i.standard_cost != null ? <span title="No average yet: standard cost">{formatRs(i.standard_cost)}<span className="block text-xs text-slate-500">standard</span></span> : '—'}</td>
                   <td className="p-3 text-right tabular-nums">{qty(i.reorder_level)}</td>
                   <td className="p-3 space-x-1">
                     {i.is_low && <Badge tone="amber">Low</Badge>}

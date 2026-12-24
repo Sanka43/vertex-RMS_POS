@@ -171,14 +171,33 @@ class InventoryService
         return self::qty($row->quantity_on_hand);
     }
 
+    /** Movement types that bring stock in at a known cost and so move the store's weighted average (decision 5). */
+    public const COSTED_IN = ['purchase', 'transfer_in', 'production'];
+
+    /**
+     * Write one ledger row and move the balance. Every movement records a base unit cost: $unitCost when given, else the
+     * store's current average (else standard_cost). A positive COSTED_IN movement with a cost re-averages the store:
+     * avg = (max(on_hand, 0) × prior + qty × cost) / (max(on_hand, 0) + qty), prior = store average else standard_cost;
+     * with nothing on hand or no prior, avg = cost.
+     */
     public function move(string $businessId, string $branchId, string $locationId, string $itemId, BigDecimal $qty, string $type, string $refType, string $refId,
-        ?string $reason, string $userId, ?BigDecimal $before = null): void
+        ?string $reason, string $userId, ?BigDecimal $before = null, ?BigDecimal $unitCost = null): void
     {
         $before ??= $this->lockBalance($businessId, $branchId, $locationId, $itemId);
+        // Prior average: the store's, else standard_cost (stock already on hand before any costed stock-in).
+        $avg = self::db()->table('stock_balances')->where('inventory_item_id', $itemId)->where('location_id', $locationId)->value('avg_unit_cost')
+            ?? self::db()->table('inventory_items')->where('id', $itemId)->value('standard_cost');
+        $cost = ($unitCost ?? BigDecimal::of((string) ($avg ?? '0')))->toScale(4, RoundingMode::HalfUp);
         StockMovement::create(['business_id' => $businessId, 'inventory_item_id' => $itemId, 'branch_id' => $branchId, 'location_id' => $locationId,
-            'movement_type' => $type, 'quantity' => (string) $qty, 'reference_type' => $refType, 'reference_id' => $refId, 'reason' => $reason, 'created_by' => $userId]);
-        self::db()->table('stock_balances')->where('inventory_item_id', $itemId)->where('location_id', $locationId)
-            ->update(['quantity_on_hand' => (string) $before->plus($qty), 'updated_at' => now()]);
+            'movement_type' => $type, 'quantity' => (string) $qty, 'reference_type' => $refType, 'reference_id' => $refId, 'reason' => $reason, 'created_by' => $userId,
+            'unit_cost' => (string) $cost]);
+        $set = ['quantity_on_hand' => (string) $before->plus($qty), 'updated_at' => now()];
+        if ($unitCost !== null && $qty->isPositive() && in_array($type, self::COSTED_IN, true)) {
+            $held = $before->isPositive() ? $before : BigDecimal::zero();
+            $set['avg_unit_cost'] = (string) ($avg === null || $held->isZero() ? $cost
+                : $held->multipliedBy(BigDecimal::of((string) $avg))->plus($qty->multipliedBy($cost))->dividedBy($held->plus($qty), 4, RoundingMode::HalfUp));
+        }
+        self::db()->table('stock_balances')->where('inventory_item_id', $itemId)->where('location_id', $locationId)->update($set);
     }
 
     /** The branch's default store, created on first use for branches added after M11a (decision 2). */
@@ -272,10 +291,41 @@ class InventoryService
         return $record;
     }
 
-    /** Unit cost for count valuation: item standard_cost until slice d brings average cost (decision 5). */
-    public static function unitCost(InventoryItem $item): BigDecimal
+    /** Valuation cost per base unit in one store: its weighted average, else item standard_cost, else 0 (decision 5). */
+    public static function unitCost(InventoryItem $item, ?string $locationId = null): BigDecimal
     {
-        return BigDecimal::of((string) ($item->standard_cost ?? '0'));
+        $avg = $locationId === null ? null
+            : self::db()->table('stock_balances')->where('inventory_item_id', $item->id)->where('location_id', $locationId)->value('avg_unit_cost');
+
+        return BigDecimal::of((string) ($avg ?? $item->standard_cost ?? '0'));
+    }
+
+    /**
+     * Branch cost per base unit for each item: on-hand-weighted average of its stores' averages (stores with stock > 0),
+     * else any store average, else standard_cost; null when none is known. Used by food cost and reports.
+     *
+     * @param  list<string>  $itemIds
+     * @return array<string, ?BigDecimal>
+     */
+    public static function branchCosts(string $branchId, array $itemIds): array
+    {
+        if (! $itemIds) {
+            return [];
+        }
+        $rows = self::db()->table('inventory_items as i')
+            ->leftJoin('stock_balances as b', fn ($j) => $j->on('b.inventory_item_id', '=', 'i.id')->where('b.branch_id', $branchId)->whereNotNull('b.avg_unit_cost'))
+            ->whereIn('i.id', array_values(array_unique($itemIds)))->groupBy('i.id', 'i.standard_cost')
+            ->selectRaw('i.id, i.standard_cost, SUM(CASE WHEN b.quantity_on_hand > 0 THEN b.quantity_on_hand * b.avg_unit_cost END) AS val,
+                SUM(CASE WHEN b.quantity_on_hand > 0 THEN b.quantity_on_hand END) AS qty, MAX(b.avg_unit_cost) AS any_avg')->get();
+        $out = [];
+        foreach ($rows as $r) {
+            $c = $r->qty !== null && BigDecimal::of((string) $r->qty)->isPositive()
+                ? BigDecimal::of((string) $r->val)->dividedBy(BigDecimal::of((string) $r->qty), 4, RoundingMode::HalfUp)
+                : ($r->any_avg ?? $r->standard_cost);
+            $out[$r->id] = $c === null ? null : BigDecimal::of((string) $c)->toScale(4, RoundingMode::HalfUp);
+        }
+
+        return $out;
     }
 
     /** Items with on-hand and low-stock state for one store of a branch (default store when $locationId is null). Threshold = branch reorder_level, else minimum_stock. */
@@ -288,7 +338,7 @@ class InventoryService
             ->leftJoin('inventory_item_branch_settings as s', fn ($j) => $j->on('s.inventory_item_id', '=', 'i.id')->where('s.branch_id', $branch->id))
             ->leftJoin('units_of_measure as u', 'u.id', '=', 'i.base_unit_id')
             ->where('i.business_id', $branch->business_id)
-            ->select('i.*', 'u.abbreviation as unit', 's.reorder_quantity')
+            ->select('i.*', 'u.abbreviation as unit', 's.reorder_quantity', 'b.avg_unit_cost')
             ->selectRaw('COALESCE(b.quantity_on_hand, 0) as on_hand, COALESCE(s.reorder_level, i.minimum_stock) as reorder_level')
             ->selectRaw('('.self::LOW_SQL.') as is_low');
     }

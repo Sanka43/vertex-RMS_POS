@@ -278,7 +278,8 @@ class InventoryController
         return [
             'id' => $r->id, 'item_code' => $r->item_code, 'name' => $r->name, 'category_id' => $r->category_id, 'base_unit_id' => $r->base_unit_id,
             'unit' => $r->unit, 'status' => $r->status, 'minimum_stock' => (string) InventoryService::qty($r->minimum_stock),
-            'on_hand' => (string) InventoryService::qty($r->on_hand), 'reorder_level' => (string) InventoryService::qty($r->reorder_level),
+            'on_hand' => (string) InventoryService::qty($r->on_hand),
+            'avg_unit_cost' => isset($r->avg_unit_cost) ? (string) BigDecimal::of((string) $r->avg_unit_cost)->toScale(4) : null, 'reorder_level' => (string) InventoryService::qty($r->reorder_level),
             'reorder_quantity' => $r->reorder_quantity === null ? null : (string) InventoryService::qty($r->reorder_quantity), 'is_low' => (bool) $r->is_low,
             'item_type' => $r->item_type, 'standard_cost' => $r->standard_cost === null ? null : (string) BigDecimal::of((string) $r->standard_cost)->toScale(4),
         ];

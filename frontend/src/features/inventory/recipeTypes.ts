@@ -11,7 +11,7 @@ export type RecipeLine = {
 }
 export type Recipe = {
   id: string; family_id: string; kind: 'menu' | 'prep'; menu_item_id: string | null; item_variant_id: string | null; name: string | null
-  version: number; status: RecipeStatus; yield_quantity: string; notes: string | null; activated_at: string | null; created_at: string; updated_at?: string; lines?: RecipeLine[]
+  version: number; status: RecipeStatus; yield_quantity: string; notes: string | null; output_item_id?: string | null; activated_at: string | null; created_at: string; updated_at?: string; lines?: RecipeLine[]
 }
 export type PriceRow = { item_variant_id: string; variant_name: string; price: string; gross_profit: string; food_cost_percent: string | null; gross_margin_percent: string | null }
 export type RecipeCost = {
