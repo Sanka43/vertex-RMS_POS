@@ -47,7 +47,7 @@ class InventoryService
         }
     }
 
-    /** Deduct qty × quantity_per_sale for every non-voided line once per order. Returns false when already applied. */
+    /** Deduct recipe or link usage for every non-voided line once per order. Returns false when already applied. */
     public function deductForOrder(Order $order, string $userId): bool
     {
         $inserted = self::db()->table('inventory_sale_applications')->insertOrIgnore([
@@ -57,17 +57,10 @@ class InventoryService
             return false;
         }
 
-        $rows = self::db()->table('order_lines as l')
-            ->join('menu_item_stock_links as k', 'k.menu_item_id', '=', 'l.menu_item_id')
-            ->join('inventory_items as i', 'i.id', '=', 'k.inventory_item_id')
-            ->where('l.order_id', $order->id)->whereNull('l.voided_at')->whereNull('l.deleted_at')->whereNotNull('l.approved_at')->where('i.status', 'active')
-            ->get(['k.inventory_item_id', 'l.quantity', 'k.quantity_per_sale']);
-
-        $totals = [];
-        foreach ($rows as $r) {
-            $q = BigDecimal::of($r->quantity)->multipliedBy(BigDecimal::of($r->quantity_per_sale))->toScale(self::SCALE, RoundingMode::HalfUp);
-            $totals[$r->inventory_item_id] = ($totals[$r->inventory_item_id] ?? BigDecimal::zero())->plus($q);
-        }
+        // Recipe first, else M7 stock links; combo parts deduct their own items (docs/m11-spec.md decision 7, §b).
+        $lines = self::db()->table('order_lines')->where('order_id', $order->id)->whereNull('voided_at')->whereNull('deleted_at')->whereNotNull('approved_at')
+            ->pluck('quantity', 'id')->all();
+        $totals = app(RecipeService::class)->usageForLines($lines);
         ksort($totals); // fixed lock order across concurrent sales
         $locationId = $totals ? self::defaultLocationId($order->business_id, $order->branch_id) : null;
         foreach ($totals as $itemId => $q) {
@@ -92,16 +85,8 @@ class InventoryService
         $soldAt = self::db()->table('stock_movements')->where('reference_type', 'order')->where('reference_id', $refund->order_id)
             ->where('movement_type', 'sale')->pluck('location_id', 'inventory_item_id')->all();
         $sold = array_keys($soldAt);
-        $rows = self::db()->table('order_lines as l')
-            ->join('menu_item_stock_links as k', 'k.menu_item_id', '=', 'l.menu_item_id')
-            ->whereIn('l.id', array_keys($quantities))->whereIn('k.inventory_item_id', $sold)
-            ->get(['l.id', 'k.inventory_item_id', 'k.quantity_per_sale']);
-
-        $totals = [];
-        foreach ($rows as $r) {
-            $q = BigDecimal::of((string) $quantities[$r->id])->multipliedBy(BigDecimal::of($r->quantity_per_sale))->toScale(self::SCALE, RoundingMode::HalfUp);
-            $totals[$r->inventory_item_id] = ($totals[$r->inventory_item_id] ?? BigDecimal::zero())->plus($q);
-        }
+        // Same expansion as the sale (recipes, links, combo parts), only for items the sale deducted.
+        $totals = array_intersect_key(app(RecipeService::class)->usageForLines($quantities), array_flip($sold));
         ksort($totals);
         // Cap at what the sale deducted minus earlier reversals: links may have changed since the sale.
         $refunds = self::db()->table('refunds')->where('order_id', $refund->order_id)->pluck('id')->all();

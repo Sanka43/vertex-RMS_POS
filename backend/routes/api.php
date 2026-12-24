@@ -14,6 +14,7 @@ use App\Modules\Business\BusinessController;
 use App\Modules\Business\TaxProfileController;
 use App\Modules\Customers\CustomerController;
 use App\Modules\Inventory\InventoryController;
+use App\Modules\Inventory\RecipeController;
 use App\Modules\Inventory\StockOpsController;
 use App\Modules\Kitchen\StationController;
 use App\Modules\Kitchen\TicketController;
@@ -287,6 +288,19 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
             Route::post('/branches/{branch}/stock/counts/{count}/post', [StockOpsController::class, 'countPost'])->middleware('permission:inventory.adjust')->whereUuid([$b, 'count']);
             Route::post('/branches/{branch}/stock/counts/{count}/cancel', [StockOpsController::class, 'countCancel'])->middleware('permission:inventory.adjust')->whereUuid([$b, 'count']);
             Route::get('/branches/{branch}/stock/reorder-suggestions', [StockOpsController::class, 'reorder'])->middleware('permission:inventory.view')->whereUuid($b);
+
+            // M11b recipes and food cost (docs/m11-spec.md §b). Business-wide; branch_id names the scope (RecipeController).
+            Route::get('/menu-items/{item}/recipes', [RecipeController::class, 'forMenuItem'])->middleware('permission:inventory.view')->whereUuid('item');
+            Route::post('/menu-items/{item}/recipes', [RecipeController::class, 'storeForMenuItem'])->middleware('permission:inventory.manage')->whereUuid('item');
+            Route::post('/menu-items/{item}/recipes/from-links', [RecipeController::class, 'fromLinks'])->middleware('permission:inventory.manage')->whereUuid('item');
+            Route::get('/recipes', [RecipeController::class, 'index'])->middleware('permission:inventory.view');
+            Route::post('/recipes', [RecipeController::class, 'storePrep'])->middleware('permission:inventory.manage');
+            Route::get('/recipes/{recipe}', [RecipeController::class, 'show'])->middleware('permission:inventory.view')->whereUuid('recipe');
+            Route::put('/recipes/{recipe}', [RecipeController::class, 'update'])->middleware('permission:inventory.manage')->whereUuid('recipe');
+            Route::post('/recipes/{recipe}/activate', [RecipeController::class, 'activate'])->middleware('permission:inventory.manage')->whereUuid('recipe');
+            Route::post('/recipes/{recipe}/archive', [RecipeController::class, 'archive'])->middleware('permission:inventory.manage')->whereUuid('recipe');
+            Route::get('/recipes/{recipe}/cost', [RecipeController::class, 'cost'])->middleware('permission:inventory.view')->whereUuid('recipe');
+            Route::get('/branches/{branch}/food-cost', [RecipeController::class, 'foodCost'])->middleware('permission:inventory.view')->whereUuid($b);
         });
 
         // M10b QR table ordering, staff side (docs/m10b-ui.md §6). Branch scope is checked in QrController.

@@ -9,6 +9,7 @@ import ReadOnlyNote from './ReadOnlyNote'
 import ScheduleEditor from './ScheduleEditor'
 import ComboEditor from './ComboEditor'
 import StockUsagePanel from '../inventory/StockUsagePanel'
+import RecipePanel from '../inventory/RecipePanel'
 import { MENU_BUSINESS_KEY, markMenuForbidden, ruleText, useMenuBusinesses, useMenuForbidden } from './menuShared'
 
 type Details = { name: string; category_id: string; sku: string; description: string; item_type: ItemType; is_kitchen_item: boolean; sort_order: string; prep_minutes: string }
@@ -267,6 +268,7 @@ function ExistingItem({ item, reload }: { item: MenuItem; reload: () => void }) 
       <Card title="Availability schedule">
         <ScheduleEditor itemId={item.id} businessId={item.business_id} canEdit={canEdit} />
       </Card>
+      <RecipePanel menuItemId={item.id} businessId={item.business_id} variants={item.variants} />
       <StockUsagePanel menuItemId={item.id} businessId={item.business_id} />
       <Card title="Tax by branch">
         <p className="text-sm text-slate-600">Taxes are set per branch on the <Link className="underline" to="/admin/branch-menu">Branch menu</Link> page.</p>

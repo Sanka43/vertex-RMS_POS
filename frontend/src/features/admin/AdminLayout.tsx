@@ -26,6 +26,8 @@ const links: NavItem[] = [
   { to: '/admin/inventory', label: 'Stock', permission: 'inventory.view', module: 'inventory' },
   { to: '/admin/inventory/low', label: 'Low stock', permission: 'inventory.view', module: 'inventory', badge: 'low_stock' },
   { to: '/admin/inventory/reorder', label: 'Reorder', permission: 'inventory.view', module: 'inventory' },
+  { to: '/admin/inventory/recipes', label: 'Prep recipes', permission: 'inventory.view', module: 'inventory' },
+  { to: '/admin/inventory/food-cost', label: 'Food cost', permission: 'inventory.view', module: 'inventory' },
   { to: '/admin/inventory/counts', label: 'Stock counts', permission: 'inventory.adjust', module: 'inventory' },
   { to: '/admin/inventory/wastage', label: 'Wastage', permission: 'inventory.wastage', module: 'inventory' },
   { to: '/admin/inventory/stores', label: 'Stores', permission: 'inventory.view', module: 'inventory' },

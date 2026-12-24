@@ -31,6 +31,8 @@ const WastagePage = lazy(() => import('../features/inventory/WastagePage'))
 const CountsPage = lazy(() => import('../features/inventory/CountsPage'))
 const CountPage = lazy(() => import('../features/inventory/CountPage'))
 const ReorderPage = lazy(() => import('../features/inventory/ReorderPage'))
+const PrepRecipesPage = lazy(() => import('../features/inventory/PrepRecipesPage'))
+const FoodCostPage = lazy(() => import('../features/inventory/FoodCostPage'))
 const KitchenWastage = lazy(() => import('../features/inventory/KitchenWastage'))
 const ConflictsPage = lazy(() => import('../features/admin/ConflictsPage'))
 const CloseShiftPage = lazy(() => import('../features/pos/shift/CloseShiftPage'))
@@ -84,6 +86,8 @@ export default function App() {
             <Route path="inventory/wastage" element={<Guard permission="inventory.wastage"><InventoryGate><WastagePage /></InventoryGate></Guard>} />
             <Route path="inventory/counts" element={<Guard permission="inventory.adjust"><InventoryGate><CountsPage /></InventoryGate></Guard>} />
             <Route path="inventory/counts/:countId" element={<Guard permission="inventory.adjust"><InventoryGate><CountPage /></InventoryGate></Guard>} />
+            <Route path="inventory/recipes" element={<Guard permission="inventory.view"><InventoryGate><PrepRecipesPage /></InventoryGate></Guard>} />
+            <Route path="inventory/food-cost" element={<Guard permission="inventory.view"><InventoryGate><FoodCostPage /></InventoryGate></Guard>} />
             <Route path="inventory/reorder" element={<Guard permission="inventory.view"><InventoryGate><ReorderPage /></InventoryGate></Guard>} />
             <Route path="sync-conflicts" element={<Guard permission="sync.conflicts.manage"><ConflictsPage /></Guard>} />
             <Route path="cash-drawers" element={<Guard permission="branches.manage"><CashDrawersPage /></Guard>} />
