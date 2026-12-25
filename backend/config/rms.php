@@ -41,6 +41,12 @@ return [
         'lock_wait_seconds' => (int) env('RMS_BACKUP_LOCK_WAIT_SECONDS', 30),
         'session_wait_seconds' => (int) env('RMS_RESTORE_SESSION_WAIT_SECONDS', 60),
     ],
+    // M12b staff (docs/m12-spec.md section b): timesheet and payroll rules, PIN clock-in lockout.
+    'staff' => [
+        'overtime_multiplier' => env('RMS_STAFF_OVERTIME_MULTIPLIER', '1.5'), // string: used as a decimal, never a float
+        'late_grace_minutes' => (int) env('RMS_STAFF_LATE_GRACE_MINUTES', 5),
+        'pin_max_attempts' => (int) env('RMS_STAFF_PIN_MAX_ATTEMPTS', 5), // wrong PINs per employee code per branch per minute
+    ],
     // Only used by rms:demo (local).
     'demo_password' => env('DEMO_PASSWORD'),
 ];

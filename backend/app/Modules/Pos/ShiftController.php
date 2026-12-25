@@ -6,6 +6,7 @@ use App\Core\Audit\Audit;
 use App\Core\Http\ApiResponse;
 use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
+use App\Modules\Staff\Employee;
 use App\Modules\Users\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -62,6 +63,7 @@ class ShiftController
             try {
                 $shift = PosService::db()->transaction(fn () => Shift::create([
                     'branch_id' => $branch->id, 'cash_drawer_id' => $drawer->id, 'user_id' => $user->id,
+                    'employee_id' => Employee::query()->where('user_id', $user->id)->value('id'),
                     'opened_at' => now(), 'opening_float' => Money::str($data['opening_float']), 'status' => Shift::OPEN,
                 ]));
             } catch (QueryException $e) {

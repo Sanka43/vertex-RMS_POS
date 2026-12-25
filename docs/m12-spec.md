@@ -89,5 +89,32 @@ Consent keeps the M8 column name `marketing_consent` (= decision 1's `marketing_
   `GET /customer-segments/{id}/customers?page` (view) · `GET /customer-segments/{id}/export` CSV, opted-in only (customers.campaigns).
 - Permissions: Manager gets all four new codes; Cashier gets `loyalty.redeem`, `customers.feedback`.
 
-## b–c
-Detailed at slice start (keep this file short). Decisions above bind them.
+## b. Staff
+- Tables: `employees` (1:1 optional `user_id`, `employee_code` unique per business, NIC encrypted, `hourly_rate`, status, hashed PIN),
+  `employee_branches`, `rota_shifts`, `attendance_records` (one open record per employee; manager rows carry `edited_by` + `edit_reason`),
+  `shifts.employee_id` (set at shift open from the user's linked employee). Composite branch FKs throughout.
+- Staff routes live under `module:foundation` (no separate licence module). Performance report under `module:reports`.
+- Clock: employee code + 4–6 digit PIN (shared device, 5 wrong tries per minute → 429), or self as the signed-in user's linked employee.
+  Employee must be active and assigned to the branch. Open records older than 16h show `stale_open`, never auto-closed.
+- Timesheet: each attendance record is matched to the overlapping rota shift. Late = more than `rms.staff.late_grace_minutes` (5) after
+  the start; overtime = worked minus scheduled. Payroll: regular × rate + overtime × rate × `rms.staff.overtime_multiplier` (1.5). Open records are excluded; no tax/EPF.
+- Permissions: `staff.manage`, `staff.pay.view` (Owner only), `rota.manage`, `attendance.clock`, `attendance.manage`.
+  Manager gets all but pay; Cashier and Kitchen get `attendance.clock`.
+
+### b. API
+- `GET /employees?branch_id&status&q` · `POST /employees {employee_code, first_name, last_name?, job_title?, phone?, nic?, hourly_rate?, employment_status?, user_id?, branch_ids[]}`
+  · `GET|PATCH /employees/{id}` · `PUT /employees/{id}/pin {pin: "1234"|null}` (staff.manage at every assigned branch; `hourly_rate` needs staff.pay.view and reads null without it;
+  NIC comes back as `nic_masked`; `has_pin`). Errors: `employee_code_taken`, `user_already_linked` (409), `branch_other_business`.
+- `GET /branches/{b}/rota?from&to&employee_id` · `POST /branches/{b}/rota {employee_id, starts_at, ends_at, role?, published?}` · `PUT|DELETE /branches/{b}/rota/{id}`
+  · `POST /branches/{b}/rota/publish {from, to, published?}` (rota.manage). Errors: `rota_overlap` (409, any branch), `rota_too_long` (>24h).
+- `POST /branches/{b}/attendance/clock {action: in|out, employee_code?, pin?}` (attendance.clock). Errors: `attendance_pin_invalid`, `attendance_pin_locked` (429),
+  `attendance_open` / `attendance_not_open` (409), `employee_not_linked`, `employee_not_active`, `employee_not_at_branch`.
+- `GET /branches/{b}/attendance?from&to&employee_id&open=1` · `POST /branches/{b}/attendance {employee_id, clock_in_at, clock_out_at?, reason}`
+  · `PATCH /branches/{b}/attendance/{id} {clock_in_at?, clock_out_at?, reason}` (attendance.manage; audited). Error: `attendance_overlap` (409).
+- `GET /branches/{b}/timesheet?from&to` (Y-m-d, max 62 days; attendance.manage) → rows with worked/scheduled/late/early_leave/overtime minutes, `stale_open`.
+- `GET /branches/{b}/payroll-export?from&to` CSV (attendance.manage + staff.pay.view).
+- `GET /reports/staff-performance?from&to&branch_ids[]&format=csv` (reports.view): orders, net_sales, avg_bill, discounts, void_lines, refund_count, refunds,
+  cash_variance, hours.
+
+## c
+Detailed at slice start (keep this file short). Decisions above bind it.

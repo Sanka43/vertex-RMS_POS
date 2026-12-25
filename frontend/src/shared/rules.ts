@@ -1,6 +1,19 @@
 import type { ApiError } from './api'
 
 const MESSAGES: Record<string, string> = {
+  employee_code_taken: 'Another employee already uses this code.',
+  user_already_linked: 'That login is already linked to another employee.',
+  branch_other_business: 'A picked branch belongs to another business.',
+  rota_overlap: 'This shift overlaps another shift for the same employee (at any branch).',
+  rota_too_long: 'A shift can be at most 24 hours.',
+  attendance_pin_invalid: 'Wrong employee code or PIN.',
+  attendance_pin_locked: 'Too many wrong PINs. Wait a minute and try again.',
+  attendance_open: 'Already clocked in. Clock out first.',
+  attendance_not_open: 'Not clocked in, so there is nothing to clock out.',
+  employee_not_linked: 'Your login is not linked to an employee. Use your employee code and PIN.',
+  employee_not_active: 'This employee is not active.',
+  employee_not_at_branch: 'This employee is not assigned to this branch.',
+  attendance_overlap: 'This time overlaps another attendance record for the employee.',
   customer_required: 'Attach a customer to the order before redeeming points.',
   loyalty_disabled: 'The loyalty programme is turned off.',
   loyalty_insufficient_points: 'The customer does not have enough points for this.',

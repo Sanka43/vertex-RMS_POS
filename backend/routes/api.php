@@ -45,6 +45,10 @@ use App\Modules\Promotions\PromotionController;
 use App\Modules\Qr\QrController;
 use App\Modules\Reports\DashboardController;
 use App\Modules\Reports\ReportController;
+use App\Modules\Staff\AttendanceController;
+use App\Modules\Staff\EmployeeController;
+use App\Modules\Staff\RotaController;
+use App\Modules\Staff\StaffReportController;
 use App\Modules\Sync\SyncController;
 use App\Modules\Tables\FloorController;
 use App\Modules\Tables\TableController;
@@ -371,6 +375,24 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
             Route::post('/branches/{branch}/orders/{order}/qr-session/close', [QrController::class, 'closeSessions'])->middleware('permission:qr.approve')->whereUuid([$b, 'order']);
         });
 
+        // M12b staff (docs/m12-spec.md §b). Part of foundation (no separate licence module); branch scope checked in the controllers.
+        Route::get('/employees', [EmployeeController::class, 'index'])->middleware('permission:staff.manage');
+        Route::post('/employees', [EmployeeController::class, 'store'])->middleware('permission:staff.manage');
+        Route::get('/employees/{employee}', [EmployeeController::class, 'show'])->middleware('permission:staff.manage')->whereUuid('employee');
+        Route::patch('/employees/{employee}', [EmployeeController::class, 'update'])->middleware('permission:staff.manage')->whereUuid('employee');
+        Route::put('/employees/{employee}/pin', [EmployeeController::class, 'pin'])->middleware('permission:staff.manage')->whereUuid('employee');
+        Route::get('/branches/{branch}/rota', [RotaController::class, 'index'])->middleware('permission:rota.manage')->whereUuid('branch');
+        Route::post('/branches/{branch}/rota', [RotaController::class, 'store'])->middleware('permission:rota.manage')->whereUuid('branch');
+        Route::post('/branches/{branch}/rota/publish', [RotaController::class, 'publish'])->middleware('permission:rota.manage')->whereUuid('branch');
+        Route::put('/branches/{branch}/rota/{shift}', [RotaController::class, 'update'])->middleware('permission:rota.manage')->whereUuid(['branch', 'shift']);
+        Route::delete('/branches/{branch}/rota/{shift}', [RotaController::class, 'destroy'])->middleware('permission:rota.manage')->whereUuid(['branch', 'shift']);
+        Route::post('/branches/{branch}/attendance/clock', [AttendanceController::class, 'clock'])->middleware('permission:attendance.clock')->whereUuid('branch');
+        Route::get('/branches/{branch}/attendance', [AttendanceController::class, 'index'])->middleware('permission:attendance.manage')->whereUuid('branch');
+        Route::post('/branches/{branch}/attendance', [AttendanceController::class, 'store'])->middleware('permission:attendance.manage')->whereUuid('branch');
+        Route::patch('/branches/{branch}/attendance/{record}', [AttendanceController::class, 'update'])->middleware('permission:attendance.manage')->whereUuid(['branch', 'record']);
+        Route::get('/branches/{branch}/timesheet', [AttendanceController::class, 'timesheet'])->middleware('permission:attendance.manage')->whereUuid('branch');
+        Route::get('/branches/{branch}/payroll-export', [StaffReportController::class, 'payroll'])->middleware(['permission:attendance.manage', 'permission:staff.pay.view'])->whereUuid('branch');
+
         // M8 customers (docs/m8-spec.md). Business is resolved from the caller's grants in CustomerController.
         Route::middleware('module:customers')->group(function () {
             Route::get('/customers', [CustomerController::class, 'index'])->middleware('permission:customers.view');
@@ -408,6 +430,7 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
                     Route::get("/reports/{$path}", [ReportController::class, $method]);
                 }
             });
+            Route::get('/reports/staff-performance', [StaffReportController::class, 'performance'])->middleware('permission:reports.view');
             Route::get('/dashboard', [DashboardController::class, 'show'])->middleware('permission:dashboard.view');
             Route::get('/dashboard/branches', [DashboardController::class, 'branches'])->middleware('permission:dashboard.view');
         });

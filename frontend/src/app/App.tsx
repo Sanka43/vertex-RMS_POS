@@ -53,6 +53,10 @@ const CustomerDetailPage = lazy(() => import('../features/customers/CustomerDeta
 const LoyaltySettingsPage = lazy(() => import('../features/customers/LoyaltySettingsPage'))
 const FeedbackPage = lazy(() => import('../features/customers/FeedbackPage'))
 const SegmentsPage = lazy(() => import('../features/customers/SegmentsPage'))
+const EmployeesPage = lazy(() => import('../features/staff/EmployeesPage'))
+const RotaPage = lazy(() => import('../features/staff/RotaPage'))
+const ClockPage = lazy(() => import('../features/staff/ClockPage'))
+const TimesheetPage = lazy(() => import('../features/staff/TimesheetPage'))
 const ReportsPage = lazy(() => import('../features/reports/ReportsPage'))
 const TableCodesPage = lazy(() => import('../features/admin/TableCodesPage'))
 const PlatformApp = lazy(() => import('../features/platform/PlatformApp'))
@@ -119,6 +123,10 @@ export default function App() {
             <Route path="loyalty" element={<Guard permission="customers.view" module="customers"><LoyaltySettingsPage /></Guard>} />
             <Route path="feedback" element={<Guard permission="customers.feedback" module="customers"><FeedbackPage /></Guard>} />
             <Route path="segments" element={<Guard permission="customers.view" module="customers"><SegmentsPage /></Guard>} />
+            <Route path="employees" element={<Guard permission="staff.manage"><EmployeesPage /></Guard>} />
+            <Route path="rota" element={<Guard permission="rota.manage"><RotaPage /></Guard>} />
+            <Route path="clock" element={<Guard permission="attendance.clock"><ClockPage /></Guard>} />
+            <Route path="timesheets" element={<Guard permission="attendance.manage"><TimesheetPage /></Guard>} />
             <Route path="reports" element={<Guard permission="reports.view" module="reports"><ReportsPage /></Guard>} />
             <Route path="reports/:report" element={<Guard permission="reports.view" module="reports"><ReportsPage /></Guard>} />
           </Route>
@@ -128,6 +136,7 @@ export default function App() {
             <Route path="orders" element={<OrdersPage />} />
             <Route path="orders/:orderId" element={<OrderScreen />} />
             <Route path="offline" element={<OfflineSale />} />
+            <Route path="clock" element={<Guard permission="attendance.clock"><ClockPage /></Guard>} />
             <Route path="history/:orderId" element={<OrderDetailPage />} />
             <Route path="shift/close" element={<Guard permission="pos.shift"><CloseShiftPage /></Guard>} />
             <Route path="shift/:shiftId/report" element={<Guard permission="pos.shift"><CashUpReport /></Guard>} />

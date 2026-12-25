@@ -1,5 +1,5 @@
 /** M8 reports (backend/app/Modules/Reports/ReportController.php). All amounts are decimal strings in LKR. */
-export type ReportKey = 'sales-summary' | 'sales-by-item' | 'sales-by-category' | 'sales-by-hour' | 'payments' | 'tax' | 'voids-refunds' | 'cashiers' | 'stock'
+export type ReportKey = 'sales-summary' | 'sales-by-item' | 'sales-by-category' | 'sales-by-hour' | 'payments' | 'tax' | 'voids-refunds' | 'cashiers' | 'stock' | 'staff-performance'
 export type Row = Record<string, string | number | boolean | null>
 export type ReportData = { rows: Row[]; totals?: Row | Record<string, unknown>; voided?: Row[]; group?: string }
 export type ReportMeta = { definition?: string; timezone?: string; filters?: { from: string; to: string; branch_ids: string[] } }
@@ -13,11 +13,12 @@ export const REPORTS: { key: ReportKey; label: string; module?: string; permissi
   { key: 'tax', label: 'Tax' },
   { key: 'voids-refunds', label: 'Voids & refunds' },
   { key: 'cashiers', label: 'Cashiers' },
+  { key: 'staff-performance', label: 'Staff' },
   { key: 'stock', label: 'Stock', module: 'inventory', permission: 'inventory.view' },
 ]
 
 export const MONEY = new Set(['gross', 'discounts', 'net_sales', 'net', 'service_charge', 'tax_exclusive', 'tax_inclusive', 'total_billed', 'refunds',
-  'net_after_refunds', 'average_bill', 'promotions', 'total', 'amount', 'taxable_amount', 'tax_amount', 'payments_taken', 'payments', 'net_collected'])
+  'net_after_refunds', 'average_bill', 'promotions', 'total', 'amount', 'taxable_amount', 'tax_amount', 'payments_taken', 'payments', 'net_collected', 'avg_bill', 'cash_variance'])
 const HIDDEN = /(^|_)id$|^voided_by$/
 const LABELS: Record<string, string> = {
   branch_name: 'Branch', item_name: 'Item', variant_name: 'Size', category_name: 'Category', void_quantity: 'Voided qty', net_sales: 'Net sales (ex tax)',
