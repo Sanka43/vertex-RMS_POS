@@ -198,15 +198,23 @@ function PettyCash({ branchId }: { branchId: string }) {
   )
 }
 
-function ThresholdForm({ branchId, current }: { branchId: string; current: string | null }) {
-  const [value, setValue] = useState(current ?? '')
+function ThresholdForm({ branchId, current: fromAuth }: { branchId: string; current: string | null }) {
+  /** m13-spec decision 9: read the live value from GET /branches/{id} (finance.close holders see it), keep it in local state after a save. */
+  const live = useLoad(useCallback(() => api<{ expense_approval_threshold?: string | null }>(`/branches/${branchId}`).catch(() => null), [branchId]))
+  const [saved, setSaved] = useState<string | null>(null)
+  const current = saved ?? live.data?.expense_approval_threshold ?? fromAuth
+  const [value, setValue] = useState<string | null>(null)
   const [ok, setOk] = useState<string | null>(null)
   const s = useSubmit()
-  const save = () => s.run(async () => { const r = await api<{ expense_approval_threshold: string }>(`/branches/${branchId}/finance/settings`, { method: 'PUT', body: { expense_approval_threshold: value } }); setOk(`Approval limit set to ${formatRs(r.expense_approval_threshold)}.`) })
+  const save = () => s.run(async () => {
+    const r = await api<{ expense_approval_threshold: string }>(`/branches/${branchId}/finance/settings`, { method: 'PUT', body: { expense_approval_threshold: value ?? current ?? '' } })
+    setSaved(r.expense_approval_threshold); setValue(null); setOk(`Approval limit set to ${formatRs(r.expense_approval_threshold)}.`)
+  })
+  const shown = value ?? current ?? ''
   return (
     <div className="mt-4"><Card title="Approval limit">
-      <p className="mb-2 text-xs text-slate-500">{current === null ? 'Current limit not shown here yet; saving sets a new one. ' : `Current limit ${formatRs(current)}. `}Expenses above this amount wait for a manager unless the person recording them can approve.</p>
-      <div className="flex items-end gap-2"><div className="w-48"><Field label="Limit" error={s.fields.expense_approval_threshold}><MoneyInput value={value} onChange={(e) => setValue(e.target.value)} /></Field></div><Button disabled={s.busy || !value} onClick={() => void save()}>Save</Button></div>
+      <p className="mb-2 text-xs text-slate-500">{current == null ? 'Current limit not available; saving sets a new one. ' : `Current limit ${formatRs(current)}. `}Expenses above this amount wait for a manager unless the person recording them can approve.</p>
+      <div className="flex items-end gap-2"><div className="w-48"><Field label="Limit" error={s.fields.expense_approval_threshold}><MoneyInput value={shown} onChange={(e) => setValue(e.target.value)} /></Field></div><Button disabled={s.busy || !shown} onClick={() => void save()}>Save</Button></div>
       {ok && <p className="mt-2 text-sm text-green-700">{ok}</p>}
       <div className="mt-2"><FormError error={s.error} /></div>
     </Card></div>

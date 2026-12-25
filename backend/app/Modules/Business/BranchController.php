@@ -79,6 +79,7 @@ class BranchController
             'cash_variance_threshold' => ['sometimes', 'numeric', 'min:0', 'max:9999999999.99', 'decimal:0,2'], // M10 H2
             'count_approval_threshold' => ['sometimes', 'numeric', 'min:0', 'max:9999999999.99', 'decimal:0,2'], // M11a
             'po_approval_threshold' => ['sometimes', 'numeric', 'min:0', 'max:9999999999.99', 'decimal:0,2'], // M11c decision 8
+            'reservation_default_minutes' => ['sometimes', 'integer', 'between:15,720'], // M13a decision 1
         ];
     }
 }

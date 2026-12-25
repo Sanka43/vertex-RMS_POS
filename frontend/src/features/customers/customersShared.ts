@@ -10,6 +10,8 @@ export type CustomerDetail = Customer & {
   /** Needs customers.erase for the whole business, not one branch. */
   can_anonymise: boolean
   opt_in_at?: string | null; opt_out_at?: string | null; consent_source?: string | null
+  /** m13-spec §a: last 20, branches with reservations.view. */
+  recent_reservations?: { id: string; starts_at: string; party_size: number; status: string; branch_id: string; branch_name: string }[]
   recent_orders: { id: string; order_number: string; business_date: string; status: string; branch_id: string; branch_name: string; total: string; refunded: string }[]
 }
 

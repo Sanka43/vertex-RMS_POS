@@ -6,6 +6,7 @@ import { Badge, Button, ConfirmModal, Field, FormError, Input, Modal, PageHeader
 import { useAuth } from '../../shared/use-auth'
 import { loadWaiters } from '../pos/posShared'
 import { LayoutEditor } from './FloorLayout'
+import { browserZone, tzTime } from '../../shared/tz'
 
 const STATUSES: { value: TableStatus; label: string; tone: BadgeTone; border: string }[] = [
   { value: 'available', label: 'Available', tone: 'green', border: 'border-l-emerald-500' },
@@ -111,6 +112,7 @@ export default function TablesPage() {
                     <span className="block font-mono text-lg font-semibold">{t.code}</span>
                     <span className="block text-sm text-slate-500">{t.seats} {t.seats === 1 ? 'seat' : 'seats'}{t.assigned_user && ` · ${t.assigned_user.name}`}</span>
                     <span className="mt-2 flex flex-wrap gap-1"><Badge tone={s.tone}>{s.label}</Badge>{t.archived_at && <Badge tone="grey">Archived</Badge>}</span>
+                    {t.next_reservation && <span className="mt-1 block truncate text-xs text-sky-800" title={`Reservation ${t.next_reservation.guest_name}`}>Reserved {tzTime(t.next_reservation.starts_at, branch?.timezone ?? browserZone())} · {t.next_reservation.guest_name}</span>}
                   </>
                 )
                 const cls = `block w-full rounded-lg border border-l-4 border-slate-200 bg-white p-4 text-left ${s.border} ${t.archived_at ? 'opacity-60' : ''}`

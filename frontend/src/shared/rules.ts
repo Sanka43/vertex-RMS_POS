@@ -1,6 +1,11 @@
 import type { ApiError } from './api'
 
 const MESSAGES: Record<string, string> = {
+  reservation_invalid_transition: 'That status change is not allowed for this reservation (no-show only after the start time).',
+  reservation_not_editable: 'Only pending or confirmed reservations can be edited.',
+  reservation_table_conflict: 'That table already has a reservation overlapping this time.',
+  reservation_capacity: 'The party is larger than the seats at that table.',
+  waitlist_invalid_transition: 'That status change is not allowed for this waitlist entry.',
   open_shifts_exist: 'Close every shift of that day first.',
   approval_required: 'This is over the approval limit. A manager must record this drawer payout.',
   expense_drawer_final: 'A drawer payout cannot be voided. Record a cash-in on the shift instead.',

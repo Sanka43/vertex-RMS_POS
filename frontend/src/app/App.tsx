@@ -62,6 +62,8 @@ const ExpensesPage = lazy(() => import('../features/finance/ExpensesPage'))
 const TaxSummaryPage = lazy(() => import('../features/finance/TaxSummaryPage'))
 const JournalPage = lazy(() => import('../features/finance/JournalPage'))
 const ClosePage = lazy(() => import('../features/finance/ClosePage'))
+const ReservationsPage = lazy(() => import('../features/reservations/ReservationsPage'))
+const WaitlistPage = lazy(() => import('../features/reservations/WaitlistPage'))
 const ReportsPage = lazy(() => import('../features/reports/ReportsPage'))
 const TableCodesPage = lazy(() => import('../features/admin/TableCodesPage'))
 const PlatformApp = lazy(() => import('../features/platform/PlatformApp'))
@@ -137,6 +139,8 @@ export default function App() {
             <Route path="finance/tax" element={<Guard permission="finance.view"><TaxSummaryPage /></Guard>} />
             <Route path="finance/journal" element={<Guard permission="finance.export"><JournalPage /></Guard>} />
             <Route path="finance/close" element={<Guard permission="finance.view"><ClosePage /></Guard>} />
+            <Route path="reservations" element={<Guard permission="reservations.view" module="reservations"><ReservationsPage /></Guard>} />
+            <Route path="waitlist" element={<Guard permission="reservations.view" module="reservations"><WaitlistPage /></Guard>} />
             <Route path="reports" element={<Guard permission="reports.view" module="reports"><ReportsPage /></Guard>} />
             <Route path="reports/:report" element={<Guard permission="reports.view" module="reports"><ReportsPage /></Guard>} />
           </Route>

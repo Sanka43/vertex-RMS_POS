@@ -53,6 +53,7 @@ function BranchForm({ branch, onClose, onSaved }: { branch: Branch | null; onClo
     phone: branch?.phone ?? '',
     email: branch?.email ?? '',
     status: branch?.status ?? 'active',
+    reservation_default_minutes: String(branch?.reservation_default_minutes ?? 90),
   })
   const { busy, error, fields, run } = useSubmit()
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value })
@@ -60,7 +61,7 @@ function BranchForm({ branch, onClose, onSaved }: { branch: Branch | null; onClo
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    const body = { ...form, address: form.address || null, phone: form.phone || null, email: form.email || null }
+    const body = { ...form, reservation_default_minutes: branch ? Number(form.reservation_default_minutes) || 90 : undefined, address: form.address || null, phone: form.phone || null, email: form.email || null }
     const ok = await run(() => branch
       ? api(`/branches/${branch.id}`, { method: 'PATCH', body: { ...body, business_id: undefined } })
       : api('/branches', { method: 'POST', body: { ...body, business_id: businessId } }))
@@ -85,6 +86,11 @@ function BranchForm({ branch, onClose, onSaved }: { branch: Branch | null; onClo
           <Field label="Phone" error={fields.phone}><Input type="tel" value={form.phone} onChange={set('phone')} maxLength={30} placeholder="+94 …" /></Field>
           <Field label="Email" error={fields.email}><Input type="email" value={form.email} onChange={set('email')} maxLength={255} /></Field>
         </div>
+        {branch && (
+          <Field label="Default reservation length (minutes)" error={fields.reservation_default_minutes}>
+            <Input type="number" min={15} max={720} step={15} value={form.reservation_default_minutes} onChange={set('reservation_default_minutes')} />
+          </Field>
+        )}
         {branch && (
           <Field label="Status" error={fields.status}>
             <Select value={form.status} onChange={set('status')}><option value="active">Active</option><option value="inactive">Inactive</option></Select>

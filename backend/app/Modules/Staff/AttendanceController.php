@@ -33,8 +33,15 @@ class AttendanceController
             'pin' => ['required_with:employee_code', 'nullable', 'string', 'max:6']]);
 
         $byPin = isset($data['employee_code']);
-        $out = DB::connection('tenant')->transaction(function () use ($data, $branch, $user, $byPin) {
+        $ip = (string) $request->ip();
+        $out = DB::connection('tenant')->transaction(function () use ($data, $branch, $user, $byPin, $ip) {
             if ($byPin) {
+                // M13a decision 7: also limit per device (tenant + branch + IP) so one terminal cannot spray PINs across employee codes.
+                // A correct PIN does not reset this counter, so a known PIN cannot be used to keep guessing others.
+                $device = 'attendance-pin-device:'.$this->tenants->current()?->id.':'.$branch->id.':'.$ip;
+                if (RateLimiter::tooManyAttempts($device, (int) config('rms.staff.pin_device_max_attempts'))) {
+                    throw new RuleViolation('attendance_pin_locked', 'Too many wrong PINs on this device. Try again in 10 minutes.', 429, ['scope' => 'device']);
+                }
                 $key = 'attendance-pin:'.$this->tenants->current()?->id.':'.$branch->id.':'.mb_strtolower($data['employee_code']);
                 // Lock the employee row first so concurrent guesses for one code are serialised behind the attempt check
                 // (the limiter lives in the control-DB cache and commits at once). M12 review M1.
@@ -45,6 +52,7 @@ class AttendanceController
                 $hash = $e?->getRawOriginal('pin_hash');
                 if (! $hash || ! Hash::check((string) $data['pin'], $hash)) {
                     RateLimiter::hit($key, 60);
+                    RateLimiter::hit($device, 600);
                     throw new RuleViolation('attendance_pin_invalid', 'Employee code or PIN is wrong.', 422);
                 }
                 RateLimiter::clear($key);

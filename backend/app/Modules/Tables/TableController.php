@@ -9,6 +9,7 @@ use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
 use App\Modules\Menu\MenuScope;
 use App\Modules\Pos\OrderActions;
+use App\Modules\Reservations\Reservation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -31,7 +32,16 @@ class TableController
             ->orderBy('sort_order')->orderBy('code')
             ->paginate(50);
 
-        return ApiResponse::ok($page->items(), meta: MenuScope::pageMeta($page));
+        // M13a decision 3: the next pending/confirmed reservation within 2h for floor tiles, only to reservation viewers.
+        $next = $this->access->allows($request->user(), 'reservations.view', $branch->business_id, $branch->id)
+            ? Reservation::query()->whereIn('table_id', array_map(fn ($t) => $t->id, $page->items()))->whereIn('status', ['pending', 'confirmed'])
+                ->where('starts_at', '>=', now()->subMinutes(30))->where('starts_at', '<=', now()->addHours(2))
+                ->orderBy('starts_at')->get(['id', 'table_id', 'starts_at', 'guest_name'])->unique('table_id')->keyBy('table_id')
+            : collect();
+        $items = array_map(fn (DiningTable $t) => $t->toArray() + ['next_reservation' => ($r = $next[$t->id] ?? null)
+            ? ['id' => $r->id, 'starts_at' => $r->starts_at->toIso8601String(), 'guest_name' => $r->guest_name] : null], $page->items());
+
+        return ApiResponse::ok($items, meta: MenuScope::pageMeta($page));
     }
 
     public function store(Request $request, Branch $branch): JsonResponse

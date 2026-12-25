@@ -47,6 +47,8 @@ use App\Modules\Promotions\PromotionController;
 use App\Modules\Qr\QrController;
 use App\Modules\Reports\DashboardController;
 use App\Modules\Reports\ReportController;
+use App\Modules\Reservations\ReservationController;
+use App\Modules\Reservations\WaitlistController;
 use App\Modules\Staff\AttendanceController;
 use App\Modules\Staff\EmployeeController;
 use App\Modules\Staff\RotaController;
@@ -375,6 +377,18 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
             Route::post('/branches/{branch}/qr/requests/{serviceRequest}/acknowledge', [QrController::class, 'acknowledge'])->middleware('permission:qr.approve')->whereUuid([$b, 'serviceRequest']);
             Route::post('/branches/{branch}/qr/requests/{serviceRequest}/dismiss', [QrController::class, 'dismiss'])->middleware('permission:qr.approve')->whereUuid([$b, 'serviceRequest']);
             Route::post('/branches/{branch}/orders/{order}/qr-session/close', [QrController::class, 'closeSessions'])->middleware('permission:qr.approve')->whereUuid([$b, 'order']);
+        });
+
+        // M13a reservations and waitlist (docs/m13-spec.md §a). Branch scope checked in the controllers.
+        Route::middleware('module:reservations')->group(function () {
+            Route::get('/branches/{branch}/reservations', [ReservationController::class, 'index'])->middleware('permission:reservations.view')->whereUuid('branch');
+            Route::post('/branches/{branch}/reservations', [ReservationController::class, 'store'])->middleware('permission:reservations.manage')->whereUuid('branch');
+            Route::get('/branches/{branch}/reservations/{reservation}', [ReservationController::class, 'show'])->middleware('permission:reservations.view')->whereUuid(['branch', 'reservation']);
+            Route::patch('/branches/{branch}/reservations/{reservation}', [ReservationController::class, 'update'])->middleware('permission:reservations.manage')->whereUuid(['branch', 'reservation']);
+            Route::post('/branches/{branch}/reservations/{reservation}/status', [ReservationController::class, 'status'])->middleware('permission:reservations.manage')->whereUuid(['branch', 'reservation']);
+            Route::get('/branches/{branch}/waitlist', [WaitlistController::class, 'index'])->middleware('permission:reservations.view')->whereUuid('branch');
+            Route::post('/branches/{branch}/waitlist', [WaitlistController::class, 'store'])->middleware('permission:reservations.manage')->whereUuid('branch');
+            Route::post('/branches/{branch}/waitlist/{entry}/status', [WaitlistController::class, 'status'])->middleware('permission:reservations.manage')->whereUuid(['branch', 'entry']);
         });
 
         // M12b staff (docs/m12-spec.md §b). Part of foundation (no separate licence module); branch scope checked in the controllers.

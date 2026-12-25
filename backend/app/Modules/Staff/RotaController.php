@@ -26,7 +26,8 @@ class RotaController
             ->when($data['employee_id'] ?? null, fn ($q, $id) => $q->where('employee_id', $id))->orderBy('starts_at')->get();
         $names = Employee::query()->whereIn('id', $rows->pluck('employee_id')->unique())->get()->keyBy('id');
 
-        return ApiResponse::ok($rows->map(fn ($s) => self::present($s, $names[$s->employee_id] ?? null))->all());
+        // M13a decision 8: the grid renders in the branch's zone, not the browser's.
+        return ApiResponse::ok($rows->map(fn ($s) => self::present($s, $names[$s->employee_id] ?? null))->all(), meta: ['branch_timezone' => self::timezone($branch)]);
     }
 
     public function store(Request $request, Branch $branch): JsonResponse
@@ -87,9 +88,14 @@ class RotaController
      *
      * @return array{0: CarbonImmutable, 1: CarbonImmutable}
      */
+    private static function timezone(Branch $branch): string
+    {
+        return $branch->timezone ?: config('rms.default_timezone', 'Asia/Colombo');
+    }
+
     private static function range(Branch $branch, string $from, string $to): array
     {
-        $tz = $branch->timezone ?: config('rms.default_timezone', 'Asia/Colombo');
+        $tz = self::timezone($branch);
         $f = CarbonImmutable::parse(substr($from, 0, 10), $tz)->startOfDay();
         $t = CarbonImmutable::parse(substr($to, 0, 10), $tz)->startOfDay()->addDay();
         if ($f->diffInDays($t) > 62) {

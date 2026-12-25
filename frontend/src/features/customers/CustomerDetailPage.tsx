@@ -60,6 +60,18 @@ export default function CustomerDetailPage() {
         </div>
       )}
       {!anonymised && can('customers.feedback') && <FeedbackList customerId={c.id} />}
+      {!!c.recent_reservations?.length && (
+        <Card title="Reservations">
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs text-slate-500"><tr><th className="py-1">When</th><th>Branch</th><th className="text-right">Guests</th><th className="text-right">Status</th></tr></thead>
+            <tbody>
+              {c.recent_reservations.map((r) => (
+                <tr key={r.id} className="border-t border-slate-100"><td className="py-1.5">{formatDateTime(r.starts_at)}</td><td>{r.branch_name}</td><td className="text-right tabular-nums">{r.party_size}</td><td className="text-right">{r.status.replace('_', ' ')}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      )}
       <Card title="Recent orders">
         {c.recent_orders.length === 0 ? <p className="text-sm text-slate-500">No orders yet.</p> : (
           <div className="overflow-x-auto">

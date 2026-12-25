@@ -4,6 +4,8 @@ export type Branch = {
   name: string
   /** m12-spec §c: approval limit for expenses (money string); present once the branch payload carries it. */
   expense_approval_threshold?: string | null
+  /** m13-spec §a decision 1: default reservation length (15–720, default 90). */
+  reservation_default_minutes?: number
   branch_code: string
   address?: string | null
   phone?: string | null
@@ -122,8 +124,8 @@ export type DiningTable = {
   status: TableStatus; sort_order: number; archived_at: string | null
   /** M10c c1: section waiter; new dine-in orders here default to them. */
   assigned_user?: UserRef | null
-  /** M12a: points redeemed on this order; the amount is inside discount_total. */
-  loyalty?: { points: number; amount: string } | null
+  /** m13-spec §a: pending/confirmed reservation from 30 min ago to 2 h ahead; null without reservations.view. */
+  next_reservation?: { id: string; starts_at: string; guest_name: string } | null
 } & Partial<TableLayout>
 
 /** M10c c5: floor plan position in grid units (canvas 0–100), null pos_x = unplaced. */

@@ -1,11 +1,14 @@
 import { useCallback, useMemo, useState } from 'react'
-import { api } from '../../shared/api'
+import { api, apiWithMeta } from '../../shared/api'
 import { useLoad, useSubmit } from '../../shared/hooks'
 import { Badge, Button, ConfirmModal, Field, FormError, Input, Modal, Notice, PageHeader, Select, Status, Toggle } from '../../shared/ui'
 import { useInventoryBranch } from '../inventory/inventoryShared'
-import { addDays, fromLocalInput, mondayOf, time, toLocalInput, ymd, type Employee, type RotaShift } from './staffShared'
+import { addDays, mondayOf, ymd, type Employee, type RotaShift } from './staffShared'
+import { browserZone, tzFromLocalInput, tzTime, tzToLocalInput, tzYmd } from '../../shared/tz'
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+
+const NO_SHIFTS: RotaShift[] = []
 
 /** /admin/rota (m12-spec §b decision 6): week grid per branch, add/edit shifts, publish the week. */
 export default function RotaPage() {
@@ -13,7 +16,11 @@ export default function RotaPage() {
   const [week, setWeek] = useState(() => mondayOf(new Date()))
   const from = ymd(week)
   const to = ymd(addDays(week, 6))
-  const loaded = useLoad(useCallback(() => (branchId ? api<RotaShift[]>(`/branches/${branchId}/rota`, { query: { from, to } }) : Promise.resolve([])), [branchId, from, to]))
+  const res = useLoad(useCallback(() => (branchId ? apiWithMeta<RotaShift[]>(`/branches/${branchId}/rota`, { query: { from, to } }) : Promise.resolve(null)), [branchId, from, to]))
+  const loaded = { ...res, data: res.data?.data ?? (res.data === null ? NO_SHIFTS : undefined) }
+  /** m13-spec decision 8: the grid renders in the branch zone, not the browser's. */
+  const tz = (res.data?.meta.branch_timezone as string | undefined) ?? branches.find((b) => b.id === branchId)?.timezone ?? browserZone()
+  const time = (iso: string) => tzTime(iso, tz)
   const staff = useLoad(useCallback(() => (branchId ? api<Employee[]>('/employees', { query: { branch_id: branchId, status: 'active' } }).catch(() => []) : Promise.resolve([])), [branchId]))
   const [modal, setModal] = useState<null | { shift: RotaShift | null; day: Date; employeeId?: string } | { del: RotaShift }>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -25,12 +32,13 @@ export default function RotaPage() {
     for (const e of staff.data ?? []) byEmp.set(e.id, { name: e.name, days: DAYS.map(() => []) })
     for (const s of loaded.data ?? []) {
       const row = byEmp.get(s.employee_id) ?? { name: s.employee_name ?? 'Employee', days: DAYS.map(() => []) }
-      const idx = Math.floor((new Date(s.starts_at).getTime() - week.getTime()) / 86400000)
+      const day = tzYmd(s.starts_at, tz)
+      const idx = DAYS.findIndex((_, i) => ymd(addDays(week, i)) === day)
       if (idx >= 0 && idx < 7) row.days[idx].push(s)
       byEmp.set(s.employee_id, row)
     }
     return [...byEmp.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name))
-  }, [staff.data, loaded.data, week])
+  }, [staff.data, loaded.data, week, tz])
   const unpublished = (loaded.data ?? []).filter((s) => !s.published).length
 
   async function doPublish(flag: boolean) {
@@ -51,6 +59,7 @@ export default function RotaPage() {
         <Button variant="secondary" onClick={() => setWeek((w) => addDays(w, 7))}>Next →</Button>
         <Button variant="secondary" onClick={() => setWeek(mondayOf(new Date()))}>This week</Button>
       </div>
+      {tz !== browserZone() && <p className="mb-2 text-xs text-slate-500">Times shown in branch time ({tz}).</p>}
       <Status loading={loaded.loading && !loaded.data} error={loaded.error ?? staff.error} onRetry={loaded.reload} />
       {!loaded.loading && rows.length === 0 && <p className="rounded-md border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">No active employees at this branch. Add them on the Employees page.</p>}
       {rows.length > 0 && (
@@ -81,7 +90,7 @@ export default function RotaPage() {
       )}
       <p className="mt-2 text-xs text-slate-500"><Badge tone="blue">Published</Badge> shifts are solid; drafts are dashed.</p>
       {modal && 'day' in modal && (
-        <ShiftForm branchId={branchId} shift={modal.shift} day={modal.day} employeeId={modal.employeeId} employees={staff.data ?? []}
+        <ShiftForm tz={tz} branchId={branchId} shift={modal.shift} day={modal.day} employeeId={modal.employeeId} employees={staff.data ?? []}
           onClose={() => setModal(null)} onDelete={modal.shift ? () => { del.clear(); setModal({ del: modal.shift! }) } : undefined}
           onSaved={() => { setModal(null); setNotice('Shift saved.'); loaded.reload() }} />
       )}
@@ -93,19 +102,19 @@ export default function RotaPage() {
   )
 }
 
-function ShiftForm({ branchId, shift, day, employeeId, employees, onClose, onSaved, onDelete }: {
-  branchId: string; shift: RotaShift | null; day: Date; employeeId?: string; employees: Employee[]; onClose: () => void; onSaved: () => void; onDelete?: () => void
+function ShiftForm({ tz, branchId, shift, day, employeeId, employees, onClose, onSaved, onDelete }: {
+  tz: string; branchId: string; shift: RotaShift | null; day: Date; employeeId?: string; employees: Employee[]; onClose: () => void; onSaved: () => void; onDelete?: () => void
 }) {
-  const at = (h: number) => toLocalInput(new Date(day.getFullYear(), day.getMonth(), day.getDate(), h).toISOString())
+  const at = (h: number) => `${ymd(day)}T${String(h).padStart(2, '0')}:00`
   const [emp, setEmp] = useState(shift?.employee_id ?? employeeId ?? employees[0]?.id ?? '')
-  const [start, setStart] = useState(shift ? toLocalInput(shift.starts_at) : at(9))
-  const [end, setEnd] = useState(shift ? toLocalInput(shift.ends_at) : at(17))
+  const [start, setStart] = useState(shift ? tzToLocalInput(shift.starts_at, tz) : at(9))
+  const [end, setEnd] = useState(shift ? tzToLocalInput(shift.ends_at, tz) : at(17))
   const [role, setRole] = useState(shift?.role ?? '')
   const [published, setPublished] = useState(shift?.published ?? false)
   const { busy, error, fields, run } = useSubmit()
 
   async function save() {
-    const body = { employee_id: emp, starts_at: fromLocalInput(start), ends_at: fromLocalInput(end), role: role.trim() || null, published }
+    const body = { employee_id: emp, starts_at: tzFromLocalInput(start, tz), ends_at: tzFromLocalInput(end, tz), role: role.trim() || null, published }
     if (await run(() => api(shift ? `/branches/${branchId}/rota/${shift.id}` : `/branches/${branchId}/rota`, { method: shift ? 'PUT' : 'POST', body }))) onSaved()
   }
 

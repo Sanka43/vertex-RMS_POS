@@ -46,6 +46,7 @@ return [
         'overtime_multiplier' => env('RMS_STAFF_OVERTIME_MULTIPLIER', '1.5'), // string: used as a decimal, never a float
         'late_grace_minutes' => (int) env('RMS_STAFF_LATE_GRACE_MINUTES', 5),
         'pin_max_attempts' => (int) env('RMS_STAFF_PIN_MAX_ATTEMPTS', 5), // wrong PINs per employee code per branch per minute
+        'pin_device_max_attempts' => (int) env('RMS_STAFF_PIN_DEVICE_MAX_ATTEMPTS', 20), // M13a decision 7: wrong PINs per tenant+branch+IP per 10 minutes
     ],
     // M12c finance (docs/m12-spec.md section c): sales journal residual booked to the rounding account; more is export_unbalanced.
     'finance' => [

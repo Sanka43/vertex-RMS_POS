@@ -10,6 +10,7 @@ use App\Modules\Pos\Money;
 use App\Modules\Users\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /** Customer book (spec §6.12 limited by §17.1, docs/m8-spec.md "Customers"). Per business; never deleted. */
@@ -104,9 +105,18 @@ class CustomerController
             ->map(fn ($o) => ['id' => $o->id, 'order_number' => $o->order_number, 'business_date' => $o->business_date, 'status' => $o->status,
                 'branch_id' => $o->branch_id, 'branch_name' => $o->branch_name, 'total' => Money::str($o->grand_total), 'refunded' => Money::str($o->refunded_total)]);
 
+        // M13a decision 5: last 20 reservations at branches where the caller may see reservations.
+        $reservations = DB::connection('tenant')->table('reservations as r')->join('branches as br', 'br.id', '=', 'r.branch_id')
+            ->where('r.customer_id', $c->id)->whereIn('r.branch_id', $this->access->branchIds($user, 'reservations.view'))
+            ->orderByDesc('r.starts_at')->limit(20)
+            ->get(['r.id', 'r.starts_at', 'r.party_size', 'r.status', 'r.branch_id', 'br.name as branch_name'])
+            ->map(fn ($r) => ['id' => $r->id, 'starts_at' => Carbon::parse($r->starts_at)->toIso8601String(), 'party_size' => (int) $r->party_size,
+                'status' => $r->status, 'branch_id' => $r->branch_id, 'branch_name' => $r->branch_name])->all();
+
         return ApiResponse::ok($this->present($c, $this->stats($user, [$c->id])[$c->id] ?? null, true) + [
             'can_anonymise' => ! $c->isAnonymised() && $this->access->allows($user, 'customers.erase', $c->business_id),
             'recent_orders' => $orders->all(),
+            'recent_reservations' => $reservations,
         ]);
     }
 

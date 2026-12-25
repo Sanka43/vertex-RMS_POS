@@ -22,7 +22,8 @@ export default function ClockPage() {
       setCode(''); setPin('')
     } catch (e) {
       if (e instanceof ApiError) {
-        if (e.status === 429) setError(`Too many wrong PINs. Try again in ${Number(e.details.retry_after) || 60} seconds.`)
+        if (e.status === 429 && e.details.scope === 'device') setError(`Too many wrong PINs from this device. Clock-in by PIN is paused here for everyone; try again in ${Math.ceil((Number(e.details.retry_after) || 600) / 60)} minute(s) or ask a manager.`)
+        else if (e.status === 429) setError(`Too many wrong PINs. Try again in ${Number(e.details.retry_after) || 60} seconds.`)
         else setError(isRuleCode(e.code) ? ruleMessage(e) : e.status === 403 ? 'You do not have permission to clock in here.' : e.message)
       } else setError('Something went wrong.')
       setPin('')
