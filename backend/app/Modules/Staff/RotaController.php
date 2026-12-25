@@ -20,12 +20,8 @@ class RotaController
     public function index(Request $request, Branch $branch): JsonResponse
     {
         $this->access->authorizeBranch($request->user(), 'rota.manage', $branch);
-        $data = $request->validate(['from' => ['required', 'date'], 'to' => ['required', 'date', 'after:from'], 'employee_id' => ['nullable', 'uuid']]);
-        $from = CarbonImmutable::parse($data['from']);
-        $to = CarbonImmutable::parse($data['to']);
-        if ($from->diffInDays($to) > 62) {
-            throw new RuleViolation('range_too_large', 'The rota covers at most 62 days per request.', 422);
-        }
+        $data = $request->validate(['from' => ['required', 'date'], 'to' => ['required', 'date', 'after_or_equal:from'], 'employee_id' => ['nullable', 'uuid']]);
+        [$from, $to] = self::range($branch, $data['from'], $data['to']);
         $rows = RotaShift::query()->where('branch_id', $branch->id)->where('ends_at', '>', $from)->where('starts_at', '<', $to)
             ->when($data['employee_id'] ?? null, fn ($q, $id) => $q->where('employee_id', $id))->orderBy('starts_at')->get();
         $names = Employee::query()->whereIn('id', $rows->pluck('employee_id')->unique())->get()->keyBy('id');
@@ -86,13 +82,31 @@ class RotaController
         return ApiResponse::ok(null, 'Shift removed.');
     }
 
-    /** Publish (or unpublish) every shift starting in [from, to). */
+    /**
+     * from/to are calendar days at the branch: [from 00:00, to + 1 day 00:00) in the branch timezone, as UTC (same as AttendanceController::period).
+     *
+     * @return array{0: CarbonImmutable, 1: CarbonImmutable}
+     */
+    private static function range(Branch $branch, string $from, string $to): array
+    {
+        $tz = $branch->timezone ?: config('rms.default_timezone', 'Asia/Colombo');
+        $f = CarbonImmutable::parse(substr($from, 0, 10), $tz)->startOfDay();
+        $t = CarbonImmutable::parse(substr($to, 0, 10), $tz)->startOfDay()->addDay();
+        if ($f->diffInDays($t) > 62) {
+            throw new RuleViolation('range_too_large', 'The rota covers at most 62 days per request.', 422);
+        }
+
+        return [$f->utc(), $t->utc()];
+    }
+
+    /** Publish (or unpublish) every shift starting on the branch-local days from..to (inclusive). */
     public function publish(Request $request, Branch $branch): JsonResponse
     {
         $this->access->authorizeBranch($request->user(), 'rota.manage', $branch);
-        $data = $request->validate(['from' => ['required', 'date'], 'to' => ['required', 'date', 'after:from'], 'published' => ['sometimes', 'boolean']]);
+        $data = $request->validate(['from' => ['required', 'date'], 'to' => ['required', 'date', 'after_or_equal:from'], 'published' => ['sometimes', 'boolean']]);
         $flag = $data['published'] ?? true;
-        $n = RotaShift::query()->where('branch_id', $branch->id)->where('starts_at', '>=', $data['from'])->where('starts_at', '<', $data['to'])
+        [$from, $to] = self::range($branch, $data['from'], $data['to']);
+        $n = RotaShift::query()->where('branch_id', $branch->id)->where('starts_at', '>=', $from)->where('starts_at', '<', $to)
             ->where('published', '<>', $flag)->update(['published' => $flag, 'updated_at' => now()]);
         Audit::record($flag ? 'rota.published' : 'rota.unpublished', $branch, null, ['from' => $data['from'], 'to' => $data['to'], 'count' => $n], $branch->id);
 

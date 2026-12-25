@@ -36,10 +36,12 @@ class AttendanceController
         $out = DB::connection('tenant')->transaction(function () use ($data, $branch, $user, $byPin) {
             if ($byPin) {
                 $key = 'attendance-pin:'.$this->tenants->current()?->id.':'.$branch->id.':'.mb_strtolower($data['employee_code']);
+                // Lock the employee row first so concurrent guesses for one code are serialised behind the attempt check
+                // (the limiter lives in the control-DB cache and commits at once). M12 review M1.
+                $e = Employee::query()->where('business_id', $branch->business_id)->where('employee_code', $data['employee_code'])->lockForUpdate()->first();
                 if (RateLimiter::tooManyAttempts($key, (int) config('rms.staff.pin_max_attempts'))) {
                     throw new RuleViolation('attendance_pin_locked', 'Too many wrong PINs. Try again in a minute.', 429);
                 }
-                $e = Employee::query()->where('business_id', $branch->business_id)->where('employee_code', $data['employee_code'])->lockForUpdate()->first();
                 $hash = $e?->getRawOriginal('pin_hash');
                 if (! $hash || ! Hash::check((string) $data['pin'], $hash)) {
                     RateLimiter::hit($key, 60);

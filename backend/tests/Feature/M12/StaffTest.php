@@ -142,3 +142,13 @@ it('sets shifts.employee_id when a linked user opens a cashier shift', function 
     $shift = ($this->req)('cashier', 'POST', "{$this->b}/shifts", ['cash_drawer_id' => $drawer, 'opening_float' => '1000.00'])->assertCreated()->json('data');
     expect(($this->in)(fn () => DB::connection('tenant')->table('shifts')->where('id', $shift['id'])->value('employee_id')))->toBe($e['id']);
 });
+
+it('keeps the PIN lockout when the employee code case changes (M12 review M1)', function () {
+    config(['rms.staff.pin_max_attempts' => 2]);
+    $e = ($this->employee)()->json('data');
+    ($this->req)('owner', 'PUT', "/employees/{$e['id']}/pin", ['pin' => '4321'])->assertOk();
+    $clock = fn (string $code, string $pin) => ($this->req)('cashier', 'POST', "{$this->b}/attendance/clock", ['action' => 'in', 'employee_code' => $code, 'pin' => $pin]);
+    $clock($e['employee_code'], '0000')->assertUnprocessable();
+    $clock(strtolower($e['employee_code']), '0000')->assertUnprocessable();
+    $clock($e['employee_code'], '4321')->assertStatus(429)->assertJsonPath('error.code', 'attendance_pin_locked');
+});
