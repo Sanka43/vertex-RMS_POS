@@ -1,6 +1,12 @@
 import type { ApiError } from './api'
 
 const MESSAGES: Record<string, string> = {
+  customer_required: 'Attach a customer to the order before redeeming points.',
+  loyalty_disabled: 'The loyalty programme is turned off.',
+  loyalty_insufficient_points: 'The customer does not have enough points for this.',
+  loyalty_redeem_cap: 'That is more than the most points allowed on this bill.',
+  loyalty_redeemed: 'Points are redeemed on this order. Remove the redemption before changing the customer.',
+  feedback_resolved: 'This feedback was already resolved.',
   phone_taken: 'A customer with this phone number already exists.',
   email_taken: 'A customer with this email already exists.',
   phone_invalid: 'Enter a Sri Lankan phone number, like 077 123 4567.',

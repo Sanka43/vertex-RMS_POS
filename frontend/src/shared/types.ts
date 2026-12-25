@@ -120,6 +120,8 @@ export type DiningTable = {
   status: TableStatus; sort_order: number; archived_at: string | null
   /** M10c c1: section waiter; new dine-in orders here default to them. */
   assigned_user?: UserRef | null
+  /** M12a: points redeemed on this order; the amount is inside discount_total. */
+  loyalty?: { points: number; amount: string } | null
 } & Partial<TableLayout>
 
 /** M10c c5: floor plan position in grid units (canvas 0–100), null pos_x = unplaced. */
@@ -186,6 +188,8 @@ export type Order = {
   /** M10c c1: pickup / delivery details and the assigned waiter. Phone and address only with orders.view. */
   pickup_at?: string | null; delivery_address?: string | null; delivery_fee?: string | null
   assigned_user?: UserRef | null
+  /** M12a: points redeemed on this order; the amount is inside discount_total. */
+  loyalty?: { points: number; amount: string } | null
 }
 
 export type Receipt = {

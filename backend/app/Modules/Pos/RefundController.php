@@ -6,6 +6,7 @@ use App\Core\Audit\Audit;
 use App\Core\Http\ApiResponse;
 use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
+use App\Modules\Customers\LoyaltyService;
 use App\Modules\Inventory\InventoryService;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
@@ -103,6 +104,7 @@ class RefundController
                 $this->pos->transition($model, $to, $data['reason']);
             }
             $this->pos->saveOrder($model, 'refunded');
+            app(LoyaltyService::class)->reverseForRefund($model, $request->user()->id); // M12a decision 2
 
             return ApiResponse::ok([
                 'refund' => $this->present->refund($refund->load('lines')),

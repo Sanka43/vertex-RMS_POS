@@ -3,9 +3,11 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../../shared/api'
 import { formatDateTime, formatRs } from '../../shared/format'
 import { useLoad, useSubmit } from '../../shared/hooks'
-import { Badge, Button, Card, Field, FormError, Input, Modal, Notice, PageHeader, Status, Textarea, Toggle } from '../../shared/ui'
+import { Badge, Button, Card, Field, FormError, Input, Modal, Notice, PageHeader, Status, Textarea } from '../../shared/ui'
 import { useAuth } from '../../shared/use-auth'
 import CustomerForm from './CustomerForm'
+import { FeedbackList } from './FeedbackPage'
+import { ConsentPanel, NotesPanel, PointsPanel } from './CustomerLoyalty'
 import { customerName, STATUS_TONE, type CustomerDetail } from './customersShared'
 
 /** /admin/customers/:id (m8-spec Frontend 1): details, consent, recent orders, anonymise. */
@@ -16,15 +18,10 @@ export default function CustomerDetailPage() {
   const loaded = useLoad(useCallback(() => api<CustomerDetail>(`/customers/${customerId}`), [customerId]))
   const [modal, setModal] = useState<null | 'edit' | 'anonymise'>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const consent = useSubmit()
   const c = loaded.data
   if (!c) return <Status loading={loaded.loading} error={loaded.error} onRetry={loaded.reload} />
   const anonymised = c.status === 'anonymised'
   const manage = can('customers.manage') && !anonymised
-
-  async function toggleConsent(value: boolean) {
-    if (await consent.run(() => api(`/customers/${customerId}/consent`, { method: 'PUT', body: { marketing_consent: value } }))) loaded.reload()
-  }
 
   return (
     <div>
@@ -53,13 +50,16 @@ export default function CustomerDetailPage() {
             <dt className="text-slate-500">Last visit</dt><dd>{c.last_visit_on ?? '—'}</dd>
           </dl>
           <p className="mt-2 text-xs text-slate-500">Counts paid orders at branches you can see, net of refunds.</p>
-          <div className="mt-4 border-t border-slate-100 pt-3">
-            <FormError error={consent.error} />
-            <Toggle label="Agrees to marketing messages" checked={c.marketing_consent} disabled={!manage || consent.busy} onChange={(v) => void toggleConsent(v)} />
-            {c.consent_updated_at && <p className="mt-1 text-xs text-slate-500">Changed {formatDateTime(c.consent_updated_at)}</p>}
-          </div>
+          <ConsentPanel customer={c} editable={manage} onChanged={loaded.reload} />
         </Card>
       </div>
+      {!anonymised && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <NotesPanel customerId={c.id} editable={manage} />
+          <PointsPanel customerId={c.id} canAdjust={can('loyalty.manage')} />
+        </div>
+      )}
+      {!anonymised && can('customers.feedback') && <FeedbackList customerId={c.id} />}
       <Card title="Recent orders">
         {c.recent_orders.length === 0 ? <p className="text-sm text-slate-500">No orders yet.</p> : (
           <div className="overflow-x-auto">

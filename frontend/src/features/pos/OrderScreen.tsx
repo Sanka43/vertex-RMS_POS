@@ -16,6 +16,7 @@ import { QrWaitingGroup } from './qr/QrInbox'
 import { useModule } from '../../shared/modules'
 import { cents, formatTime, loadWaiters, newKey, orderGoneMessage, fromCents, ORDER_STATUS, orderTypeText, posErrorText, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
 import OrderKot from './OrderKot'
+import LoyaltyRedeemModal from './LoyaltyRedeem'
 import { autoPrintSent } from './orderKotApi'
 import { readKotAuto } from '../kds/kot'
 
@@ -45,6 +46,7 @@ export default function OrderScreen() {
   const navigate = useNavigate()
   const canManage = can('orders.manage')
   const qrStaff = useModule('qr') && can('qr.approve')
+  const loyaltyOn = useModule('customers')
   const [qrClose, setQrClose] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null })
 
   const loaded = useLoad(useCallback(() => api<Order>(`/branches/${branchId}/orders/${orderId}`), [branchId, orderId]))
@@ -88,7 +90,7 @@ export default function OrderScreen() {
   const [tab, setTab] = useState<'menu' | 'order'>('menu')
   const [picking, setPicking] = useState<BranchMenuItem | null>(null)
   const [lineSheet, setLineSheet] = useState<OrderLine | null>(null)
-  const [modal, setModal] = useState<null | 'discount' | 'cancel' | 'reopen' | 'bill' | 'pay' | 'details' | 'hold' | 'transfer' | 'merge' | 'move' | 'qrClose' | 'assign' | 'split' | 'unsplit' | { seat: OrderLine } | { payPart: BillSplit } | { voidLine: OrderLine } | { lineDiscount: OrderLine }>(null)
+  const [modal, setModal] = useState<null | 'redeem' | 'discount' | 'cancel' | 'reopen' | 'bill' | 'pay' | 'details' | 'hold' | 'transfer' | 'merge' | 'move' | 'qrClose' | 'assign' | 'split' | 'unsplit' | { seat: OrderLine } | { payPart: BillSplit } | { voidLine: OrderLine } | { lineDiscount: OrderLine }>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [showVoided, setShowVoided] = useState(false)
   // After issuing a bill, open Pay once the reloaded order carries the bill.
@@ -345,7 +347,8 @@ export default function OrderScreen() {
         )}
 
         <div className="border-t border-slate-200 p-3">
-          <Totals order={order} onEditDiscount={editable && can('pos.discount') ? () => setModal('discount') : undefined} />
+          <Totals order={order} onEditDiscount={editable && can('pos.discount') ? () => setModal('discount') : undefined}
+            onRedeem={editable && loyaltyOn && !!order.customer_id && can('loyalty.redeem') ? () => setModal('redeem') : undefined} />
           <div className="mt-3 grid gap-2">
             {(isOpen || isBilled) && canSend && (
               <div className="relative flex gap-1">
@@ -435,6 +438,7 @@ export default function OrderScreen() {
           send={(reason) => api<Order>(`/branches/${branchId}/orders/${order.id}/reopen`, { method: 'POST', body: { version: order.version, reason } })}
           onDone={(res) => { applyOrder(res); setModal(null) }} />
       )}
+      {modal === 'redeem' && <LoyaltyRedeemModal branchId={branchId} order={order} onClose={() => setModal(null)} onConflict={() => { setModal(null); reload() }} onDone={(res) => { setOrder(res); setModal(null) }} />}
       {modal === 'discount' && (
         <DiscountModal title="Order discount" current={order.discount} baseCents={cents(order.subtotal)} canApprove={can('pos.discount.approve')}
           onClose={() => setModal(null)} onConflict={reload}
@@ -578,7 +582,7 @@ function KitchenChip({ line }: { line: OrderLine }) {
   return <span title={at ? `Updated ${at}` : undefined} className={`mt-1 inline-block rounded px-1.5 py-0.5 text-[11px] leading-none ${chip[1]}`}>{label}</span>
 }
 
-function Totals({ order, onEditDiscount }: { order: Order; onEditDiscount?: () => void }) {
+function Totals({ order, onEditDiscount, onRedeem }: { order: Order; onEditDiscount?: () => void; onRedeem?: () => void }) {
   const row = (label: ReactNode, value: string, extra?: ReactNode) => (
     <div className="flex justify-between gap-2"><dt>{label}{extra}</dt><dd className="tabular-nums">{value}</dd></div>
   )
@@ -588,6 +592,8 @@ function Totals({ order, onEditDiscount }: { order: Order; onEditDiscount?: () =
         {row('Subtotal', formatRs(order.subtotal))}
         {cents(order.discount_total) > 0 && row(<>Discount{order.discount?.reason && ` (${order.discount.reason})`}</>, `− ${formatRs(order.discount_total)}`,
           onEditDiscount && <button className="ml-2 text-xs underline" onClick={onEditDiscount}>edit</button>)}
+        {order.loyalty && <div className="flex justify-between gap-2 pl-3 text-xs text-slate-500"><dt>incl. {order.loyalty.points} points{onRedeem && <button className="ml-2 underline" onClick={onRedeem}>edit</button>}</dt><dd className="tabular-nums">− {formatRs(order.loyalty.amount)}</dd></div>}
+        {!order.loyalty && onRedeem && <div><button className="text-xs underline" onClick={onRedeem}>Redeem points</button></div>}
         {cents(order.delivery_fee) > 0 && row('Delivery fee', formatRs(order.delivery_fee ?? '0'))}
         {cents(order.service_charge_total) > 0 && row('Service charge', formatRs(order.service_charge_total))}
         {cents(order.tax_total) > 0 && row('Tax', formatRs(order.tax_total))}

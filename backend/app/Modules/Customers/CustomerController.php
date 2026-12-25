@@ -52,11 +52,12 @@ class CustomerController
     {
         $out = ['id' => $c->id, 'business_id' => $c->business_id, 'customer_code' => $c->customer_code, 'first_name' => $c->first_name,
             'last_name' => $c->last_name, 'phone' => $c->phone, 'email' => $c->email, 'status' => $c->status,
-            'marketing_consent' => $c->marketing_consent,
+            'marketing_consent' => $c->marketing_consent, 'points_balance' => (int) $c->points_balance, 'loyalty_tier_id' => $c->loyalty_tier_id,
             'visit_count' => (int) ($s->visit_count ?? 0), 'total_spend' => Money::str($s->total_spend ?? '0'), 'last_visit_on' => $s->last_visit_on ?? null];
 
         return $full ? $out + ['date_of_birth' => $c->date_of_birth?->toDateString(), 'notes' => $c->notes,
-            'consent_updated_at' => $c->consent_updated_at?->toIso8601String(), 'anonymised_at' => $c->anonymised_at?->toIso8601String(),
+            'consent_updated_at' => $c->consent_updated_at?->toIso8601String(), 'opt_in_at' => $c->opt_in_at?->toIso8601String(),
+            'opt_out_at' => $c->opt_out_at?->toIso8601String(), 'consent_source' => $c->consent_source, 'anonymised_at' => $c->anonymised_at?->toIso8601String(),
             'created_at' => $c->created_at?->toIso8601String()] : $out;
     }
 
@@ -124,7 +125,8 @@ class CustomerController
 
     public function store(Request $request): JsonResponse
     {
-        $data = $request->validate($this->rules(true) + ['business_id' => ['nullable', 'uuid'], 'marketing_consent' => ['sometimes', 'boolean']]);
+        $data = $request->validate($this->rules(true) + ['business_id' => ['nullable', 'uuid'], 'marketing_consent' => ['sometimes', 'boolean'],
+            'consent_source' => ['sometimes', 'in:pos,qr,admin,import']]);
         $business = $this->customers->business($request->user(), 'customers.manage', $data['business_id'] ?? null);
         $data['phone'] = CustomerService::normalisePhone($data['phone'] ?? null);
         $data['first_name'] = trim($data['first_name']);
@@ -136,7 +138,8 @@ class CustomerController
             $consent = (bool) ($data['marketing_consent'] ?? false);
             $c = Customer::create(array_intersect_key($data, array_flip(['first_name', 'last_name', 'phone', 'email', 'date_of_birth', 'notes', 'status']))
                 + ['business_id' => $business, 'customer_code' => $code, 'created_by' => $request->user()->id,
-                    'marketing_consent' => $consent, 'consent_updated_at' => $consent ? now() : null]);
+                    'marketing_consent' => $consent, 'consent_updated_at' => $consent ? now() : null,
+                    'opt_in_at' => $consent ? now() : null, 'consent_source' => $consent ? ($data['consent_source'] ?? 'pos') : null]);
             Audit::record('customer.created', $c, null, $c->only(['customer_code', 'status', 'marketing_consent']));
 
             return $c;
@@ -178,7 +181,7 @@ class CustomerController
 
     public function consent(Request $request, string $customer): JsonResponse
     {
-        $data = $request->validate(['marketing_consent' => ['required', 'boolean']]);
+        $data = $request->validate(['marketing_consent' => ['required', 'boolean'], 'consent_source' => ['sometimes', 'in:pos,qr,admin,import']]);
         $c = DB::connection('tenant')->transaction(function () use ($request, $customer, $data) {
             $c = $this->customers->find($request->user(), 'customers.manage', $customer, true);
             if ($c->isAnonymised()) {
@@ -186,8 +189,11 @@ class CustomerController
             }
             if ($c->marketing_consent !== (bool) $data['marketing_consent']) {
                 $old = $c->marketing_consent;
-                $c->update(['marketing_consent' => (bool) $data['marketing_consent'], 'consent_updated_at' => now()]);
-                Audit::record('customer.consent_changed', $c, ['marketing_consent' => $old], ['marketing_consent' => $c->marketing_consent]);
+                // M12a decision 1: opt-out is immediate; each change keeps its own time and source.
+                $in = (bool) $data['marketing_consent'];
+                $c->update(['marketing_consent' => $in, 'consent_updated_at' => now(), 'consent_source' => $data['consent_source'] ?? 'admin']
+                    + ($in ? ['opt_in_at' => now()] : ['opt_out_at' => now()]));
+                Audit::record('customer.consent_changed', $c, ['marketing_consent' => $old], ['marketing_consent' => $c->marketing_consent, 'consent_source' => $c->consent_source]);
             }
 
             return $c;

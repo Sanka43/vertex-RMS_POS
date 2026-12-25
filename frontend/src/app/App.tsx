@@ -50,6 +50,9 @@ const CashDrawersPage = lazy(() => import('../features/admin/CashDrawersPage'))
 const OfflineSale = lazy(() => import('../features/pos/offline/OfflineSale'))
 const CustomersPage = lazy(() => import('../features/customers/CustomersPage'))
 const CustomerDetailPage = lazy(() => import('../features/customers/CustomerDetailPage'))
+const LoyaltySettingsPage = lazy(() => import('../features/customers/LoyaltySettingsPage'))
+const FeedbackPage = lazy(() => import('../features/customers/FeedbackPage'))
+const SegmentsPage = lazy(() => import('../features/customers/SegmentsPage'))
 const ReportsPage = lazy(() => import('../features/reports/ReportsPage'))
 const TableCodesPage = lazy(() => import('../features/admin/TableCodesPage'))
 const PlatformApp = lazy(() => import('../features/platform/PlatformApp'))
@@ -113,6 +116,9 @@ export default function App() {
             <Route path="audit" element={<Guard permission="audit.view"><AuditLogPage /></Guard>} />
             <Route path="customers" element={<Guard permission="customers.view" module="customers"><CustomersPage /></Guard>} />
             <Route path="customers/:customerId" element={<Guard permission="customers.view" module="customers"><CustomerDetailPage /></Guard>} />
+            <Route path="loyalty" element={<Guard permission="customers.view" module="customers"><LoyaltySettingsPage /></Guard>} />
+            <Route path="feedback" element={<Guard permission="customers.feedback" module="customers"><FeedbackPage /></Guard>} />
+            <Route path="segments" element={<Guard permission="customers.view" module="customers"><SegmentsPage /></Guard>} />
             <Route path="reports" element={<Guard permission="reports.view" module="reports"><ReportsPage /></Guard>} />
             <Route path="reports/:report" element={<Guard permission="reports.view" module="reports"><ReportsPage /></Guard>} />
           </Route>

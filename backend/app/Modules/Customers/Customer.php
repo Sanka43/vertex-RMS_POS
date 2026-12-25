@@ -10,11 +10,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Customer extends TenantModel
 {
     protected $fillable = ['business_id', 'customer_code', 'first_name', 'last_name', 'phone', 'email', 'date_of_birth', 'notes',
-        'marketing_consent', 'consent_updated_at', 'status', 'created_by', 'anonymised_at'];
+        'marketing_consent', 'consent_updated_at', 'status', 'created_by', 'anonymised_at', 'opt_in_at', 'opt_out_at', 'consent_source'];
 
     protected $attributes = ['status' => 'active', 'marketing_consent' => false];
 
-    protected $casts = ['date_of_birth' => 'date', 'marketing_consent' => 'boolean', 'consent_updated_at' => 'datetime', 'anonymised_at' => 'datetime'];
+    protected $casts = ['date_of_birth' => 'date', 'marketing_consent' => 'boolean', 'consent_updated_at' => 'datetime', 'anonymised_at' => 'datetime',
+        'opt_in_at' => 'datetime', 'opt_out_at' => 'datetime', 'points_balance' => 'integer'];
 
     public function orders(): HasMany
     {

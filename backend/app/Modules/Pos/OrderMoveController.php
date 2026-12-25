@@ -6,6 +6,7 @@ use App\Core\Audit\Audit;
 use App\Core\Http\ApiResponse;
 use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
+use App\Modules\Customers\LoyaltyService;
 use App\Modules\Kitchen\KitchenService;
 use App\Modules\Kitchen\KitchenTicket;
 use App\Modules\Kitchen\KitchenTicketItem;
@@ -131,6 +132,7 @@ class OrderMoveController
                 $this->pos->transition($source, 'cancelled', $reason);
                 $source->fill(['cancelled_at' => now(), 'cancelled_by' => $user->id, 'cancel_reason' => $reason,
                     'discount_type' => null, 'discount_value' => null, 'discount_reason' => null]);
+                app(LoyaltyService::class)->release($source, $user->id); // M12a: held points go back
                 $source->unsetRelation('lines');
                 $this->pos->refreshTotals($branch, $source);
                 $this->pos->saveOrder($source, 'cancelled');

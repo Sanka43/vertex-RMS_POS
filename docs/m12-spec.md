@@ -65,5 +65,29 @@ totals path). Tests `tests/Feature/M12/`: earn on paid, reverse on refund, tier 
 anonymise clears, scope/permissions. UI: customer profile tabs (Consent, Notes, Points, Feedback), loyalty settings, POS redeem dialog,
 feedback list, segments + export.
 
+### a. API (Forge, 2026-12-25) — all under `/api/v1`, `X-Tenant`, Sanctum; `module:customers` unless noted
+Consent keeps the M8 column name `marketing_consent` (= decision 1's `marketing_opt_in`); `opt_in_at`, `opt_out_at`, `consent_source` added.
+- `POST /customers` + `marketing_consent`, `consent_source?` (default pos) · `PUT /customers/{id}/consent` `{marketing_consent, consent_source?}` (default admin).
+  Customer JSON adds `points_balance`, `loyalty_tier_id`; detail adds `opt_in_at`, `opt_out_at`, `consent_source`. Anonymise clears consent + notes.
+- `GET|POST /customers/{id}/notes` `{kind: note|allergy|favourite|seating|tag, body ≤500}` · `DELETE /customers/{id}/notes/{note}` (view / manage).
+- `GET /customers/{id}/loyalty?page` → `{points_balance, tier, rolling_spend, transactions[]}` (customers.view).
+- `POST /customers/{id}/loyalty/adjust` `{points ±int, reason}` (loyalty.manage, business-level grant) → 201 `{points_balance}`.
+- `GET /loyalty/program?business_id` (customers.view) · `PUT /loyalty/program` `{is_enabled, earn_per_lkr, point_value_lkr, max_redeem_percent,
+  min_redeem_points, tiers:[{name, min_spend, multiplier 1–10}]}` (loyalty.manage, business-level; tiers replaced).
+- POS (`module:pos`, permission `loyalty.redeem`, branch scope): `PUT /branches/{b}/orders/{o}/loyalty-redemption` `{version, points}` (open order,
+  replaces any earlier redemption) · `DELETE …/loyalty-redemption` `{version}`. Order JSON adds `loyalty: {points, amount} | null`; the amount is
+  inside `discount_total`. Codes: `customer_required`, `loyalty_disabled`, `loyalty_insufficient_points` (details points_balance,
+  min_redeem_points), `loyalty_redeem_cap` (details max_value, max_points); changing the customer while points are held → 409 `loyalty_redeemed`.
+  Cancel/merge gives held points back.
+- Earn on paid: floor((subtotal − discount_total) ÷ earn_per_lkr) × tier multiplier, floored, once per order. Refund reverses pro rata;
+  full refund also returns redeemed points.
+- `GET /customer-feedback?branch_id&status&customer_id&rating_max&page` · `POST /customer-feedback` `{branch_id, customer_id?, order_id?, rating 1–5,
+  channel pos|qr|phone|online|other, comment?}` · `POST /customer-feedback/{id}/resolve` `{recovery_action, goodwill_points?, voucher_code?}`
+  (customers.feedback, branch scope; 409 `feedback_resolved`).
+- `GET /customer-segments` (view, each with `customer_count`) · `POST` / `PUT /customer-segments/{id}` `{name, promotion_id?, rules:{tier_ids[],
+  last_visit_before, last_visit_after, spend_min, spend_max, visits_min, visits_max, opt_in}}` · `DELETE` (customers.campaigns) ·
+  `GET /customer-segments/{id}/customers?page` (view) · `GET /customer-segments/{id}/export` CSV, opted-in only (customers.campaigns).
+- Permissions: Manager gets all four new codes; Cashier gets `loyalty.redeem`, `customers.feedback`.
+
 ## b–c
 Detailed at slice start (keep this file short). Decisions above bind them.

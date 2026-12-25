@@ -18,7 +18,7 @@ class TaxCalculator
     /**
      * @param  array<array-key, array{gross: mixed, line_discount: mixed, tax_profile_ids: list<string>}>  $lines
      * @param  array<string, object{id:string, tax_name:string, tax_type:string, rate:mixed, is_inclusive:bool}>  $profiles  active profiles by id
-     * @param  array{type: ?string, value: mixed}  $orderDiscount
+     * @param  array{type: ?string, value: mixed, loyalty?: mixed}  $orderDiscount  loyalty = M12a points redemption (fixed LKR, after the manual discount)
      */
     public function calculate(array $lines, array $profiles, string $orderType, array $orderDiscount): array
     {
@@ -40,6 +40,9 @@ class TaxCalculator
             'fixed' => Money::round(BigDecimal::min(Money::of($orderDiscount['value']), $base)),
             default => BigDecimal::zero()->toScale(2),
         };
+        // M12a decision 2: the loyalty redemption is a fixed amount on top, capped at what is left.
+        $loyalty = Money::round(BigDecimal::min(Money::of($orderDiscount['loyalty'] ?? '0'), $base->minus($orderAmount)));
+        $orderAmount = $orderAmount->plus($loyalty);
         $shares = Money::allocate($orderAmount, $afterLine);
 
         foreach ($out as $k => &$row) {
@@ -109,6 +112,7 @@ class TaxCalculator
                 'subtotal' => $sum('gross'),
                 'discount_total' => $sum('discount'),
                 'order_discount' => Money::round($orderAmount),
+                'loyalty_total' => $loyalty,
                 'service_charge_total' => $sum('sc'),
                 'tax_total' => $sum('tax'),
                 'tax_inclusive_total' => Money::round($inclusiveTotal),

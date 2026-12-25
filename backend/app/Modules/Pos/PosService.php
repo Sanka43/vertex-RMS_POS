@@ -387,7 +387,7 @@ class PosService
                 'tax_profile_ids' => $l->tax_profile_ids ?? []])->all(),
             $this->profiles($branch),
             $order->order_type,
-            ['type' => $order->discount_type, 'value' => $order->discount_value],
+            ['type' => $order->discount_type, 'value' => $order->discount_value, 'loyalty' => $order->loyalty_discount ?? '0'],
         );
         $result['models'] = $lines;
         $result['totals']['promotion_total'] = Money::round(Money::sum($lines->map(fn (OrderLine $l) => Money::of($l->promotion_discount ?? '0'))->all()));
@@ -447,8 +447,9 @@ class PosService
             $promo = Money::of($t['promotion_total'] ?? '0');
             $base = Money::of($t['subtotal'])->minus($promo);
 
+            // M12a: a loyalty redemption is the customer's own points, not a cashier discount.
             return $base->isZero() ? BigDecimal::zero()
-                : Money::of($t['discount_total'])->minus($promo)->multipliedBy(100)->dividedBy($base, 4, RoundingMode::HalfUp);
+                : Money::of($t['discount_total'])->minus($promo)->minus(Money::of($t['loyalty_total'] ?? '0'))->multipliedBy(100)->dividedBy($base, 4, RoundingMode::HalfUp);
         };
         $limit = Money::of(config('rms.pos.discount_approval_percent', 10));
         $new = $percent($after);

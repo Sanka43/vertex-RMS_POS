@@ -86,6 +86,9 @@ class CustomerService
      */
     public function attach(User $user, Branch $branch, Order $order, ?string $customerId): void
     {
+        if ((int) $order->loyalty_points_redeemed > 0 && $customerId !== $order->customer_id) {
+            throw new RuleViolation('loyalty_redeemed', 'Remove the points redemption before changing the customer.', 409);
+        }
         if ($customerId === null) {
             if ($order->customer_id !== null) { // The snapshot came from the customer; anonymise could not find it once unlinked.
                 $order->fill(['customer_name' => null, 'customer_phone' => null]);
@@ -120,7 +123,10 @@ class CustomerService
     {
         $db->table('customers')->where('id', $customerId)->update(['first_name' => '', 'last_name' => null, 'phone' => null, 'email' => null,
             'date_of_birth' => null, 'notes' => null, 'marketing_consent' => false, 'consent_updated_at' => now(),
+            'opt_in_at' => null, 'opt_out_at' => now(), 'consent_source' => null,
             'status' => 'anonymised', 'anonymised_at' => now(), 'updated_at' => now()]);
+
+        $db->table('customer_notes')->where('customer_id', $customerId)->delete(); // M12a: preferences are personal data
 
         return $db->table('orders')->where('customer_id', $customerId)->update(['customer_name' => null, 'customer_phone' => null, 'delivery_address' => null]);
     }

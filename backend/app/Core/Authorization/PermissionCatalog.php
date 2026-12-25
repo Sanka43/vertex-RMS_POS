@@ -71,6 +71,10 @@ class PermissionCatalog
             'customers.view' => 'Search and open customers',
             'customers.manage' => 'Create and edit customers and their marketing consent',
             'customers.erase' => 'Anonymise a customer (irreversible)',
+            'loyalty.manage' => 'Set up the loyalty programme and tiers, and adjust customer points',
+            'loyalty.redeem' => 'Redeem customer points as a discount on a POS order',
+            'customers.feedback' => 'Record and resolve customer feedback, with goodwill points',
+            'customers.campaigns' => 'Manage customer segments and export opted-in contacts',
         ],
         'reports' => [
             'reports.view' => 'Sales, payments, tax, void/refund and stock reports',
@@ -87,8 +91,8 @@ class PermissionCatalog
 
     /** Built-in roles besides Owner, which always holds everything. */
     public const ROLES = [
-        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view', 'menu.view', 'menu.manage', 'tables.view', 'tables.manage', 'orders.view', 'orders.manage', 'pos.order.assign', 'orders.cancel', 'pos.discount', 'pos.discount.approve', 'payments.take', 'pos.payment.void', 'pos.refund', 'receipts.reprint', 'kds.view', 'kds.update', 'kds.stations.manage', 'kds.send', 'pos.offline', 'sync.conflicts.manage', 'pos.shift', 'pos.shift.approve', 'pos.shift.view_all', 'inventory.view', 'inventory.manage', 'inventory.adjust', 'inventory.wastage', 'inventory.count.approve', 'inventory.transfer', 'inventory.production', 'purchasing.view', 'purchasing.manage', 'purchasing.approve', 'purchasing.receive', 'purchasing.pay', 'customers.view', 'customers.manage', 'customers.erase', 'reports.view', 'reports.export', 'dashboard.view', 'qr.approve', 'qr.manage'],
-        'Cashier' => ['branches.view', 'menu.view', 'tables.view', 'orders.view', 'orders.manage', 'pos.discount', 'payments.take', 'kds.view', 'kds.send', 'pos.offline', 'pos.shift', 'customers.view', 'customers.manage', 'qr.approve'],
+        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view', 'menu.view', 'menu.manage', 'tables.view', 'tables.manage', 'orders.view', 'orders.manage', 'pos.order.assign', 'orders.cancel', 'pos.discount', 'pos.discount.approve', 'payments.take', 'pos.payment.void', 'pos.refund', 'receipts.reprint', 'kds.view', 'kds.update', 'kds.stations.manage', 'kds.send', 'pos.offline', 'sync.conflicts.manage', 'pos.shift', 'pos.shift.approve', 'pos.shift.view_all', 'inventory.view', 'inventory.manage', 'inventory.adjust', 'inventory.wastage', 'inventory.count.approve', 'inventory.transfer', 'inventory.production', 'purchasing.view', 'purchasing.manage', 'purchasing.approve', 'purchasing.receive', 'purchasing.pay', 'customers.view', 'customers.manage', 'customers.erase', 'loyalty.manage', 'loyalty.redeem', 'customers.feedback', 'customers.campaigns', 'reports.view', 'reports.export', 'dashboard.view', 'qr.approve', 'qr.manage'],
+        'Cashier' => ['branches.view', 'menu.view', 'tables.view', 'orders.view', 'orders.manage', 'pos.discount', 'payments.take', 'kds.view', 'kds.send', 'pos.offline', 'pos.shift', 'customers.view', 'customers.manage', 'loyalty.redeem', 'customers.feedback', 'qr.approve'],
         'Kitchen' => ['branches.view', 'menu.view', 'orders.view', 'kds.view', 'kds.update', 'inventory.wastage', 'inventory.production'],
     ];
 

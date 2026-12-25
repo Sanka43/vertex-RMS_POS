@@ -6,6 +6,7 @@ use App\Core\Audit\Audit;
 use App\Core\Authorization\Access;
 use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
+use App\Modules\Customers\LoyaltyService;
 use App\Modules\Inventory\InventoryService;
 use App\Modules\Kitchen\KitchenService;
 use App\Modules\Users\User;
@@ -18,7 +19,7 @@ use Illuminate\Validation\ValidationException;
  */
 class OrderActions
 {
-    public function __construct(private PosService $pos, private KitchenService $kitchen, private InventoryService $inventory, private ShiftService $shifts, private Access $access) {}
+    public function __construct(private PosService $pos, private KitchenService $kitchen, private InventoryService $inventory, private ShiftService $shifts, private Access $access, private LoyaltyService $loyalty) {}
 
     /** Open a new order (m4-spec §5.1). $data: order_type, table_id?, guest_count?, note?, customer_name?, customer_phone?, client_order_id? */
     public function open(Branch $branch, array $data): Order
@@ -248,6 +249,7 @@ class OrderActions
         // M7: the single stock-deduction point (online pay, offline payment.cash, accepted total_mismatch). Savepoint inside.
         if ($order->status === 'paid') {
             $this->inventory->deductForOrderSafely($order, $userId);
+            $this->loyalty->earnForOrderSafely($order, $userId); // M12a decision 2, own savepoint
         }
     }
 }

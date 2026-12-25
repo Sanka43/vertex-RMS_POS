@@ -7,6 +7,7 @@ use App\Core\Http\ApiResponse;
 use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
 use App\Modules\Customers\CustomerService;
+use App\Modules\Customers\LoyaltyService;
 use App\Modules\Kitchen\KitchenService;
 use App\Modules\Tables\DiningTable;
 use App\Modules\Tables\Floor;
@@ -352,6 +353,7 @@ class OrderController
             $this->pos->transition($model, 'cancelled', $data['reason']);
             $this->kitchen->cancelLines($branch, $model->lines()->pluck('id'), $request->user()); // M5 D8
             $model->fill(['cancelled_at' => now(), 'cancelled_by' => $request->user()->id, 'cancel_reason' => $data['reason']]);
+            app(LoyaltyService::class)->release($model, $request->user()->id); // M12a: held points go back
             $this->pos->releaseTable($model->table_id);
             $this->pos->saveOrder($model, 'cancelled');
 

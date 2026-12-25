@@ -38,6 +38,8 @@ class Presenter
             'subtotal' => $order->subtotal, 'discount_total' => $order->discount_total, 'service_charge_total' => $order->service_charge_total,
             'tax_total' => $order->tax_total, 'grand_total' => $order->grand_total, 'paid_total' => $order->paid_total,
             'refunded_total' => $order->refunded_total, 'totals_are_estimate' => $order->status === 'open',
+            'loyalty' => (int) $order->loyalty_points_redeemed === 0 ? null
+                : ['points' => (int) $order->loyalty_points_redeemed, 'amount' => Money::str($order->loyalty_discount)],
             'discount' => $order->discount_type === null ? null
                 : ['type' => $order->discount_type, 'value' => $order->discount_value, 'reason' => $order->discount_reason],
             'opened_by' => $this->user($order->opened_by), 'opened_at' => $order->opened_at?->toIso8601String(),

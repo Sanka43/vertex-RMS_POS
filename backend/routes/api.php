@@ -13,6 +13,11 @@ use App\Modules\Business\BranchController;
 use App\Modules\Business\BusinessController;
 use App\Modules\Business\TaxProfileController;
 use App\Modules\Customers\CustomerController;
+use App\Modules\Customers\CustomerNoteController;
+use App\Modules\Customers\FeedbackController;
+use App\Modules\Customers\LoyaltyController;
+use App\Modules\Customers\LoyaltyRedemptionController;
+use App\Modules\Customers\SegmentController;
 use App\Modules\Inventory\InventoryController;
 use App\Modules\Inventory\PurchasingController;
 use App\Modules\Inventory\RecipeController;
@@ -193,6 +198,8 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
         Route::post('/branches/{branch}/orders/{order}/lines', [OrderController::class, 'addLines'])->middleware('permission:orders.manage')->whereUuid($o);
         Route::post('/branches/{branch}/orders/{order}/lines/{line}/void', [OrderController::class, 'voidLine'])->middleware('permission:orders.manage')->whereUuid([...$o, 'line']);
         Route::put('/branches/{branch}/orders/{order}/discount', [OrderController::class, 'discount'])->middleware('permission:pos.discount')->whereUuid($o);
+        Route::put('/branches/{branch}/orders/{order}/loyalty-redemption', [LoyaltyRedemptionController::class, 'store'])->middleware('permission:loyalty.redeem')->whereUuid($o);
+        Route::delete('/branches/{branch}/orders/{order}/loyalty-redemption', [LoyaltyRedemptionController::class, 'destroy'])->middleware('permission:loyalty.redeem')->whereUuid($o);
         Route::put('/branches/{branch}/orders/{order}/lines/{line}/discount', [OrderController::class, 'lineDiscount'])->middleware('permission:pos.discount')->whereUuid([...$o, 'line']);
         Route::post('/branches/{branch}/orders/{order}/cancel', [OrderController::class, 'cancel'])->middleware('permission:orders.cancel')->whereUuid($o);
         // M10 §2 / §3
@@ -372,6 +379,24 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
             Route::patch('/customers/{customer}', [CustomerController::class, 'update'])->middleware('permission:customers.manage')->whereUuid('customer');
             Route::put('/customers/{customer}/consent', [CustomerController::class, 'consent'])->middleware('permission:customers.manage')->whereUuid('customer');
             Route::post('/customers/{customer}/anonymise', [CustomerController::class, 'anonymise'])->middleware('permission:customers.erase')->whereUuid('customer');
+
+            // M12a customers & loyalty (docs/m12-spec.md §a). Business from grants; feedback is branch-scoped.
+            Route::get('/customers/{customer}/notes', [CustomerNoteController::class, 'index'])->middleware('permission:customers.view')->whereUuid('customer');
+            Route::post('/customers/{customer}/notes', [CustomerNoteController::class, 'store'])->middleware('permission:customers.manage')->whereUuid('customer');
+            Route::delete('/customers/{customer}/notes/{note}', [CustomerNoteController::class, 'destroy'])->middleware('permission:customers.manage')->whereUuid(['customer', 'note']);
+            Route::get('/customers/{customer}/loyalty', [LoyaltyController::class, 'ledger'])->middleware('permission:customers.view')->whereUuid('customer');
+            Route::post('/customers/{customer}/loyalty/adjust', [LoyaltyController::class, 'adjust'])->middleware('permission:loyalty.manage')->whereUuid('customer');
+            Route::get('/loyalty/program', [LoyaltyController::class, 'showProgram'])->middleware('permission:customers.view');
+            Route::put('/loyalty/program', [LoyaltyController::class, 'updateProgram'])->middleware('permission:loyalty.manage');
+            Route::get('/customer-feedback', [FeedbackController::class, 'index'])->middleware('permission:customers.feedback');
+            Route::post('/customer-feedback', [FeedbackController::class, 'store'])->middleware('permission:customers.feedback');
+            Route::post('/customer-feedback/{feedback}/resolve', [FeedbackController::class, 'resolve'])->middleware('permission:customers.feedback')->whereUuid('feedback');
+            Route::get('/customer-segments', [SegmentController::class, 'index'])->middleware('permission:customers.view');
+            Route::post('/customer-segments', [SegmentController::class, 'store'])->middleware('permission:customers.campaigns');
+            Route::put('/customer-segments/{segment}', [SegmentController::class, 'update'])->middleware('permission:customers.campaigns')->whereUuid('segment');
+            Route::delete('/customer-segments/{segment}', [SegmentController::class, 'destroy'])->middleware('permission:customers.campaigns')->whereUuid('segment');
+            Route::get('/customer-segments/{segment}/customers', [SegmentController::class, 'customers'])->middleware('permission:customers.view')->whereUuid('segment');
+            Route::get('/customer-segments/{segment}/export', [SegmentController::class, 'export'])->middleware('permission:customers.campaigns')->whereUuid('segment');
         });
 
         // M8 reports and dashboard (docs/m8-spec.md). Branch scope is checked in ReportScope; reports never write.
