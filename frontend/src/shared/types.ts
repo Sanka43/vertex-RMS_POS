@@ -76,7 +76,7 @@ export type ModifierGroup = {
 
 export type ItemType = 'food' | 'beverage' | 'other'
 
-export type MenuChannel = 'pos' | 'qr'
+export type MenuChannel = 'pos' | 'qr' | 'online'
 
 /** M10d d4: combo groups and their choices (a choice is a plain item variant). */
 export type ComboChoice = { item_variant_id: string; menu_item_id: string; name: string; variant_name: string; price_delta: string; is_default: boolean }

@@ -67,7 +67,9 @@ class WaitlistController
         $e = DB::connection('tenant')->transaction(fn () => $this->service->transitionEntry($branch,
             WaitlistEntry::query()->where('branch_id', $branch->id)->lockForUpdate()->findOrFail($entry), $data['status'], $data));
 
-        return ApiResponse::ok($this->present($branch, $e->refresh()), 'Waitlist updated.');
+        $warnings = $data['status'] === 'seated' ? $this->service->seatWarnings($branch, $e->table_id) : [];
+
+        return ApiResponse::ok($this->present($branch, $e->refresh()), 'Waitlist updated.', meta: ['warnings' => $warnings]);
     }
 
     private function present(Branch $branch, WaitlistEntry $e): array

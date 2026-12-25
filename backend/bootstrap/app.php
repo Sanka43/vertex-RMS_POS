@@ -6,6 +6,7 @@ use App\Core\Http\AssignRequestId;
 use App\Core\Licensing\RequireModule;
 use App\Core\Platform\RequirePlatformPermission;
 use App\Core\Tenant\ResolveTenant;
+use App\Modules\Online\PublicOnlineController;
 use App\Modules\Qr\GuardPublicQr;
 use App\Modules\Qr\PublicQrController;
 use Illuminate\Auth\AuthenticationException;
@@ -36,6 +37,15 @@ return Application::configure(basePath: dirname(__DIR__))
                     Route::post('/session/requests', [$c, 'request']);
                     Route::get('/{token}', [$c, 'scan'])->where('token', '[^/]+');
                     Route::post('/{token}/orders', [$c, 'submit'])->where('token', '[^/]+');
+                });
+            // M13b public online store (docs/m13-spec.md §b decision 3): same guard, licence `online_ordering`.
+            Route::prefix('api/public/online')->middleware(['api', 'tenant', GuardPublicQr::class.':online_ordering'])
+                ->group(function () {
+                    $c = PublicOnlineController::class;
+                    Route::get('/track/{token}', [$c, 'track'])->where('token', '[A-Za-z0-9]{1,100}');
+                    Route::get('/{slug}', [$c, 'store'])->where('slug', '[a-z0-9-]{1,60}');
+                    Route::post('/{slug}/quote', [$c, 'quote'])->where('slug', '[a-z0-9-]{1,60}');
+                    Route::post('/{slug}/orders', [$c, 'order'])->where('slug', '[a-z0-9-]{1,60}');
                 });
         },
     )

@@ -1,6 +1,20 @@
 import type { ApiError } from './api'
 
 const MESSAGES: Record<string, string> = {
+  online_store_not_found: 'This online store was not found, or it is switched off.',
+  online_not_licensed: 'Online ordering is not part of this plan.',
+  online_store_closed: 'The online store is closed or not taking orders.',
+  online_pickup_disabled: 'Pickup is switched off for this store.',
+  online_delivery_disabled: 'Delivery is switched off for this store.',
+  online_zone_inactive: 'That delivery zone is missing or archived.',
+  online_below_minimum: 'The order is below the minimum order amount.',
+  online_item_unavailable: 'Some items are not available right now.',
+  online_order_too_large: 'The order is over the online order limit.',
+  online_refused: 'The order was refused.',
+  rate_limited: 'Too many requests. Wait a moment and try again.',
+  online_order_not_found: 'That online order was not found.',
+  online_invalid_transition: 'That step is not allowed for this order now. Refresh the queue.',
+  online_rider_not_allowed: 'Only an open delivery order can have a rider.',
   reservation_invalid_transition: 'That status change is not allowed for this reservation (no-show only after the start time).',
   reservation_not_editable: 'Only pending or confirmed reservations can be edited.',
   reservation_table_conflict: 'That table already has a reservation overlapping this time.',

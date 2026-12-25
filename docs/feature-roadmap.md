@@ -1,10 +1,72 @@
-# Universal RMS: Feature Roadmap (after M9)
+# Universal RMS: Feature Roadmap
 
 Source: *Universal RMS Marketing Team Project Brief* v1.0 (8 Dec 2026), §4 "Complete Planned Feature Catalogue" (A–T),
-compared with the code at commit `480c73c`. This file lists **only what is still missing**. Order = build order.
+compared with the code at commit `480c73c`. M0–M9 (first release base) is listed done below; M10 onwards was the missing list. Order = build order.
 **S. Mobile is last**: it starts only after the first public release.
 
 Legend: `[ ]` not built · `[x]` done · `[~]` partly built (note says what exists)
+
+---
+
+## M0–M9: First release base (done)
+
+### M0–M1. Skeleton & control plane (`00d158c`)
+- [x] Laravel + React/Vite project skeleton, Windows native dev setup
+- [x] Control-plane database (tenants, plans, platform users)
+- [x] Tenant provisioning: one PostgreSQL database per tenant, encrypted DB credentials
+- [x] Tenant resolution by `X-Tenant` header or verified domain
+- [x] `rms:tenant:*` commands (create, owner, migrate, provision, status)
+
+### M2. Auth, users, business (`0abf5ab`, `6b09f6c`)
+- [x] Sign-in with Sanctum, sessions/tokens
+- [x] Users, roles and permission catalogue, branch-scoped access (L2)
+- [x] Business profile and branches
+- [x] Tax setup (VAT / SSCL)
+- [x] Audit log with branch scoping
+
+### M3. Menu & tables (`a1aa8fd`)
+- [x] Categories, menu items, modifiers
+- [x] Branch prices and branch availability
+- [x] Floors and tables
+
+### M4. POS & billing (`c1fd9e6`)
+- [x] POS orders (dine-in) with lines and modifiers
+- [x] Bills with tax, decimal money
+- [x] Split payments (cash / card / other)
+- [x] Refunds
+- [x] Receipts
+
+### M5. Kitchen display (`86221f6`)
+- [x] Kitchen stations and item routing
+- [x] KDS screen with ticket status flow
+- [x] Realtime updates over Reverb
+
+### M6. Offline POS (`64e90a8`, `eb726f2`)
+- [x] PWA install, works offline
+- [x] IndexedDB order queue
+- [x] Sync API with conflict handling
+- [x] Sync security hardening, QA tests
+
+### M7. Inventory (`956dda7`)
+- [x] Stock items
+- [x] Stock deduction on payment, restock on refund
+- [x] Stock adjustments
+- [x] Low-stock alerts
+- [x] Offline "Dismiss" for queued orders
+
+### M8. Customers, reports, platform admin (`04682af`, `b69582a`)
+- [x] Customer records, anonymise (business-wide roles only)
+- [x] Sales reports and export
+- [x] Dashboard
+- [x] Platform admin (tenants, plans) API + UI
+
+### M9. Operations & security (`55a8abd`, `480c73c`)
+- [x] Backup and restore
+- [x] Platform admin 2FA
+- [x] Docker / Nginx deploy files
+- [x] Load test
+- [x] Security review
+- [x] Report range limits (366 days)
 
 ---
 
@@ -91,28 +153,28 @@ Legend: `[ ]` not built · `[x]` done · `[~]` partly built (note says what exis
 ## M12: Customers, staff, finance
 
 ### M. Customers & loyalty (gaps)
-- [~] Profiles, order history, anonymise exist
-- [ ] Consent fields and opt-out handling
-- [ ] Customer preferences / notes
-- [ ] Loyalty points, rewards, tiers, redemption rules
-- [ ] Feedback and service recovery records
-- [ ] Segments and promotional campaigns
+- [x] Profiles, order history, anonymise exist
+- [x] Consent fields and opt-out handling (M12a)
+- [x] Customer preferences / notes (M12a)
+- [x] Loyalty points, rewards, tiers, redemption rules (M12a, POS redemption)
+- [x] Feedback and service recovery records (M12a)
+- [~] Segments and promotional campaigns (segments + CSV export; sending campaigns needs R)
 
 ### N. Staff & HR (gaps)
-- [~] Users, roles, permissions, login history exist
-- [ ] Employee profile (job role, branch assignment, contact)
-- [ ] Shift schedules (rota)
-- [ ] Attendance / clock in-out, timesheets
-- [ ] Cashier shift records (links to M10 shifts)
-- [ ] Staff performance reports
-- [ ] Payroll / HR export or integration
+- [x] Users, roles, permissions, login history exist
+- [x] Employee profile (job role, branch assignment, contact) (M12b)
+- [x] Shift schedules (rota) (M12b)
+- [x] Attendance / clock in-out, timesheets (M12b, PIN clock with lockout)
+- [x] Cashier shift records (links to M10 shifts) (M12b)
+- [x] Staff performance reports (M12b)
+- [~] Payroll / HR export or integration (payroll CSV done; no HR integration)
 
 ### O. Finance, accounting & cash (all)
-- [ ] Payment reconciliation (per method, per day)
-- [ ] Expenses and petty cash / cash movements
-- [ ] Tax summaries (VAT, SSCL) for filing
-- [ ] Accounting export (CSV) and account mapping
-- [ ] Period summaries (day close, month close)
+- [x] Payment reconciliation (per method, per day) (M12c)
+- [x] Expenses and petty cash / cash movements (M12c)
+- [x] Tax summaries (VAT, SSCL) for filing (M12c)
+- [x] Accounting export (CSV) and account mapping (M12c)
+- [x] Period summaries (day close, month close) (M12c, with reopen)
 - [ ] Accounting platform connectors (e.g. QuickBooks, Xero) via R
 
 ---
@@ -135,11 +197,11 @@ Legend: `[ ]` not built · `[x]` done · `[~]` partly built (note says what exis
 - [ ] Kiosk-specific menu and availability
 
 ### I. Reservations & waitlist (all)
-- [ ] Create, edit, cancel, confirm reservations
-- [ ] Guest count, date/time, contact, special requests
-- [ ] Table allocation and reservation status (links to C)
-- [ ] Waitlist queue with estimated wait
-- [ ] Reservation history, customer notes
+- [x] Create, edit, cancel, confirm reservations (M13a)
+- [x] Guest count, date/time, contact, special requests (M13a)
+- [x] Table allocation and reservation status (links to C) (M13a)
+- [x] Waitlist queue with estimated wait (M13a)
+- [x] Reservation history, customer notes (M13a)
 
 ---
 
@@ -156,8 +218,8 @@ Legend: `[ ]` not built · `[x]` done · `[~]` partly built (note says what exis
 ### Q. Reports & analytics (gaps)
 - [~] Sales reports, dashboard, export exist
 - [ ] Sales by channel; peak-hour report; average order value trend
-- [ ] Inventory, wastage, purchasing, food-cost reports
-- [ ] Staff / cashier performance reports
+- [x] Inventory, wastage, purchasing, food-cost reports (M11)
+- [x] Staff / cashier performance reports (M12b)
 - [ ] Multi-branch comparison, consolidated dashboard
 - [ ] AI summaries, trends, anomaly flags (labelled as estimates)
 - [ ] Forecasts (labelled as estimates)

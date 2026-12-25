@@ -80,3 +80,116 @@ non-available table), `waitlist_invalid_transition` 409, `phone_invalid` 422; ot
 - `GET /branches/{branch}/rota`: `meta.branch_timezone` (decision 8).
 - PIN clock (decision 7): after `rms.staff.pin_device_max_attempts` (env `RMS_STAFF_PIN_DEVICE_MAX_ATTEMPTS`, 20) wrong PINs per tenant+branch+IP
   in 10 min → `attendance_pin_locked` 429 with `details.scope = "device"`.
+
+## b. Online ordering (pickup + delivery) + carry-over
+Spec §6.13 (online_order_settings, delivery_zones, delivery_orders, delivery_status_history, delivery_assignments).
+Reuse M10b `Modules/Qr` public patterns (public token/slug route, rate limits, menu channel `online`, server-side pricing) and
+M10c order types `pickup`/`delivery` + `delivery_fee`. New module `Modules/Online`, licence code `online_ordering` (needs `pos`).
+
+### Decisions
+1. **Settings per branch** (`online_order_settings`): enabled, pickup_enabled, delivery_enabled, minimum_order (BigDecimal),
+   pickup_prep_minutes, delivery_minutes, accepting_orders toggle, opening hours reuse branch hours if present (else always open).
+   Manage with `online.manage`; view `online.view`.
+2. **Delivery zones**: name, delivery_fee, minimum_order override (nullable), status active/archived. No map polygons in M13:
+   customer picks a zone from a list (boundary = text description). Archive, never delete.
+3. **Public API** (no auth, `X-Tenant` + branch public slug/token, throttled like QR): GET store (settings, zones, menu for channel
+   `online` with availability), POST quote (server prices items, modifiers, tax, fee; nothing trusted from client), POST order
+   (name, phone LK-validated, pickup|delivery, zone + address text for delivery, notes, idempotency key). Returns order number +
+   public tracking token; GET tracking by token shows status + ETA only (no PII beyond first name).
+4. **Refusals**: store closed/not accepting, pickup/delivery disabled, below minimum (`online_below_minimum`, details.minimum),
+   zone inactive, item unavailable/not on online channel, honeypot/rate limit. All via `RuleViolation`.
+5. **Flow** (`online_status`): pending → accepted → preparing → ready → (pickup: completed | delivery: out_for_delivery → delivered)
+   ; pending/accepted → rejected/cancelled with reason. Accept sends items to KDS (existing routing). History rows in
+   `delivery_status_history`-style table `online_order_events` (append-only, user, at). Staff perms: `online.orders` view/act.
+6. **Payment**: pay at counter / cash on delivery; the order is settled on POS as today. Never marked paid by the public API.
+7. **Rider assignment**: optional employee (M12b employees, branch-scoped) on delivery orders; assigned_at stored.
+8. **Realtime**: new online order broadcasts to the branch channel (Reverb) so the staff queue updates; polling fallback.
+9. **Carry-over (Sanka decision)**: waitlist seat (and reservation seat) at a table with a reservation starting within
+   the branch default reservation length returns success plus `meta.warnings[] = {code: reservation_soon, starts_at, guest_name}`;
+   never blocks. Frontend shows it.
+
+### b. API (Forge fills in when built)
+
+Licence module `online_ordering` (needs `pos`, in the standard plan). Permissions: `online.view`, `online.manage`
+(Manager), `online.orders` (Manager, Cashier). Staff routes sit under `/api/v1/branches/{branch}/online`, with branch scope.
+Money is a string with 2 decimals. Times are ISO 8601 UTC.
+
+Staff:
+- `GET /settings` (online.view) returns `{branch_id, configured, public_slug, enabled, accepting_orders, pickup_enabled,
+  delivery_enabled, minimum_order, pickup_prep_minutes, delivery_minutes, open, updated_at}`. Before the first save,
+  `configured=false` and the defaults are returned.
+- `PUT /settings` (online.manage) takes any of the fields above.
+  - `public_slug` is required on the first save: lowercase `a-z0-9-`, 3–60 characters, unique across the tenant.
+  - Minutes are 0–600; `minimum_order` is 0–1,000,000.
+- `GET /zones?status=active|archived` (online.view) returns `[{id, name, delivery_fee, minimum_order|null,
+  boundary_description, status, sort_order, updated_at}]`.
+- `POST /zones` (online.manage) takes `{name, delivery_fee, minimum_order?, boundary_description?, sort_order?}` and returns 201.
+- `PATCH /zones/{zone}` (online.manage) takes the same fields plus `status`. Archive with `status: "archived"`; zones
+  are never deleted. Active zone names are unique per branch, case-insensitive (422 on `name`).
+- `GET /orders?status=a,b&fulfilment=pickup|delivery&date=Y-m-d` (online.orders):
+  - Without `status`, it returns the open queue (pending to out_for_delivery), oldest first, at most 300.
+  - `meta.poll_seconds=20` is the polling fallback interval.
+  - Each card is `{id, order_id, order_number, order_status, online_status, next[], fulfilment, customer_name,
+    customer_phone, delivery_address, zone{id,name}|null, note, eta_at, reason, rider{employee_id,name}|null,
+    rider_assigned_at, grand_total, line_count, placed_at, updated_at}`.
+  - `next[]` lists the statuses the order can move to now; drive the buttons from it.
+- `GET /orders/{id}` returns the card plus `lines[{name, variant, qty, modifiers[], components[], note, price,
+  promotion}]`, `totals{subtotal, discount_total, service_charge_total, tax_total, delivery_fee, grand_total}` and
+  `events[{type: placed|status|rider, from, to, reason, rider_employee_id, user_id, at}]`.
+- `POST /orders/{id}/status` takes `{status, reason?}` and returns the detail.
+  - `reason` (3–255 characters) is required for `rejected` and `cancelled`.
+  - A step that is not allowed returns 409 `online_invalid_transition` with details `{from, to, allowed}`.
+  - `accepted` sends the lines to the KDS and sets `eta_at` (pickup prep minutes or delivery minutes).
+  - `rejected` and `cancelled` cancel the POS order. If it has been paid, this returns 409 `order_not_cancellable`.
+  - `completed` and `delivered` do not settle payment; the order is paid at the POS as usual.
+- `PUT /orders/{id}/rider` takes `{employee_id|null}`.
+  - The employee must be active and linked to this branch (422 on `employee_id`).
+  - Only an open delivery order can take a rider (409 `online_rider_not_allowed`).
+- Realtime: the private channel `tenant.{tenantId}.branch.{branchId}.foh` receives the event `online.order.created` with
+  `{online_order_id, order_id, order_number, fulfilment}`. On this event, refetch the queue.
+- Menu: items opt in with `channels` containing `"online"` (`MenuItem` PATCH `channels`). Existing items are not opted in.
+
+Public (no auth): base `/api/public/online`, header `X-Tenant: <slug>` or a verified domain.
+- Writes need an `Origin` of the app URL, `QR_ALLOWED_ORIGINS` or the verified domain (otherwise 403), and a JSON body
+  (otherwise 415). This is the QR guard.
+- Without the licence: 423 `online_not_licensed`.
+- Responses are `Cache-Control: no-store`.
+- `GET /{slug}` returns `{branch{name, currency}, open, pickup_enabled, delivery_enabled, minimum_order,
+  pickup_prep_minutes, delivery_minutes, zones[{id, name, delivery_fee, minimum_order, boundary_description}],
+  categories[]}`. `categories` has the same shape as the QR menu (items, variants with price/available/promotion,
+  modifier_groups, combo_groups).
+  - An unknown slug, a disabled store and an inactive branch all return 404 `online_store_not_found`.
+  - A store that is not accepting orders still loads, with `open=false`.
+- `POST /{slug}/quote` takes `{fulfilment: pickup|delivery, zone_id (delivery), lines[{menu_item_id, variant_id?,
+  modifier_ids[], components[{group_id, item_variant_id}]?, qty 1–50, note?}]}` and returns `{lines[], totals{}}`.
+  Nothing is saved.
+- `POST /{slug}/orders` takes the quote body plus `{idempotency_key (8–64, A-Za-z0-9_-), name, phone, address (delivery),
+  notes?, website (honeypot, leave empty)}`.
+  - Returns 201 `{order_number, tracking_token, status, fulfilment, totals, placed_at}`.
+  - Sending the same key again returns the same answer and the same token.
+- `GET /track/{token}` returns `{order_number, status, fulfilment, first_name, eta_at, branch_name, placed_at,
+  updated_at}`. An unknown token returns 404 `online_order_not_found`.
+- Refusals return `error.code` as follows:
+
+  | Code | Status | Meaning |
+  |---|---|---|
+  | `online_store_closed` | 423 | Store is closed or not accepting orders |
+  | `online_pickup_disabled` / `online_delivery_disabled` | 422 | That fulfilment type is off |
+  | `online_zone_inactive` | 422 | Zone is missing or archived |
+  | `online_below_minimum` | 422 | details `{minimum, subtotal}`; the zone minimum overrides the branch minimum and is compared with the subtotal before the fee |
+  | `online_item_unavailable` | 422 | details `{menu_item_ids}` |
+  | `item_not_on_channel` | 422 | Item is not on the online channel |
+  | `online_order_too_large` | 422 | Over the 100,000 cap |
+  | `phone_invalid` | 422 | Phone is not a valid LK number |
+  | `online_refused` | 422 | Honeypot was filled |
+  | `rate_limited` | 429 | Has a `Retry-After` header |
+- Limits:
+  - Per IP: 60 store views a minute, 30 quotes a minute, 5 orders per 10 minutes, 60 tracking views a minute.
+  - Per branch: 120 orders per 10 minutes.
+  - Per tenant: 600 requests a minute.
+  - Per IP: 20 not-found answers per 10 minutes.
+
+Decision 9: `POST /branches/{b}/reservations/{id}/status` and `POST /branches/{b}/waitlist/{id}/status` with
+`status=seated` return `meta.warnings[]`, empty or containing `{code: reservation_soon, starts_at, guest_name,
+reservation_id}`. A warning is added for each other pending or confirmed reservation on that table starting within
+`reservation_default_minutes` from now.

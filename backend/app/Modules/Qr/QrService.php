@@ -94,7 +94,7 @@ class QrService
     }
 
     /** Map public lines to PosService input. Unknown / hidden / unavailable items: one 422 listing them (§6). */
-    private function resolveLines(Branch $branch, array $lines): array
+    public function resolveLines(Branch $branch, array $lines, string $code = 'qr_item_unavailable'): array
     {
         $variants = ItemVariant::query()
             ->whereIn('menu_item_id', array_column($lines, 'menu_item_id'))
@@ -121,7 +121,7 @@ class QrService
                 + (isset($line['components']) ? ['components' => array_values($line['components'])] : []);
         }
         if ($bad) {
-            throw new RuleViolation('qr_item_unavailable', 'Some items are not available right now.', 422, ['menu_item_ids' => array_values(array_unique($bad))]);
+            throw new RuleViolation($code, 'Some items are not available right now.', 422, ['menu_item_ids' => array_values(array_unique($bad))]);
         }
 
         return $inputs;

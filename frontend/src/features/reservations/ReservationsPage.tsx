@@ -6,7 +6,7 @@ import { useAuth } from '../../shared/use-auth'
 import type { DiningTable } from '../../shared/types'
 import { addYmd, browserZone, todayIn, tzFromLocalInput, tzTime, tzToLocalInput } from '../../shared/tz'
 import { useInventoryBranch } from '../inventory/inventoryShared'
-import { RES_LABEL, RES_TONE, useBranchTables, type Reservation, type ResStatus } from './reservationsShared'
+import { RES_LABEL, RES_TONE, seatWarnings, useBranchTables, type Reservation, type ResStatus } from './reservationsShared'
 
 /** /admin/reservations (m13-spec §a): one branch-local day, create/edit, table allocation, status flow, cancel with reason. */
 export default function ReservationsPage() {
@@ -20,16 +20,18 @@ export default function ReservationsPage() {
   const tables = useBranchTables(branchId)
   const [modal, setModal] = useState<null | 'new' | { edit: Reservation } | { view: Reservation } | { status: Reservation; to: ResStatus }>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [warnings, setWarnings] = useState<string[]>([])
   const [now] = useState(() => Date.now())
   const rows = loaded.data?.data ?? []
   const manage = can('reservations.manage')
   const canOrder = branchesFor('orders.manage').some((b) => b.id === branchId)
-  const done = (m: string) => { setModal(null); setNotice(m); loaded.reload() }
+  const done = (m: string, w: string[] = []) => { setModal(null); setNotice(m); setWarnings(w); loaded.reload() }
 
   return (
     <div>
       <PageHeader title="Reservations">{manage && <Button disabled={!branchId} onClick={() => setModal('new')}>New reservation</Button>}</PageHeader>
       {notice && <Notice tone="success">{notice}</Notice>}
+      {warnings.map((w) => <Notice key={w} tone="info">{w}</Notice>)}
       <div className="mb-3 flex flex-wrap items-end gap-2">
         {branches.length > 1 && <div className="w-44"><Field label="Branch"><Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field></div>}
         <Button variant="secondary" aria-label="Previous day" onClick={() => setDate((d) => addYmd(d, -1))}>←</Button>
@@ -133,7 +135,7 @@ function ReservationForm({ branchId, tz, date, tables, defaultMinutes, reservati
   )
 }
 
-function StatusModal({ branchId, r, to, tables, canOrder, onClose, onDone }: { branchId: string; r: Reservation; to: ResStatus; tables: DiningTable[]; canOrder: boolean; onClose: () => void; onDone: (m: string) => void }) {
+function StatusModal({ branchId, r, to, tables, canOrder, onClose, onDone }: { branchId: string; r: Reservation; to: ResStatus; tables: DiningTable[]; canOrder: boolean; onClose: () => void; onDone: (m: string, warnings?: string[]) => void }) {
   const [reason, setReason] = useState('')
   const [tableId, setTableId] = useState(r.table_id ?? '')
   const [openOrder, setOpenOrder] = useState(false)
@@ -142,8 +144,8 @@ function StatusModal({ branchId, r, to, tables, canOrder, onClose, onDone }: { b
     const body: Record<string, unknown> = { status: to }
     if (to === 'cancelled') body.reason = reason.trim()
     if (to === 'seated') { body.table_id = tableId || undefined; if (canOrder && openOrder) body.open_order = true }
-    await api(`/branches/${branchId}/reservations/${r.id}/status`, { method: 'POST', body })
-    onDone(`${r.guest_name}: ${RES_LABEL[to].toLowerCase()}.`)
+    const { meta } = await apiWithMeta(`/branches/${branchId}/reservations/${r.id}/status`, { method: 'POST', body })
+    onDone(`${r.guest_name}: ${RES_LABEL[to].toLowerCase()}.`, seatWarnings(meta))
   })
   const extra = to === 'cancelled'
     ? <Field label="Reason" error={s.fields.reason}><Textarea maxLength={255} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>

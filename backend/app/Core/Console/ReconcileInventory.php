@@ -23,8 +23,11 @@ class ReconcileInventory extends Command
             Order::query()->whereIn('status', ['paid', 'partially_refunded', 'refunded'])
                 ->whereNotExists(fn ($q) => $q->from('inventory_sale_applications as a')->whereColumn('a.order_id', 'orders.id'))
                 ->lazyById()->each(function (Order $order) use ($inventory, &$n) {
-                    InventoryService::db()->transaction(function () use ($inventory, $order, &$n) {
-                        $n += $inventory->deductForOrder($order, $order->closed_by ?? $order->opened_by) ? 1 : 0;
+                    if (($by = $order->closed_by ?? $order->opened_by) === null) {
+                        return; // a customer-placed order nobody closed has no user to record the movement against
+                    }
+                    InventoryService::db()->transaction(function () use ($inventory, $order, $by, &$n) {
+                        $n += $inventory->deductForOrder($order, $by) ? 1 : 0;
                     });
                 });
 

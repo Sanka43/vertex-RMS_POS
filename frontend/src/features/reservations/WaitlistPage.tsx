@@ -5,7 +5,7 @@ import { Badge, Button, ConfirmModal, Field, FormError, Input, Modal, Notice, Pa
 import { useAuth } from '../../shared/use-auth'
 import { browserZone, tzTime } from '../../shared/tz'
 import { useInventoryBranch } from '../inventory/inventoryShared'
-import { useBranchTables, WAIT_TONE, type WaitEntry, type WaitStatus } from './reservationsShared'
+import { seatWarnings, useBranchTables, WAIT_TONE, type WaitEntry, type WaitStatus } from './reservationsShared'
 
 const mins = (m: number | null | undefined) => (m == null ? '—' : `${m} min`)
 
@@ -20,9 +20,10 @@ export default function WaitlistPage() {
   const tables = useBranchTables(branchId)
   const [modal, setModal] = useState<null | 'new' | { e: WaitEntry; to: WaitStatus }>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [warnings, setWarnings] = useState<string[]>([])
   const rows = loaded.data?.data ?? []
   const manage = can('reservations.manage')
-  const done = (m: string) => { setModal(null); setNotice(m); loaded.reload(); tables.reload() }
+  const done = (m: string, w: string[] = []) => { setModal(null); setNotice(m); setWarnings(w); loaded.reload(); tables.reload() }
 
   return (
     <div>
@@ -31,6 +32,7 @@ export default function WaitlistPage() {
         {manage && <Button disabled={!branchId} onClick={() => setModal('new')}>Add to waitlist</Button>}
       </PageHeader>
       {notice && <Notice tone="success">{notice}</Notice>}
+      {warnings.map((w) => <Notice key={w} tone="info">{w}</Notice>)}
       <div className="mb-3 flex flex-wrap items-end gap-3">
         {branches.length > 1 && <div className="w-44"><Field label="Branch"><Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field></div>}
         <Toggle label="Show today's seated and left" checked={closed} onChange={setClosed} />
@@ -95,7 +97,7 @@ function AddModal({ branchId, onClose, onDone }: { branchId: string; onClose: ()
   )
 }
 
-function WaitStatusModal({ branchId, e, to, tables, onClose, onDone }: { branchId: string; e: WaitEntry; to: WaitStatus; tables: { id: string; code: string; seats: number }[]; onClose: () => void; onDone: (m: string) => void }) {
+function WaitStatusModal({ branchId, e, to, tables, onClose, onDone }: { branchId: string; e: WaitEntry; to: WaitStatus; tables: { id: string; code: string; seats: number }[]; onClose: () => void; onDone: (m: string, warnings?: string[]) => void }) {
   const [tableId, setTableId] = useState('')
   const s = useSubmit()
   const label = { notified: 'Notify', seated: 'Seat', left: 'Mark as left', waiting: '' }[to]
@@ -103,6 +105,6 @@ function WaitStatusModal({ branchId, e, to, tables, onClose, onDone }: { branchI
     <ConfirmModal title={`${label}: ${e.guest_name}`} danger={to === 'left'} confirmLabel={label} busy={s.busy} error={s.error} onClose={onClose}
       body={<p>{e.party_size} guests{to === 'notified' ? '. Tell the guest their table is nearly ready.' : '.'}</p>}
       extra={to === 'seated' ? <Field label="Table (optional)" error={s.fields.table_id}><Select value={tableId} onChange={(x) => setTableId(x.target.value)}><option value="">No table</option>{tables.map((t) => <option key={t.id} value={t.id}>{t.code} · {t.seats} seats</option>)}</Select></Field> : undefined}
-      onConfirm={() => void s.run(async () => { await api(`/branches/${branchId}/waitlist/${e.id}/status`, { method: 'POST', body: { status: to, table_id: to === 'seated' && tableId ? tableId : undefined } }); onDone(`${e.guest_name}: ${to}.`) })} />
+      onConfirm={() => void s.run(async () => { const { meta } = await apiWithMeta(`/branches/${branchId}/waitlist/${e.id}/status`, { method: 'POST', body: { status: to, table_id: to === 'seated' && tableId ? tableId : undefined } }); onDone(`${e.guest_name}: ${to}.`, seatWarnings(meta)) })} />
   )
 }

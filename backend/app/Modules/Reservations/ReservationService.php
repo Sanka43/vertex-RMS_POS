@@ -172,6 +172,27 @@ class ReservationService
 
     // ---- Waitlist (decision 4) ----
 
+    /**
+     * Decision 9 (M13b): seating never blocks, but warn when another pending/confirmed reservation on this table
+     * starts within the branch reservation_default_minutes from now.
+     *
+     * @return list<array{code:string, starts_at:string, guest_name:string, reservation_id:string}>
+     */
+    public function seatWarnings(Branch $branch, ?string $tableId, ?string $exceptReservationId = null): array
+    {
+        if ($tableId === null) {
+            return [];
+        }
+        $now = now()->utc();
+
+        return Reservation::query()->where('branch_id', $branch->id)->where('table_id', $tableId)->whereIn('status', ['pending', 'confirmed'])
+            ->when($exceptReservationId, fn ($q, $id) => $q->where('id', '<>', $id))
+            ->where('starts_at', '>=', $now)->where('starts_at', '<', $now->copy()->addMinutes((int) ($branch->reservation_default_minutes ?: 90)))
+            ->orderBy('starts_at')->get()
+            ->map(fn (Reservation $r) => ['code' => 'reservation_soon', 'starts_at' => $r->starts_at->toIso8601String(),
+                'guest_name' => $r->guest_name, 'reservation_id' => $r->id])->all();
+    }
+
     /** Average minutes from join to seat of the last 20 entries seated today at the branch, else null. */
     public function averageWait(Branch $branch): ?int
     {

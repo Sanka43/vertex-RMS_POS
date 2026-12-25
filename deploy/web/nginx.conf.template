@@ -95,6 +95,10 @@ server {
     location ^~ /q/ {
         try_files /qr.html =404;
     }
+    # Online store and order tracking (M13b): same internal redirect, so tracking tokens stay out of the log.
+    location ^~ /o/ {
+        try_files /online.html =404;
+    }
     location = /sw.js {
         try_files $uri =404;
     }

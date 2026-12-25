@@ -1,5 +1,6 @@
 import { useCallback } from 'react'
 import { apiPage } from '../../shared/api'
+import { formatDateTime } from '../../shared/format'
 import { useLoad } from '../../shared/hooks'
 import type { DiningTable } from '../../shared/types'
 
@@ -22,6 +23,12 @@ export type WaitEntry = {
 export const RES_LABEL: Record<ResStatus, string> = { pending: 'Pending', confirmed: 'Confirmed', seated: 'Seated', completed: 'Completed', cancelled: 'Cancelled', no_show: 'No-show' }
 export const RES_TONE = { pending: 'amber', confirmed: 'blue', seated: 'green', completed: 'grey', cancelled: 'red', no_show: 'red' } as const
 export const WAIT_TONE = { waiting: 'amber', notified: 'blue', seated: 'green', left: 'grey' } as const
+
+/** m13-spec §b decision 9: seat responses carry meta.warnings (reservation_soon); never blocking. */
+export function seatWarnings(meta: Record<string, unknown>): string[] {
+  const list = Array.isArray(meta.warnings) ? (meta.warnings as { code?: string; starts_at?: string; guest_name?: string }[]) : []
+  return list.filter((w) => w.code === 'reservation_soon').map((w) => `This table has a reservation for ${w.guest_name ?? 'a guest'} at ${w.starts_at ? formatDateTime(w.starts_at) : 'soon'}.`)
+}
 
 /** Active tables of the branch for allocation (first 50, the API page size). */
 export function useBranchTables(branchId: string) {

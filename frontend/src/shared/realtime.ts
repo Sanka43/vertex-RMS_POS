@@ -237,3 +237,33 @@ export function useFohChannel(branchId: string, onReady: (e: OrderReadyEvent) =>
   }, [branchId, tenantId])
   return live
 }
+
+/**
+ * M13b: `online.order.created` on the branch foh channel (ids only: callers refetch). Returns true while
+ * subscribed. Uses stopListening, not leave, so useFohChannel on the same channel keeps working.
+ */
+export function useOnlineOrderEvents(branchId: string, onCreated: (payload: Record<string, unknown>) => void) {
+  const { me } = useAuth()
+  const tenantId = me?.tenant.id
+  const ref = useRef(onCreated)
+  useEffect(() => { ref.current = onCreated })
+  const [live, setLive] = useState(false)
+  useEffect(() => {
+    const e = branchId && tenantId ? getEcho() : null
+    if (!e) return
+    const channel = e.private(`tenant.${tenantId}.branch.${branchId}.foh`)
+    const conn = (e.connector as unknown as { pusher: { connection: PusherConnection } }).pusher.connection
+    const onState = ({ current }: { current: string }) => { if (current !== 'connected') setLive(false) }
+    conn.bind('state_change', onState)
+    channel.subscribed(() => setLive(conn.state === 'connected'))
+    channel.error(() => setLive(false))
+    const fn = (p: Record<string, unknown>) => ref.current(p)
+    channel.listen('.online.order.created', fn)
+    return () => {
+      conn.unbind('state_change', onState)
+      channel.stopListening('.online.order.created', fn)
+      setLive(false)
+    }
+  }, [branchId, tenantId])
+  return live
+}

@@ -24,9 +24,19 @@ class QrPresenter
 
     public function menu(Branch $branch, DiningTable $table): array
     {
+        return [
+            'branch' => ['name' => $branch->name, 'currency' => $branch->currency, 'open' => $branch->status === 'active'],
+            'table' => ['name' => $table->code],
+            'categories' => $this->categories($branch, 'qr'),
+        ];
+    }
+
+    /** Public menu categories for one channel (`qr`, M13b `online`): active, scheduled-now items with branch prices and availability. */
+    public function categories(Branch $branch, string $channel): array
+    {
         $prices = BranchMenuPrice::query()->where('branch_id', $branch->id)->get()->keyBy('item_variant_id');
         $categories = MenuCategory::query()->where('business_id', $branch->business_id)->whereNull('archived_at')
-            ->with(['items' => fn ($q) => $q->whereNull('archived_at')->whereJsonContains('channels', 'qr')->orderBy('sort_order')->orderBy('name')
+            ->with(['items' => fn ($q) => $q->whereNull('archived_at')->whereJsonContains('channels', $channel)->orderBy('sort_order')->orderBy('name')
                 ->with(['variants', 'modifierGroups.options', 'comboGroups.choices.variant.item'])])
             ->orderBy('sort_order')->orderBy('name')->get();
         // M10c §c3: what a promotion running now would take off one unit (the server still decides when the line is added).
@@ -36,43 +46,39 @@ class QrPresenter
         $items = $categories->flatMap->items;
         $promotions = new PromotionEngine($branch, $items->pluck('id')->all(), $categories->pluck('id')->all());
 
-        return [
-            'branch' => ['name' => $branch->name, 'currency' => $branch->currency, 'open' => $branch->status === 'active'],
-            'table' => ['name' => $table->code],
-            'categories' => $categories->map(fn ($c) => [
-                'id' => $c->id, 'name' => $c->name,
-                'items' => $c->items->map(function ($item) use ($prices, $promotions) {
-                    $variants = $item->variants->where('is_active', true)->map(function ($v) use ($prices, $promotions, $item) {
-                        $price = Money::of($prices->get($v->id)?->price ?? $v->base_price);
-                        $promo = $promotions->best($item->id, $item->category_id, $price, 1);
-
-                        return [
-                            'id' => $v->id, 'name' => $v->name, 'price' => Money::str($price),
-                            'available' => $prices->get($v->id)?->is_available ?? true,
-                            'promotion' => $promo ? ['name' => $promo['promotion']->name, 'price' => Money::str($price->minus($promo['discount']))] : null,
-                        ];
-                    })->values();
+        return $categories->map(fn ($c) => [
+            'id' => $c->id, 'name' => $c->name,
+            'items' => $c->items->map(function ($item) use ($prices, $promotions) {
+                $variants = $item->variants->where('is_active', true)->map(function ($v) use ($prices, $promotions, $item) {
+                    $price = Money::of($prices->get($v->id)?->price ?? $v->base_price);
+                    $promo = $promotions->best($item->id, $item->category_id, $price, 1);
 
                     return [
-                        'id' => $item->id, 'name' => $item->name, 'description' => $item->description, 'photo_url' => MenuImageService::url($item->image_path), 'image_url' => MenuImageService::url($item->image_path), 'thumb_url' => MenuImageService::url($item->thumb_path),
-                        'available' => $variants->contains('available', true),
-                        'variants' => $variants->all(),
-                        // M10d d4.10: the same picker as POS; component names only, upgrades as price.
-                        'kind' => $item->kind ?? 'item',
-                        'combo_groups' => $item->isCombo() ? collect(ComboController::present($item))->map(fn ($g) => [
-                            'id' => $g['id'], 'name' => $g['name'], 'min_select' => $g['min_select'], 'max_select' => $g['max_select'],
-                            'choices' => array_map(fn ($c) => ['item_variant_id' => $c['item_variant_id'], 'name' => $c['name'], 'variant_name' => $c['variant_name'],
-                                'price' => Money::str($c['price_delta']), 'is_default' => $c['is_default']], $g['choices']),
-                        ])->all() : [],
-                        'modifier_groups' => $item->modifierGroups->whereNull('archived_at')->map(fn ($g) => [
-                            'id' => $g->id, 'name' => $g->name, 'min_select' => $g->min_select, 'max_select' => $g->max_select,
-                            'options' => $g->options->where('is_active', true)->map(fn ($o) => ['id' => $o->id, 'name' => $o->name,
-                                'price' => Money::str($o->price_delta)])->values()->all(),
-                        ])->values()->all(),
+                        'id' => $v->id, 'name' => $v->name, 'price' => Money::str($price),
+                        'available' => $prices->get($v->id)?->is_available ?? true,
+                        'promotion' => $promo ? ['name' => $promo['promotion']->name, 'price' => Money::str($price->minus($promo['discount']))] : null,
                     ];
-                })->values()->all(),
-            ])->filter(fn ($c) => $c['items'])->values()->all(),
-        ];
+                })->values();
+
+                return [
+                    'id' => $item->id, 'name' => $item->name, 'description' => $item->description, 'photo_url' => MenuImageService::url($item->image_path), 'image_url' => MenuImageService::url($item->image_path), 'thumb_url' => MenuImageService::url($item->thumb_path),
+                    'available' => $variants->contains('available', true),
+                    'variants' => $variants->all(),
+                    // M10d d4.10: the same picker as POS; component names only, upgrades as price.
+                    'kind' => $item->kind ?? 'item',
+                    'combo_groups' => $item->isCombo() ? collect(ComboController::present($item))->map(fn ($g) => [
+                        'id' => $g['id'], 'name' => $g['name'], 'min_select' => $g['min_select'], 'max_select' => $g['max_select'],
+                        'choices' => array_map(fn ($c) => ['item_variant_id' => $c['item_variant_id'], 'name' => $c['name'], 'variant_name' => $c['variant_name'],
+                            'price' => Money::str($c['price_delta']), 'is_default' => $c['is_default']], $g['choices']),
+                    ])->all() : [],
+                    'modifier_groups' => $item->modifierGroups->whereNull('archived_at')->map(fn ($g) => [
+                        'id' => $g->id, 'name' => $g->name, 'min_select' => $g->min_select, 'max_select' => $g->max_select,
+                        'options' => $g->options->where('is_active', true)->map(fn ($o) => ['id' => $o->id, 'name' => $o->name,
+                            'price' => Money::str($o->price_delta)])->values()->all(),
+                    ])->values()->all(),
+                ];
+            })->values()->all(),
+        ])->filter(fn ($c) => $c['items'])->values()->all();
     }
 
     public function submitted(QrOrder $qrOrder, string $submitId): array

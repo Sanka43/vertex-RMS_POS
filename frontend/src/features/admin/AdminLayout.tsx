@@ -25,6 +25,8 @@ const links: NavItem[] = [
   { to: '/admin/tables', label: 'Floors & tables', permission: 'tables.view' },
   { to: '/admin/reservations', label: 'Reservations', permission: 'reservations.view', module: 'reservations' },
   { to: '/admin/waitlist', label: 'Waitlist', permission: 'reservations.view', module: 'reservations' },
+  { to: '/admin/online/orders', label: 'Online orders', permission: 'online.orders', module: 'online_ordering' },
+  { to: '/admin/online', label: 'Online store', permission: 'online.view', module: 'online_ordering' },
   { to: '/admin/qr', label: 'QR codes', permission: 'qr.manage', module: 'qr' },
   { to: '/admin/cash-drawers', label: 'Cash drawers', permission: 'branches.manage' },
   { to: '/admin/users', label: 'Staff', permission: 'users.view' },

@@ -64,7 +64,9 @@ class ReservationController
         $data = $request->validate($this->rules(false));
         $r = DB::connection('tenant')->transaction(fn () => $this->service->update($branch, $this->find($branch, $reservation, true), $data));
 
-        return ApiResponse::ok(ReservationPresenter::reservation($r->refresh(), $this->table($r)), 'Reservation updated.');
+        $warnings = $data['status'] === 'seated' ? $this->service->seatWarnings($branch, $r->table_id, $r->id) : [];
+
+        return ApiResponse::ok(ReservationPresenter::reservation($r->refresh(), $this->table($r)), 'Reservation updated.', meta: ['warnings' => $warnings]);
     }
 
     /** Body: status (confirmed|seated|completed|cancelled|no_show), reason (cancel), table_id + open_order (seat). */

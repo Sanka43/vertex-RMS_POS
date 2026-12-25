@@ -21,11 +21,12 @@ class PlatformCatalogSeeder extends Seeder
         'reports' => ['Reports', ['pos']],
         'qr' => ['QR table ordering', ['pos', 'tables']],
         'reservations' => ['Reservations and waitlist', ['tables']],
+        'online_ordering' => ['Online ordering (pickup and delivery)', ['pos']],
     ];
 
     private const PLANS = [
         'starter' => ['Starter', ['foundation', 'menu', 'tables', 'pos', 'reports']],
-        'standard' => ['Standard', ['foundation', 'menu', 'tables', 'pos', 'kds', 'inventory', 'customers', 'reports', 'qr', 'reservations']],
+        'standard' => ['Standard', ['foundation', 'menu', 'tables', 'pos', 'kds', 'inventory', 'customers', 'reports', 'qr', 'reservations', 'online_ordering']],
     ];
 
     /** Platform operator permissions (docs/m8-spec.md); `name` holds the code. */

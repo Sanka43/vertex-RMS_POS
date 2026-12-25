@@ -34,6 +34,7 @@ use App\Modules\Menu\MenuCsvController;
 use App\Modules\Menu\MenuItemController;
 use App\Modules\Menu\MenuScheduleController;
 use App\Modules\Menu\ModifierGroupController;
+use App\Modules\Online\OnlineController;
 use App\Modules\Pos\BillController;
 use App\Modules\Pos\CashDrawerController;
 use App\Modules\Pos\OrderController;
@@ -389,6 +390,20 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
             Route::get('/branches/{branch}/waitlist', [WaitlistController::class, 'index'])->middleware('permission:reservations.view')->whereUuid('branch');
             Route::post('/branches/{branch}/waitlist', [WaitlistController::class, 'store'])->middleware('permission:reservations.manage')->whereUuid('branch');
             Route::post('/branches/{branch}/waitlist/{entry}/status', [WaitlistController::class, 'status'])->middleware('permission:reservations.manage')->whereUuid(['branch', 'entry']);
+        });
+
+        // M13b online ordering (docs/m13-spec.md §b). Branch scope checked in the controller.
+        Route::middleware('module:online_ordering')->group(function () {
+            $c = OnlineController::class;
+            Route::get('/branches/{branch}/online/settings', [$c, 'settings'])->middleware('permission:online.view')->whereUuid('branch');
+            Route::put('/branches/{branch}/online/settings', [$c, 'updateSettings'])->middleware('permission:online.manage')->whereUuid('branch');
+            Route::get('/branches/{branch}/online/zones', [$c, 'zones'])->middleware('permission:online.view')->whereUuid('branch');
+            Route::post('/branches/{branch}/online/zones', [$c, 'storeZone'])->middleware('permission:online.manage')->whereUuid('branch');
+            Route::patch('/branches/{branch}/online/zones/{zone}', [$c, 'updateZone'])->middleware('permission:online.manage')->whereUuid(['branch', 'zone']);
+            Route::get('/branches/{branch}/online/orders', [$c, 'orders'])->middleware('permission:online.orders')->whereUuid('branch');
+            Route::get('/branches/{branch}/online/orders/{order}', [$c, 'show'])->middleware('permission:online.orders')->whereUuid(['branch', 'order']);
+            Route::post('/branches/{branch}/online/orders/{order}/status', [$c, 'status'])->middleware('permission:online.orders')->whereUuid(['branch', 'order']);
+            Route::put('/branches/{branch}/online/orders/{order}/rider', [$c, 'rider'])->middleware('permission:online.orders')->whereUuid(['branch', 'order']);
         });
 
         // M12b staff (docs/m12-spec.md §b). Part of foundation (no separate licence module); branch scope checked in the controllers.

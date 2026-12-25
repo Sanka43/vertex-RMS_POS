@@ -41,6 +41,8 @@ function qrDevEntry(): Plugin {
     configureServer(server) {
       server.middlewares.use((req, _res, next) => {
         if (req.url && /^\/q\/[^/?#]+/.test(req.url)) req.url = '/qr.html'
+        // M13b: /o/... opens the public online store entry.
+        else if (req.url && /^\/o\/[^/?#]+/.test(req.url)) req.url = '/online.html'
         next()
       })
     },
@@ -51,5 +53,5 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), serviceWorker(), qrDevEntry()],
   server: { host: '127.0.0.1', port: 5173, proxy: { '/api': 'http://127.0.0.1:8000' } },
   // M10b §10: the customer QR page is its own entry (dist/assets/qr-*.js) with no auth/admin/POS code.
-  build: { manifest: true, rollupOptions: { input: { main: 'index.html', qr: 'qr.html' } } },
+  build: { manifest: true, rollupOptions: { input: { main: 'index.html', qr: 'qr.html', online: 'online.html' } } },
 })

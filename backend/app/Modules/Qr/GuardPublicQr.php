@@ -17,11 +17,14 @@ class GuardPublicQr
 {
     public function __construct(private TenantManager $tenants, private Entitlements $entitlements) {}
 
-    public function handle(Request $request, Closure $next): Response
+    /** M13b: also guards the public online store with `GuardPublicQr::class.':online_ordering'` (423 online_not_licensed). */
+    public function handle(Request $request, Closure $next, string $module = 'qr'): Response
     {
         $tenant = $this->tenants->current();
-        if (! $tenant || ! $this->entitlements->allows($tenant, 'qr')) {
-            return ApiResponse::error('qr_not_licensed', 'Ordering from your phone is not available here. Please order with staff.', 423);
+        if (! $tenant || ! $this->entitlements->allows($tenant, $module)) {
+            return $module === 'qr'
+                ? ApiResponse::error('qr_not_licensed', 'Ordering from your phone is not available here. Please order with staff.', 423)
+                : ApiResponse::error('online_not_licensed', 'Online ordering is not available here.', 423);
         }
 
         if (! $request->isMethodSafe()) {

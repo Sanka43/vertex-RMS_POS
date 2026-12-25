@@ -3,8 +3,10 @@ import { money, toCents, type QrComboGroup, type QrItem, type QrMenu, type QrVar
 import Sheet from './Sheet'
 import { MAX_QTY, NOTE_MAX, unitCents, type CartLine } from './cart'
 
-export default function MenuScreen({ menu, onAdd, hasOrders, onOrders, header }: {
+export default function MenuScreen({ menu, onAdd, hasOrders, onOrders, header, subtitle }: {
   menu: QrMenu; onAdd: (line: CartLine) => void; hasOrders: boolean; onOrders: () => void; header?: React.ReactNode
+  /** M13b online store: replaces the table line. */
+  subtitle?: string
 }) {
   const [open, setOpen] = useState<QrItem | null>(null)
   const [query, setQuery] = useState('')
@@ -20,7 +22,7 @@ export default function MenuScreen({ menu, onAdd, hasOrders, onOrders, header }:
         <div className="flex items-center justify-between gap-2 px-4 py-3">
           <div className="min-w-0">
             <p className="truncate font-semibold">{menu.branch.name}</p>
-            <p className="text-sm text-slate-600">Table {menu.table.name}</p>
+            <p className="text-sm text-slate-600">{subtitle ?? `Table ${menu.table.name}`}</p>
           </div>
           {hasOrders && <button type="button" onClick={onOrders} className="h-12 px-2 text-sm font-medium underline">Your orders</button>}
         </div>
