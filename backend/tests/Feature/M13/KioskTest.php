@@ -1,7 +1,10 @@
 <?php
 
+use App\Modules\Business\Branch;
+use App\Modules\Kiosk\KioskService;
 use App\Modules\Kitchen\KitchenEvent;
 use App\Modules\Menu\MenuItem;
+use App\Modules\Pos\Order;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -185,4 +188,61 @@ it('throttles per kiosk: 10 orders a minute', function () {
     ($this->place)($k['token'])->assertStatus(429)->assertHeader('Retry-After');
     $k2 = ($this->kiosk)('K2');
     ($this->place)($k2['token'])->assertCreated();
+});
+
+it('marks a kiosk order sent to the kitchen only when tickets are really sent, in both modes (Aegis L3)', function () {
+    $k = ($this->kiosk)();
+    $sentAt = fn (string $id) => ($this->in)(fn () => DB::connection('tenant')->table('kiosk_orders')->where('order_id', $id)->value('kitchen_sent_at'));
+
+    // on_payment: nothing at place or bill; tickets and the mark at settle.
+    $a = ($this->orderByNumber)(($this->place)($k['token'], ($this->kottu)())->assertCreated()->json('data.order_number'));
+    expect(($this->kdsItems)($a->id))->toBe(0)->and($sentAt($a->id))->toBeNull();
+    ($this->payAll)($a->id);
+    expect(($this->kdsItems)($a->id))->toBeGreaterThan(0)->and($sentAt($a->id))->not->toBeNull();
+
+    // on_place: tickets and the mark at place.
+    ($this->req)('manager', 'PUT', "{$this->b}/kiosk/settings", ['send_to_kitchen' => 'on_place'])->assertOk();
+    $b = ($this->orderByNumber)(($this->place)($k['token'], ($this->kottu)())->assertCreated()->json('data.order_number'));
+    expect(($this->kdsItems)($b->id))->toBeGreaterThan(0)->and($sentAt($b->id))->not->toBeNull();
+
+    // A held order is not marked sent when the hook runs, so it stays eligible for sending and auto-cancel.
+    ($this->req)('manager', 'PUT', "{$this->b}/kiosk/settings", ['send_to_kitchen' => 'on_payment'])->assertOk();
+    $c = ($this->orderByNumber)(($this->place)($k['token'], ($this->kottu)())->assertCreated()->json('data.order_number'));
+    ($this->in)(function () use ($c) {
+        DB::connection('tenant')->table('orders')->where('id', $c->id)->update(['held_at' => now(), 'held_by' => DB::connection('tenant')->table('users')->value('id')]);
+        $order = Order::query()->find($c->id);
+        app(KioskService::class)->paid(Branch::query()->find($order->branch_id), $order);
+    });
+    expect(($this->kdsItems)($c->id))->toBe(0)->and($sentAt($c->id))->toBeNull();
+});
+
+it('QA: auto-cancel respects the branch timeout boundary (Vera)', function () {
+    $k = ($this->kiosk)();
+    ($this->req)('manager', 'PUT', "{$this->b}/kiosk/settings", ['unpaid_timeout_min' => 10])->assertOk();
+    $inside = ($this->orderByNumber)(($this->place)($k['token'])->json('data.order_number'));
+    $past = ($this->orderByNumber)(($this->place)($k['token'])->json('data.order_number'));
+    ($this->in)(function () use ($inside, $past) {
+        DB::connection('tenant')->table('orders')->where('id', $inside->id)->update(['created_at' => now()->subMinutes(10)->addSeconds(20)]);
+        DB::connection('tenant')->table('orders')->where('id', $past->id)->update(['created_at' => now()->subMinutes(10)->subSeconds(20)]);
+    });
+    Artisan::call('rms:kiosk:expire');
+    $status = fn ($o) => ($this->in)(fn () => DB::connection('tenant')->table('orders')->where('id', $o->id)->value('status'));
+    expect($status($inside))->toBe('open')->and($status($past))->toBe('cancelled');
+    // Re-running is a no-op and the take-away order type is kept.
+    expect(Artisan::call('rms:kiosk:expire'))->toBe(0);
+    $t = ($this->orderByNumber)(($this->place)($k['token'], ['dining' => 'takeaway'])->json('data.order_number'));
+    expect($t->order_type)->toBe('takeaway')->and($t->table_id)->toBeNull();
+});
+
+it('QA: a held kiosk order resumed and sent from the POS is never auto-cancelled (Vera)', function () {
+    $k = ($this->kiosk)();
+    $o = ($this->orderByNumber)(($this->place)($k['token'], ($this->kottu)())->assertCreated()->json('data.order_number'));
+    $v = fn () => ($this->in)(fn () => DB::connection('tenant')->table('orders')->where('id', $o->id)->value('version'));
+    ($this->req)('manager', 'POST', "{$this->b}/orders/{$o->id}/hold", ['version' => $v(), 'reason' => 'Customer stepped away'])->assertOk();
+    ($this->req)('manager', 'POST', "{$this->b}/orders/{$o->id}/resume", ['version' => $v()])->assertOk();
+    ($this->req)('manager', 'POST', "{$this->b}/orders/{$o->id}/send", ['version' => $v()])->assertSuccessful();
+    expect(($this->kdsItems)($o->id))->toBeGreaterThan(0);
+    ($this->in)(fn () => DB::connection('tenant')->table('orders')->where('id', $o->id)->update(['created_at' => now()->subMinutes(31)]));
+    Artisan::call('rms:kiosk:expire');
+    expect(($this->in)(fn () => DB::connection('tenant')->table('orders')->where('id', $o->id)->value('status')))->not->toBe('cancelled');
 });

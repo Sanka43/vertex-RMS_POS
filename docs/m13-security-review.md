@@ -72,3 +72,28 @@ Test: `backend/tests/Security/M13/NginxLogRedactionTest.php` parses the map from
 
 ### Checks run
 `php artisan test --filter="M13|Security"`: 125 tests, 125 passed (test DB used alone). `vendor\bin\pint --test`: passed.
+
+## M13c — kiosk (diff `6bd24f7..963e9d0`)
+
+Reviewer: Aegis, 2026-12-25. Diff only. Verdict: **no Critical/High/Medium issues.** Safe to ship after Vera's QA.
+
+### Checked and fine
+- **Pairing:** 48-char `Str::random` token, stored only as HMAC-SHA256 (`kiosk|` + app key); `token_hash` is `$hidden`, shown once in the pair response, and left out of audit rows (`Audit::SECRET`). Re-pair rotates the hash under `lockForUpdate`, so the old device gets 401 at once. Disabled kiosk or inactive branch → 401 with no detail.
+- **Public routes:** `tenant` middleware runs first, the kiosk is found inside the current tenant DB, branch comes from the kiosk row (never the client). `GuardPublicQr:kiosk` gives the licence gate (423) and the Origin write guard.
+- **Throttles:** per kiosk (menu 60/min, quote 30/min, order 10/min) and 20 failed tokens per IP per 10 min; all keys carry the tenant id.
+- **Price tampering:** `clean()` whitelists keys; prices come only from `PosService::addLines` on channel `kiosk`; LKR cap reused from online. Money via `Money`/BigDecimal.
+- **Idempotency:** `(kiosk_id, idempotency_key)` unique, 16–64 chars `[A-Za-z0-9_-]` in API and DB check; race caught on unique violation. Online carry-over now `min:16`.
+- **Auto-cancel:** loops active tenants via `TenantManager::run`, re-checks under row lock, skips paid/part-paid and kitchen-sent orders.
+- **Broadcast:** `kiosk.order.created` on `foh` carries ids, number and kiosk id only (no name).
+- **Frontend:** setup code is in the URL hash (not sent to servers, not in nginx logs) and removed with `history.replaceState` after reading; stored in `localStorage` on the device only.
+
+### Added tests — `backend/tests/Security/M13/KioskSecurityTest.php`
+1. Licence gate: tenant without `kiosk` → 423 `kiosk_not_licensed` on menu and order.
+2. Re-pair revokes the old token; disabling the kiosk → 401.
+3. Client `price`/`unit_price`/`grand_total` are ignored on quote and place.
+
+### Low (open)
+- **L1 — 401 throttle is checked before the token.** A device on the same IP as someone spraying bad tokens gets 429 for up to 10 min. Fix: only apply the IP limit when the token is invalid, or key it on IP + token prefix.
+- **L2 — device token lives in `localStorage`.** Any XSS on the kiosk origin can read it. Acceptable for a locked kiosk; keep strict CSP on `/k/` and re-pair if a device is lost.
+- **L3 — `on_place` on a held order** marks `kitchen_sent_at` without sending, so the order then never goes to the kitchen automatically and is also skipped by auto-cancel. Kiosk orders are not normally held; set `kitchen_sent_at` only when actually sent.
+- **L4 — quotes build and roll back a real order** (same as M13b Low): order-number gaps; bounded by 30 quotes/min per kiosk.

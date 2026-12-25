@@ -139,6 +139,8 @@ class KioskService
                     $ko = KioskOrder::query()->where('order_id', $id)->first();
                     $bill = $order?->liveBill();
                     if (! $order || ! in_array($order->status, ['open', 'billed'], true) || $ko?->kitchen_sent_at !== null
+                        // Sent from the POS after a hold/resume: the kitchen has it, staff must cancel.
+                        || $order->lines()->whereNotIn('kitchen_status', ['pending', 'cancelled'])->exists()
                         || ! Money::of($order->paid_total)->isZero() || ($bill && $bill->payments()->where('status', 'completed')->exists())) {
                         return 0;
                     }
@@ -180,9 +182,11 @@ class KioskService
 
     private function sendToKitchen(Branch $branch, Order $order, KioskOrder $ko): void
     {
-        if ($order->held_at === null) {
-            $this->kitchen->send($branch, $order, null);
+        // Aegis M13c L3: a held order is not sent, so it is not marked; the paid hook or staff send it later.
+        if ($order->held_at !== null) {
+            return;
         }
+        $this->kitchen->send($branch, $order, null);
         $ko->kitchen_sent_at = now()->utc();
         $ko->save();
     }
