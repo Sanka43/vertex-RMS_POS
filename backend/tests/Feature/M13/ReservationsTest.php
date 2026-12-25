@@ -158,3 +158,16 @@ it('limits PIN failures per device across employee codes', function () {
 it('returns the branch timezone with the rota', function () {
     ($this->req)('manager', 'GET', "{$this->b}/rota?from=2026-01-01&to=2026-01-07")->assertOk()->assertJsonPath('meta.branch_timezone', 'Asia/Colombo');
 });
+
+it('counts device PIN attempts when they are made, so correct PINs do not use up the device limit (M13 review M1)', function () {
+    config(['rms.staff.pin_device_max_attempts' => 2, 'rms.staff.pin_max_attempts' => 50]);
+    $e = ($this->req)('owner', 'POST', '/employees', ['employee_code' => 'DV'.random_int(100, 99999), 'first_name' => 'Dev', 'branch_ids' => [$this->main->id]])->assertCreated()->json('data');
+    ($this->req)('owner', 'PUT', "/employees/{$e['id']}/pin", ['pin' => '4321'])->assertOk();
+    $clock = fn (string $action, string $pin) => ($this->req)('cashier', 'POST', "{$this->b}/attendance/clock", ['action' => $action, 'employee_code' => $e['employee_code'], 'pin' => $pin]);
+    $clock('in', '4321')->assertOk();
+    $clock('out', '4321')->assertOk();
+    $clock('in', '4321')->assertOk(); // three correct PINs, limit 2: the reservations were given back
+    $clock('out', '0000')->assertUnprocessable();
+    $clock('out', '0000')->assertUnprocessable();
+    $clock('out', '4321')->assertStatus(429)->assertJsonPath('error.details.scope', 'device');
+});

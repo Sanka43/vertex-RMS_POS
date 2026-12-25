@@ -33,7 +33,7 @@ class RotaController
     public function store(Request $request, Branch $branch): JsonResponse
     {
         $this->access->authorizeBranch($request->user(), 'rota.manage', $branch);
-        $data = $request->validate($this->rules(true));
+        $data = self::utc($request->validate($this->rules(true)));
         $s = DB::connection('tenant')->transaction(function () use ($request, $branch, $data) {
             $e = $this->staff->atBranch($branch, $data['employee_id'], true);
             if ($e->employment_status === 'terminated') {
@@ -54,7 +54,7 @@ class RotaController
     public function update(Request $request, Branch $branch, string $shift): JsonResponse
     {
         $this->access->authorizeBranch($request->user(), 'rota.manage', $branch);
-        $data = $request->validate($this->rules(false));
+        $data = self::utc($request->validate($this->rules(false)));
         $out = DB::connection('tenant')->transaction(function () use ($branch, $data, $shift) {
             $s = RotaShift::query()->where('branch_id', $branch->id)->findOrFail($shift);
             $e = $this->staff->atBranch($branch, $data['employee_id'] ?? $s->employee_id, true);
@@ -123,6 +123,18 @@ class RotaController
     {
         return ['id' => $s->id, 'branch_id' => $s->branch_id, 'employee_id' => $s->employee_id, 'employee_name' => $e?->name(),
             'starts_at' => $s->starts_at->toIso8601String(), 'ends_at' => $s->ends_at->toIso8601String(), 'role' => $s->role, 'published' => $s->published];
+    }
+
+    /** Datetime casts drop the offset, so store shift times as UTC. */
+    private static function utc(array $data): array
+    {
+        foreach (['starts_at', 'ends_at'] as $k) {
+            if (isset($data[$k])) {
+                $data[$k] = CarbonImmutable::parse($data[$k])->utc();
+            }
+        }
+
+        return $data;
     }
 
     private function rules(bool $create): array

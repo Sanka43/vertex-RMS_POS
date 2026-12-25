@@ -39,7 +39,9 @@ class AttendanceController
                 // M13a decision 7: also limit per device (tenant + branch + IP) so one terminal cannot spray PINs across employee codes.
                 // A correct PIN does not reset this counter, so a known PIN cannot be used to keep guessing others.
                 $device = 'attendance-pin-device:'.$this->tenants->current()?->id.':'.$branch->id.':'.$ip;
-                if (RateLimiter::tooManyAttempts($device, (int) config('rms.staff.pin_device_max_attempts'))) {
+                // Reserve the attempt atomically before checking (M13 review M1): a check-then-hit let a parallel burst across
+                // employee codes pass the device limit, since the employee row lock only serialises one code. Given back on success.
+                if (RateLimiter::increment($device, 600) > (int) config('rms.staff.pin_device_max_attempts')) {
                     throw new RuleViolation('attendance_pin_locked', 'Too many wrong PINs on this device. Try again in 10 minutes.', 429, ['scope' => 'device']);
                 }
                 $key = 'attendance-pin:'.$this->tenants->current()?->id.':'.$branch->id.':'.mb_strtolower($data['employee_code']);
@@ -47,15 +49,16 @@ class AttendanceController
                 // (the limiter lives in the control-DB cache and commits at once). M12 review M1.
                 $e = Employee::query()->where('business_id', $branch->business_id)->where('employee_code', $data['employee_code'])->lockForUpdate()->first();
                 if (RateLimiter::tooManyAttempts($key, (int) config('rms.staff.pin_max_attempts'))) {
+                    RateLimiter::decrement($device, 600); // refused by the per-code lock: no PIN was tried
                     throw new RuleViolation('attendance_pin_locked', 'Too many wrong PINs. Try again in a minute.', 429);
                 }
                 $hash = $e?->getRawOriginal('pin_hash');
                 if (! $hash || ! Hash::check((string) $data['pin'], $hash)) {
-                    RateLimiter::hit($key, 60);
-                    RateLimiter::hit($device, 600);
+                    RateLimiter::hit($key, 60); // the device attempt was already reserved above
                     throw new RuleViolation('attendance_pin_invalid', 'Employee code or PIN is wrong.', 422);
                 }
                 RateLimiter::clear($key);
+                RateLimiter::decrement($device, 600); // a correct PIN gives its reservation back (it never resets the counter)
             } else {
                 $e = Employee::query()->where('user_id', $user->id)->where('business_id', $branch->business_id)->lockForUpdate()->first()
                     ?? throw new RuleViolation('employee_not_linked', 'Your login is not linked to an employee.', 422);
@@ -111,6 +114,7 @@ class AttendanceController
         $this->access->authorizeBranch($user, 'attendance.manage', $branch);
         $data = $request->validate(['employee_id' => ['required', 'uuid'], 'clock_in_at' => ['required', 'date', 'before_or_equal:now'],
             'clock_out_at' => ['nullable', 'date', 'after:clock_in_at', 'before_or_equal:now'], 'reason' => ['required', 'string', 'min:3', 'max:500']]);
+        $data = self::utc($data);
         $out = $this->write(function () use ($branch, $data, $user) {
             $e = $this->staff->atBranch($branch, $data['employee_id'], true);
             $this->guardOverlap($e->id, $data['clock_in_at'], $data['clock_out_at'] ?? null, null);
@@ -125,6 +129,18 @@ class AttendanceController
         return ApiResponse::ok(self::present(...$out), 'Attendance added.', 201);
     }
 
+    /** Datetime casts drop the offset, so store clock times as UTC. */
+    private static function utc(array $data): array
+    {
+        foreach (['clock_in_at', 'clock_out_at'] as $k) {
+            if (isset($data[$k])) {
+                $data[$k] = CarbonImmutable::parse($data[$k])->utc();
+            }
+        }
+
+        return $data;
+    }
+
     /** Manager correction of times. Reason required; old and new values are audited. */
     public function update(Request $request, Branch $branch, string $record): JsonResponse
     {
@@ -132,6 +148,7 @@ class AttendanceController
         $this->access->authorizeBranch($user, 'attendance.manage', $branch);
         $data = $request->validate(['clock_in_at' => ['sometimes', 'date', 'before_or_equal:now'], 'clock_out_at' => ['sometimes', 'nullable', 'date', 'before_or_equal:now'],
             'reason' => ['required', 'string', 'min:3', 'max:500']]);
+        $data = self::utc($data);
         $out = $this->write(function () use ($branch, $data, $user, $record) {
             $r = AttendanceRecord::query()->where('branch_id', $branch->id)->lockForUpdate()->findOrFail($record);
             $e = Employee::query()->lockForUpdate()->findOrFail($r->employee_id);
