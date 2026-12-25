@@ -2,6 +2,8 @@ export type Branch = {
   id: string
   business_id: string
   name: string
+  /** m12-spec §c: approval limit for expenses (money string); present once the branch payload carries it. */
+  expense_approval_threshold?: string | null
   branch_code: string
   address?: string | null
   phone?: string | null

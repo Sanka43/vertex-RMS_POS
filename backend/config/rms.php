@@ -47,6 +47,10 @@ return [
         'late_grace_minutes' => (int) env('RMS_STAFF_LATE_GRACE_MINUTES', 5),
         'pin_max_attempts' => (int) env('RMS_STAFF_PIN_MAX_ATTEMPTS', 5), // wrong PINs per employee code per branch per minute
     ],
+    // M12c finance (docs/m12-spec.md section c): sales journal residual booked to the rounding account; more is export_unbalanced.
+    'finance' => [
+        'rounding_tolerance' => env('RMS_FINANCE_ROUNDING_TOLERANCE', '1.00'), // string decimal
+    ],
     // Only used by rms:demo (local).
     'demo_password' => env('DEMO_PASSWORD'),
 ];

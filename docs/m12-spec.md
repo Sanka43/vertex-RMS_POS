@@ -117,4 +117,33 @@ Consent keeps the M8 column name `marketing_consent` (= decision 1's `marketing_
   cash_variance, hours.
 
 ## c
-Detailed at slice start (keep this file short). Decisions above bind it.
+Built on decisions 10–14. Finance is part of `foundation` (no separate licence module).
+
+- **Permissions:** `finance.view`, `finance.reconcile`, `expenses.manage`, `expenses.approve`, `finance.close`, `finance.export` (Owner + Manager); `finance.reopen` (Owner only).
+- **Reconciliation:** one row per branch, business day (branch-local payment time) and method (cash, card). Expected = completed payments − refunds. Cash counted = expected + variance of the shifts opened that day; while any is open it is null and saving is refused with `open_shifts_exist`. Card counted is the entered settlement. Saving stores a snapshot (expected, counted, variance); status `open|reconciled`; audited.
+- **Expenses:** categories per business. Payment source `petty_cash|bank|card|drawer`, optional receipt (jpg/png/webp/pdf, ≤5 MB, private disk), input VAT captured, not netted. Over `branches.expense_approval_threshold` (default 10,000.00) an expense is `pending` unless the creator holds `expenses.approve`. Petty cash pays out on approval; a void pays it back (`reversal`). A drawer expense needs an open shift today, is written as a `cash_movements` out on that shift so cash-up stays right, must be approvable at entry (`approval_required`) and cannot be voided (`expense_drawer_final`).
+- **Petty cash:** append-only `petty_cash_movements` ledger (`top_up|payout|reversal|adjust`) with `balance_after`; never negative (`petty_cash_insufficient`). Adjust needs `expenses.approve`.
+- **VAT/SSCL:** from stored `bill_taxes` of paid orders by business date, grouped by name/type/rate/inclusive; refunds netted pro rata by refund date. JSON adds approved expense `input_vat`. CSV via `format=csv` (needs `finance.export` at every branch).
+- **Journal:** per branch per day. Sales Cr by category (gross before discount), Dr `discount`, Cr each tax / `service_charge`, Dr `sales:inclusive_tax` for inclusive taxes, Cr `delivery`, Dr `payment:{method}`. Residual up to `rms.finance.rounding_tolerance` (1.00) goes to `rounding`; more refuses with `export_unbalanced`. Refunds Dr `refunds` / Cr payment. Approved expenses Dr `expense:category:{id}` / Cr `source:{petty_cash|bank|card}` (drawer: `payment:cash`). Petty cash top-ups and adjusts Dr `source:petty_cash` / Cr `source:bank`. Unmapped keys export with a blank code and are listed in `meta.unmapped`.
+- **Close:** day close refuses `open_shifts_exist` (any shift opened on/before the day still open), `pending_expenses`, `date_in_future`, `day_closed`. Writes dated in a closed day or month refuse `period_closed` (409). Month close needs the month ended (`month_not_ended`) and every branch-day since branch creation closed (`days_not_closed`, details list the gaps). Reopen needs `finance.reopen` + reason, is audited, and a day inside a closed month refuses `month_closed`.
+
+### API (all under `/api/v1`, `X-Tenant`, Sanctum)
+| Method | Path | Permission |
+|---|---|---|
+| GET / POST | `/finance/expense-categories` | finance.view / expenses.manage |
+| PATCH | `/finance/expense-categories/{category}` | expenses.manage |
+| GET / POST | `/branches/{branch}/expenses` (POST multipart for `receipt`) | finance.view / expenses.manage |
+| POST | `/branches/{branch}/expenses/{expense}/decision` `{approve, reason?}` | expenses.approve |
+| POST | `/branches/{branch}/expenses/{expense}/void` `{reason}` | expenses.manage |
+| GET | `/branches/{branch}/expenses/{expense}/receipt` | finance.view |
+| GET / POST | `/branches/{branch}/petty-cash` `{type: top_up\|adjust, amount, reason}` | finance.view / expenses.manage |
+| GET | `/branches/{branch}/reconciliation?date=` | finance.view |
+| PUT | `/branches/{branch}/reconciliation/{date}/{cash\|card}` `{counted?, note?, status}` | finance.reconcile |
+| GET | `/finance/tax-summary?from&to&branch_ids[]&format=csv` | finance.view (+ finance.export for csv) |
+| GET | `/branches/{branch}/finance/journal?date&format=csv` | finance.export |
+| GET / PUT | `/finance/account-mappings` `{mappings: [{mapping_key, account_code, account_name?}]}` | finance.view / finance.export |
+| PUT | `/branches/{branch}/finance/settings` `{expense_approval_threshold}` | finance.close |
+| GET / POST | `/branches/{branch}/finance/day-close` `{date}` | finance.view / finance.close |
+| POST | `/branches/{branch}/finance/day-close/{date}/reopen` `{reason}` | finance.reopen |
+| GET / POST | `/finance/month-close` `{month: YYYY-MM, business_id?}` | finance.view / finance.close |
+| POST | `/finance/month-close/{month}/reopen` `{reason}` | finance.reopen |

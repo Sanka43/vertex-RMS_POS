@@ -83,6 +83,15 @@ class PermissionCatalog
             'attendance.clock' => 'Clock in and out (own login or employee PIN) at the branch',
             'attendance.manage' => 'Edit attendance records and see timesheets',
         ],
+        'finance' => [
+            'finance.view' => 'See reconciliation, petty cash, tax summaries and closes',
+            'finance.reconcile' => 'Reconcile payments per business day and enter card settlements',
+            'expenses.manage' => 'Record and void expenses and petty cash top-ups',
+            'expenses.approve' => 'Approve or reject expenses over the branch threshold',
+            'finance.close' => 'Close business days and months, set finance branch settings',
+            'finance.reopen' => 'Reopen a closed day or month (with reason)',
+            'finance.export' => 'Export the accounting journal and edit account mapping',
+        ],
         'reports' => [
             'reports.view' => 'Sales, payments, tax, void/refund and stock reports',
             'reports.export' => 'Download reports as CSV',
@@ -98,7 +107,7 @@ class PermissionCatalog
 
     /** Built-in roles besides Owner, which always holds everything. */
     public const ROLES = [
-        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view', 'menu.view', 'menu.manage', 'tables.view', 'tables.manage', 'orders.view', 'orders.manage', 'pos.order.assign', 'orders.cancel', 'pos.discount', 'pos.discount.approve', 'payments.take', 'pos.payment.void', 'pos.refund', 'receipts.reprint', 'kds.view', 'kds.update', 'kds.stations.manage', 'kds.send', 'pos.offline', 'sync.conflicts.manage', 'pos.shift', 'pos.shift.approve', 'pos.shift.view_all', 'inventory.view', 'inventory.manage', 'inventory.adjust', 'inventory.wastage', 'inventory.count.approve', 'inventory.transfer', 'inventory.production', 'purchasing.view', 'purchasing.manage', 'purchasing.approve', 'purchasing.receive', 'purchasing.pay', 'customers.view', 'customers.manage', 'customers.erase', 'loyalty.manage', 'loyalty.redeem', 'customers.feedback', 'customers.campaigns', 'staff.manage', 'rota.manage', 'attendance.clock', 'attendance.manage', 'reports.view', 'reports.export', 'dashboard.view', 'qr.approve', 'qr.manage'],
+        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view', 'menu.view', 'menu.manage', 'tables.view', 'tables.manage', 'orders.view', 'orders.manage', 'pos.order.assign', 'orders.cancel', 'pos.discount', 'pos.discount.approve', 'payments.take', 'pos.payment.void', 'pos.refund', 'receipts.reprint', 'kds.view', 'kds.update', 'kds.stations.manage', 'kds.send', 'pos.offline', 'sync.conflicts.manage', 'pos.shift', 'pos.shift.approve', 'pos.shift.view_all', 'inventory.view', 'inventory.manage', 'inventory.adjust', 'inventory.wastage', 'inventory.count.approve', 'inventory.transfer', 'inventory.production', 'purchasing.view', 'purchasing.manage', 'purchasing.approve', 'purchasing.receive', 'purchasing.pay', 'customers.view', 'customers.manage', 'customers.erase', 'loyalty.manage', 'loyalty.redeem', 'customers.feedback', 'customers.campaigns', 'staff.manage', 'rota.manage', 'attendance.clock', 'attendance.manage', 'finance.view', 'finance.reconcile', 'expenses.manage', 'expenses.approve', 'finance.close', 'finance.export', 'reports.view', 'reports.export', 'dashboard.view', 'qr.approve', 'qr.manage'],
         'Cashier' => ['branches.view', 'menu.view', 'tables.view', 'orders.view', 'orders.manage', 'pos.discount', 'payments.take', 'kds.view', 'kds.send', 'pos.offline', 'pos.shift', 'customers.view', 'customers.manage', 'loyalty.redeem', 'customers.feedback', 'attendance.clock', 'qr.approve'],
         'Kitchen' => ['branches.view', 'menu.view', 'orders.view', 'kds.view', 'kds.update', 'inventory.wastage', 'inventory.production', 'attendance.clock'],
     ];

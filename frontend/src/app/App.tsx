@@ -57,6 +57,11 @@ const EmployeesPage = lazy(() => import('../features/staff/EmployeesPage'))
 const RotaPage = lazy(() => import('../features/staff/RotaPage'))
 const ClockPage = lazy(() => import('../features/staff/ClockPage'))
 const TimesheetPage = lazy(() => import('../features/staff/TimesheetPage'))
+const ReconciliationPage = lazy(() => import('../features/finance/ReconciliationPage'))
+const ExpensesPage = lazy(() => import('../features/finance/ExpensesPage'))
+const TaxSummaryPage = lazy(() => import('../features/finance/TaxSummaryPage'))
+const JournalPage = lazy(() => import('../features/finance/JournalPage'))
+const ClosePage = lazy(() => import('../features/finance/ClosePage'))
 const ReportsPage = lazy(() => import('../features/reports/ReportsPage'))
 const TableCodesPage = lazy(() => import('../features/admin/TableCodesPage'))
 const PlatformApp = lazy(() => import('../features/platform/PlatformApp'))
@@ -127,6 +132,11 @@ export default function App() {
             <Route path="rota" element={<Guard permission="rota.manage"><RotaPage /></Guard>} />
             <Route path="clock" element={<Guard permission="attendance.clock"><ClockPage /></Guard>} />
             <Route path="timesheets" element={<Guard permission="attendance.manage"><TimesheetPage /></Guard>} />
+            <Route path="finance/reconciliation" element={<Guard permission="finance.view"><ReconciliationPage /></Guard>} />
+            <Route path="finance/expenses" element={<Guard permission="finance.view"><ExpensesPage /></Guard>} />
+            <Route path="finance/tax" element={<Guard permission="finance.view"><TaxSummaryPage /></Guard>} />
+            <Route path="finance/journal" element={<Guard permission="finance.export"><JournalPage /></Guard>} />
+            <Route path="finance/close" element={<Guard permission="finance.view"><ClosePage /></Guard>} />
             <Route path="reports" element={<Guard permission="reports.view" module="reports"><ReportsPage /></Guard>} />
             <Route path="reports/:report" element={<Guard permission="reports.view" module="reports"><ReportsPage /></Guard>} />
           </Route>

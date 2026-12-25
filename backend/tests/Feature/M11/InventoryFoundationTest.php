@@ -27,7 +27,7 @@ it('backfills a default store per branch and keeps balances equal to the sum of 
     $provisioner = app(TenantProvisioner::class);
     $admin = fn (Closure $fn) => (fn ($db) => $this->asAdmin($db, $fn))->call($provisioner, $this->tenant->database()->firstOrFail());
     $admin(function (Connection $a) {
-        expect(Artisan::call('migrate:rollback', ['--database' => 'tenant_admin', '--path' => 'database/migrations/tenant', '--step' => 6, '--force' => true]))->toBe(0); // M12b, M12a, M11d, M11c, M11b, then M11a
+        expect(Artisan::call('migrate:rollback', ['--database' => 'tenant_admin', '--path' => 'database/migrations/tenant', '--step' => 7, '--force' => true]))->toBe(0); // M12c, M12b, M12a, M11d, M11c, M11b, then M11a
         expect($a->getSchemaBuilder()->hasTable('recipes'))->toBeFalse()
             ->and($a->getSchemaBuilder()->hasColumn('stock_movements', 'location_id'))->toBeFalse();
     });

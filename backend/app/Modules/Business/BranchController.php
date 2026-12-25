@@ -16,16 +16,24 @@ class BranchController
 
     public function index(Request $request): JsonResponse
     {
+        $finance = $this->access->branchIds($request->user(), 'finance.close');
+
         return ApiResponse::ok(Branch::query()
             ->whereIn('id', $this->access->branchIds($request->user(), 'branches.view'))
-            ->orderBy('name')->get());
+            ->orderBy('name')->get()->map(fn (Branch $b) => self::withFinance($b, in_array($b->id, $finance, true))));
     }
 
     public function show(Request $request, Branch $branch): JsonResponse
     {
         $this->access->authorizeBranch($request->user(), 'branches.view', $branch);
 
-        return ApiResponse::ok($branch);
+        return ApiResponse::ok(self::withFinance($branch, $this->access->allows($request->user(), 'finance.close', $branch->business_id, $branch->id)));
+    }
+
+    /** M12c (docs/m12-spec.md §c): expense approval limit, decimal string, only to holders of finance.close at that branch; null otherwise. */
+    private static function withFinance(Branch $branch, bool $canSee): array
+    {
+        return $branch->toArray() + ['expense_approval_threshold' => $canSee ? (string) $branch->expense_approval_threshold : null];
     }
 
     public function store(Request $request): JsonResponse

@@ -18,6 +18,8 @@ use App\Modules\Customers\FeedbackController;
 use App\Modules\Customers\LoyaltyController;
 use App\Modules\Customers\LoyaltyRedemptionController;
 use App\Modules\Customers\SegmentController;
+use App\Modules\Finance\ExpenseController;
+use App\Modules\Finance\FinanceController;
 use App\Modules\Inventory\InventoryController;
 use App\Modules\Inventory\PurchasingController;
 use App\Modules\Inventory\RecipeController;
@@ -392,6 +394,33 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
         Route::patch('/branches/{branch}/attendance/{record}', [AttendanceController::class, 'update'])->middleware('permission:attendance.manage')->whereUuid(['branch', 'record']);
         Route::get('/branches/{branch}/timesheet', [AttendanceController::class, 'timesheet'])->middleware('permission:attendance.manage')->whereUuid('branch');
         Route::get('/branches/{branch}/payroll-export', [StaffReportController::class, 'payroll'])->middleware(['permission:attendance.manage', 'permission:staff.pay.view'])->whereUuid('branch');
+
+        // M12c finance (docs/m12-spec.md §c). Part of foundation (no finance licence module); branch/business scope checked in the controllers.
+        Route::get('/finance/expense-categories', [ExpenseController::class, 'categories'])->middleware('permission:finance.view');
+        Route::post('/finance/expense-categories', [ExpenseController::class, 'storeCategory'])->middleware('permission:expenses.manage');
+        Route::patch('/finance/expense-categories/{category}', [ExpenseController::class, 'updateCategory'])->middleware('permission:expenses.manage')->whereUuid('category');
+        Route::get('/branches/{branch}/expenses', [ExpenseController::class, 'index'])->middleware('permission:finance.view')->whereUuid('branch');
+        Route::post('/branches/{branch}/expenses', [ExpenseController::class, 'store'])->middleware('permission:expenses.manage')->whereUuid('branch');
+        Route::post('/branches/{branch}/expenses/{expense}/decision', [ExpenseController::class, 'decide'])->middleware('permission:expenses.approve')->whereUuid(['branch', 'expense']);
+        Route::post('/branches/{branch}/expenses/{expense}/void', [ExpenseController::class, 'void'])->middleware('permission:expenses.manage')->whereUuid(['branch', 'expense']);
+        Route::get('/branches/{branch}/expenses/{expense}/receipt', [ExpenseController::class, 'receipt'])->middleware('permission:finance.view')->whereUuid(['branch', 'expense']);
+        Route::get('/branches/{branch}/petty-cash', [ExpenseController::class, 'pettyCash'])->middleware('permission:finance.view')->whereUuid('branch');
+        Route::post('/branches/{branch}/petty-cash', [ExpenseController::class, 'pettyCashMove'])->middleware('permission:expenses.manage')->whereUuid('branch');
+        Route::get('/branches/{branch}/reconciliation', [FinanceController::class, 'reconciliation'])->middleware('permission:finance.view')->whereUuid('branch');
+        Route::put('/branches/{branch}/reconciliation/{date}/{method}', [FinanceController::class, 'reconcile'])->middleware('permission:finance.reconcile')
+            ->whereUuid('branch')->where(['date' => '\d{4}-\d{2}-\d{2}', 'method' => 'cash|card']);
+        Route::get('/finance/tax-summary', [FinanceController::class, 'taxSummary'])->middleware('permission:finance.view');
+        Route::get('/branches/{branch}/finance/journal', [FinanceController::class, 'journal'])->middleware('permission:finance.export')->whereUuid('branch');
+        Route::get('/finance/account-mappings', [FinanceController::class, 'mappings'])->middleware('permission:finance.view');
+        Route::put('/finance/account-mappings', [FinanceController::class, 'saveMappings'])->middleware('permission:finance.export');
+        Route::put('/branches/{branch}/finance/settings', [FinanceController::class, 'settings'])->middleware('permission:finance.close')->whereUuid('branch');
+        Route::get('/branches/{branch}/finance/day-close', [FinanceController::class, 'closes'])->middleware('permission:finance.view')->whereUuid('branch');
+        Route::post('/branches/{branch}/finance/day-close', [FinanceController::class, 'closeDay'])->middleware('permission:finance.close')->whereUuid('branch');
+        Route::post('/branches/{branch}/finance/day-close/{date}/reopen', [FinanceController::class, 'reopenDay'])->middleware('permission:finance.reopen')
+            ->whereUuid('branch')->where('date', '\d{4}-\d{2}-\d{2}');
+        Route::get('/finance/month-close', [FinanceController::class, 'monthCloses'])->middleware('permission:finance.view');
+        Route::post('/finance/month-close', [FinanceController::class, 'closeMonth'])->middleware('permission:finance.close');
+        Route::post('/finance/month-close/{month}/reopen', [FinanceController::class, 'reopenMonth'])->middleware('permission:finance.reopen')->where('month', '\d{4}-\d{2}');
 
         // M8 customers (docs/m8-spec.md). Business is resolved from the caller's grants in CustomerController.
         Route::middleware('module:customers')->group(function () {
