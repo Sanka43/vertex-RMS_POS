@@ -214,7 +214,7 @@ class OnlineService
     {
         $bill = $order->liveBill();
         if (! in_array($order->status, ['open', 'billed'], true) || ($bill && $bill->payments()->where('status', 'completed')->exists())) {
-            throw new RuleViolation('order_not_cancellable', 'This order can no longer be cancelled.');
+            throw new RuleViolation('order_not_cancellable', 'This order can no longer be cancelled.', 409);
         }
         if ($bill) {
             BillController::voidBill($bill, $user->id, $reason);

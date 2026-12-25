@@ -18,10 +18,11 @@ map "$status:$uri" $rms_cache_control {
 }
 
 # Path without the query string: searches can contain customer phone numbers.
-# QR table tokens in API paths are live credentials, so they are replaced before logging.
+# QR table tokens and online tracking tokens (M13b) in API paths are live credentials, so they are replaced before logging.
 map $uri $rms_log_uri {
     default                         $uri;
     "~^/api/public/qr/[^/]+(/.*)?$" /api/public/qr/:token$1;
+    "~^/api/public/online/track/[^/]+$" /api/public/online/track/:token;
 }
 log_format rms '$remote_addr [$time_iso8601] "$request_method $rms_log_uri" $status $body_bytes_sent $request_time';
 
