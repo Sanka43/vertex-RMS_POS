@@ -59,32 +59,32 @@ Legend: `[ ]` not built · `[x]` done · `[~]` partly built (note says what exis
 ## M11: Business pack (recipes, purchasing, inventory+)
 
 ### K. Recipes, food costing & production (all)
-- [ ] Recipe / bill of materials per menu item and variant
-- [ ] Ingredient quantity, unit, yield, preparation loss
-- [ ] Food cost and gross margin per item
-- [ ] Recipe versioning, ingredient substitution
-- [ ] Production planning and prep records
-- [ ] Theoretical vs actual usage analysis
+- [x] Recipe / bill of materials per menu item and variant
+- [x] Ingredient quantity, unit, yield, preparation loss
+- [x] Food cost and gross margin per item
+- [~] Recipe versioning, ingredient substitution (versioning done; substitution not built)
+- [x] Production planning and prep records
+- [x] Theoretical vs actual usage analysis
 
 ### J. Inventory (gaps)
-- [ ] Item types: ingredient, raw material, packaging, finished product
-- [ ] Multiple stores / locations per branch
-- [ ] Stock transfers between branches / stores
-- [ ] Wastage records
-- [ ] Stock counts (stock take) with variance
-- [ ] Reorder thresholds and reorder suggestions
-- [ ] Batch, expiry, unit-of-measure conversion
-- [ ] Deduction via recipes (replaces direct item→stock link)
-- [ ] Inventory valuation (FIFO / average cost) and movement reports
+- [x] Item types: ingredient, raw material, packaging, finished product
+- [x] Multiple stores / locations per branch
+- [x] Stock transfers between branches / stores
+- [x] Wastage records
+- [x] Stock counts (stock take) with variance
+- [x] Reorder thresholds and reorder suggestions
+- [x] Batch, expiry, unit-of-measure conversion
+- [x] Deduction via recipes (replaces direct item→stock link)
+- [~] Inventory valuation (FIFO / average cost) and movement reports (average cost + movement reports done; FIFO out of scope)
 
 ### L. Suppliers & purchasing (all)
-- [ ] Supplier profiles, contacts, payment terms
-- [ ] Purchase requests and purchase orders
-- [ ] Approval workflow (branch-level)
-- [ ] Goods received note (GRN) → stock in
-- [ ] Supplier invoice records
-- [ ] Purchase cost history, supplier comparison
-- [ ] Supplier returns, purchase status tracking
+- [x] Supplier profiles, contacts, payment terms
+- [x] Purchase requests and purchase orders
+- [x] Approval workflow (branch-level)
+- [x] Goods received note (GRN) → stock in
+- [x] Supplier invoice records
+- [~] Purchase cost history, supplier comparison (cost history done; side-by-side comparison not built)
+- [x] Supplier returns, purchase status tracking
 
 ---
 
