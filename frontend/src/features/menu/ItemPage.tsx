@@ -379,7 +379,7 @@ function Variants({ item, canEdit, reload }: { item: MenuItem; canEdit: boolean;
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024
-const CHANNELS: { id: MenuChannel; label: string }[] = [{ id: 'pos', label: 'POS' }, { id: 'qr', label: 'QR menu' }, { id: 'online', label: 'Online store' }]
+const CHANNELS: { id: MenuChannel; label: string }[] = [{ id: 'pos', label: 'POS' }, { id: 'qr', label: 'QR menu' }, { id: 'online', label: 'Online store' }, { id: 'kiosk', label: 'Kiosk' }]
 
 /** M10d d3: one photo per item (upload / replace / remove) and where the item is sold. */
 function PhotoAndChannels({ item, canEdit, reload }: { item: MenuItem; canEdit: boolean; reload: () => void }) {

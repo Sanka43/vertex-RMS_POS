@@ -76,7 +76,7 @@ export type ModifierGroup = {
 
 export type ItemType = 'food' | 'beverage' | 'other'
 
-export type MenuChannel = 'pos' | 'qr' | 'online'
+export type MenuChannel = 'pos' | 'qr' | 'online' | 'kiosk'
 
 /** M10d d4: combo groups and their choices (a choice is a plain item variant). */
 export type ComboChoice = { item_variant_id: string; menu_item_id: string; name: string; variant_name: string; price_delta: string; is_default: boolean }
@@ -192,6 +192,8 @@ export type Order = {
   /** M10c c1: pickup / delivery details and the assigned waiter. Phone and address only with orders.view. */
   pickup_at?: string | null; delivery_address?: string | null; delivery_fee?: string | null
   assigned_user?: UserRef | null
+  /** M13c: kiosk orders (unpaid until settled on the POS). */
+  source?: 'kiosk' | null; awaiting_payment?: boolean
   /** M12a: points redeemed on this order; the amount is inside discount_total. */
   loyalty?: { points: number; amount: string } | null
 }

@@ -13,7 +13,7 @@ class MenuItem extends TenantModel
 
     protected $casts = ['is_kitchen_item' => 'boolean', 'sort_order' => 'integer', 'prep_minutes' => 'integer', 'archived_at' => 'datetime', 'channels' => 'array'];
 
-    public const CHANNELS = ['pos', 'qr', 'online'];
+    public const CHANNELS = ['pos', 'qr', 'online', 'kiosk'];
 
     /** M10d §d3.6: missing (not yet loaded or older row) means every channel. */
     public function onChannel(string $channel): bool

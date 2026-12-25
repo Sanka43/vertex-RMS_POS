@@ -30,6 +30,8 @@ class Presenter
         return [
             'id' => $order->id, 'branch_id' => $order->branch_id, 'order_number' => $order->order_number,
             'business_date' => $order->business_date->format('Y-m-d'), 'order_type' => $order->order_type,
+            // M13c decision 5: kiosk orders show as "Awaiting payment" until paid.
+            'source' => $order->kiosk_id !== null ? 'kiosk' : null, 'awaiting_payment' => $order->kiosk_id !== null && in_array($order->status, ['open', 'billed'], true),
             'table' => $order->table ? ['id' => $order->table->id, 'code' => $order->table->code] : null,
             'guest_count' => $order->guest_count, 'customer_id' => $order->customer_id, 'customer_name' => $order->customer_name, 'customer_phone' => $order->customer_phone,
             'pickup_at' => $order->pickup_at?->toIso8601String(), 'delivery_address' => $order->delivery_address, 'delivery_fee' => $order->delivery_fee,

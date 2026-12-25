@@ -26,3 +26,6 @@ Schedule::command('rms:platform:tokens:purge')->dailyAt('20:45')
 
 // M10b: pending QR lines expire after 30 minutes (docs/m10b-ui.md §6).
 Schedule::command('rms:qr:expire')->everyMinute()->withoutOverlapping(5)->onFailure($logFailure('rms:qr:expire'));
+
+// M13c decision 4: unpaid kiosk orders auto-cancel after the branch timeout (default 30 minutes).
+Schedule::command('rms:kiosk:expire')->everyMinute()->withoutOverlapping(5)->onFailure($logFailure('rms:kiosk:expire'));

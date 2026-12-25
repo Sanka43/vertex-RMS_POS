@@ -118,7 +118,7 @@ export default function OrdersPage() {
                       <td className="px-3 py-3 tabular-nums">{formatTime(o.opened_at)}</td>
                       <td className="px-3 py-3">{orderTypeText(o)}</td>
                       <td className="px-3 py-3 text-slate-600">{o.assigned_user?.name ?? '–'}</td>
-                      <td className="px-3 py-3"><Badge tone={ORDER_STATUS[o.status].tone}>{ORDER_STATUS[o.status].label}</Badge></td>
+                      <td className="px-3 py-3"><Badge tone={ORDER_STATUS[o.status].tone}>{ORDER_STATUS[o.status].label}</Badge>{o.source === 'kiosk' && <> <Badge tone="blue">Kiosk</Badge></>}{o.awaiting_payment && <> <Badge tone="amber">Awaiting payment</Badge></>}</td>
                       <td className="px-3 py-3 text-right tabular-nums">{formatRs(o.grand_total)}</td>
                     </tr>
                   ))}

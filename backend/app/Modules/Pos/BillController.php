@@ -15,7 +15,7 @@ class BillController
     public function __construct(private PosService $pos, private Presenter $present, private OrderActions $actions) {}
 
     /** Void a bill in place; the row is frozen from then on. */
-    public static function voidBill(Bill $bill, string $userId, string $reason): void
+    public static function voidBill(Bill $bill, ?string $userId, string $reason): void
     {
         $old = ['status' => $bill->status];
         $bill->fill(['status' => 'void', 'voided_by' => $userId, 'voided_at' => now(), 'void_reason' => $reason])->save();

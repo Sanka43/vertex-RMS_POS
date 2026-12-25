@@ -25,6 +25,7 @@ use App\Modules\Inventory\PurchasingController;
 use App\Modules\Inventory\RecipeController;
 use App\Modules\Inventory\StockFlowController;
 use App\Modules\Inventory\StockOpsController;
+use App\Modules\Kiosk\KioskController;
 use App\Modules\Kitchen\StationController;
 use App\Modules\Kitchen\TicketController;
 use App\Modules\Menu\BranchMenuController;
@@ -390,6 +391,17 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
             Route::get('/branches/{branch}/waitlist', [WaitlistController::class, 'index'])->middleware('permission:reservations.view')->whereUuid('branch');
             Route::post('/branches/{branch}/waitlist', [WaitlistController::class, 'store'])->middleware('permission:reservations.manage')->whereUuid('branch');
             Route::post('/branches/{branch}/waitlist/{entry}/status', [WaitlistController::class, 'status'])->middleware('permission:reservations.manage')->whereUuid(['branch', 'entry']);
+        });
+
+        // M13c kiosk (docs/m13-spec.md §c). Branch scope checked in the controller.
+        Route::middleware('module:kiosk')->group(function () {
+            $c = KioskController::class;
+            Route::get('/branches/{branch}/kiosks', [$c, 'index'])->middleware('permission:kiosk.manage')->whereUuid('branch');
+            Route::post('/branches/{branch}/kiosks', [$c, 'store'])->middleware('permission:kiosk.manage')->whereUuid('branch');
+            Route::patch('/branches/{branch}/kiosks/{kiosk}', [$c, 'update'])->middleware('permission:kiosk.manage')->whereUuid(['branch', 'kiosk']);
+            Route::post('/branches/{branch}/kiosks/{kiosk}/pair', [$c, 'pair'])->middleware('permission:kiosk.manage')->whereUuid(['branch', 'kiosk']);
+            Route::get('/branches/{branch}/kiosk/settings', [$c, 'settings'])->middleware('permission:kiosk.manage')->whereUuid('branch');
+            Route::put('/branches/{branch}/kiosk/settings', [$c, 'updateSettings'])->middleware('permission:kiosk.manage')->whereUuid('branch');
         });
 
         // M13b online ordering (docs/m13-spec.md §b). Branch scope checked in the controller.

@@ -269,7 +269,7 @@ export default function OrderScreen() {
           <div className="flex items-start justify-between gap-2">
             <div>
               <p className="text-lg font-semibold">#<span className="font-mono">{order.order_number}</span></p>
-              <p className="text-sm text-slate-600">{orderTypeText(order)}{order.assigned_user && ` · Waiter ${order.assigned_user.name}`}</p>
+              <p className="text-sm text-slate-600">{orderTypeText(order)}{order.assigned_user && ` · Waiter ${order.assigned_user.name}`}{order.source === 'kiosk' && ' · Kiosk'}{order.awaiting_payment && ' · Awaiting payment'}</p>
               {order.order_type === 'delivery' && order.delivery_address && <DeliveryAddress address={order.delivery_address} />}
               <CustomerChip branchId={branchId} order={order} canEdit={canManage && (order.status === 'open' || order.status === 'billed')} onChanged={applyOrder} />
             </div>

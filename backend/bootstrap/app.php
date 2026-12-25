@@ -6,6 +6,7 @@ use App\Core\Http\AssignRequestId;
 use App\Core\Licensing\RequireModule;
 use App\Core\Platform\RequirePlatformPermission;
 use App\Core\Tenant\ResolveTenant;
+use App\Modules\Kiosk\PublicKioskController;
 use App\Modules\Online\PublicOnlineController;
 use App\Modules\Qr\GuardPublicQr;
 use App\Modules\Qr\PublicQrController;
@@ -46,6 +47,14 @@ return Application::configure(basePath: dirname(__DIR__))
                     Route::get('/{slug}', [$c, 'store'])->where('slug', '[a-z0-9-]{1,60}');
                     Route::post('/{slug}/quote', [$c, 'quote'])->where('slug', '[a-z0-9-]{1,60}');
                     Route::post('/{slug}/orders', [$c, 'order'])->where('slug', '[a-z0-9-]{1,60}');
+                });
+            // M13c kiosk device API (docs/m13-spec.md §c): same guard, licence `kiosk`; the device sends X-Kiosk-Token.
+            Route::prefix('api/public/kiosk')->middleware(['api', 'tenant', GuardPublicQr::class.':kiosk'])
+                ->group(function () {
+                    $c = PublicKioskController::class;
+                    Route::get('/menu', [$c, 'menu']);
+                    Route::post('/quote', [$c, 'quote']);
+                    Route::post('/orders', [$c, 'order']);
                 });
         },
     )

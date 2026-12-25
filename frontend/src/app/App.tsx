@@ -66,6 +66,7 @@ const ReservationsPage = lazy(() => import('../features/reservations/Reservation
 const WaitlistPage = lazy(() => import('../features/reservations/WaitlistPage'))
 const OnlineSettingsPage = lazy(() => import('../features/online/OnlineSettingsPage'))
 const OnlineQueuePage = lazy(() => import('../features/online/OnlineQueuePage'))
+const KiosksPage = lazy(() => import('../features/kiosk/KiosksPage'))
 const ReportsPage = lazy(() => import('../features/reports/ReportsPage'))
 const TableCodesPage = lazy(() => import('../features/admin/TableCodesPage'))
 const PlatformApp = lazy(() => import('../features/platform/PlatformApp'))
@@ -145,6 +146,7 @@ export default function App() {
             <Route path="waitlist" element={<Guard permission="reservations.view" module="reservations"><WaitlistPage /></Guard>} />
             <Route path="online" element={<Guard permission="online.view" module="online_ordering"><OnlineSettingsPage /></Guard>} />
             <Route path="online/orders" element={<Guard permission="online.orders" module="online_ordering"><OnlineQueuePage /></Guard>} />
+            <Route path="kiosks" element={<Guard permission="kiosk.manage" module="kiosk"><KiosksPage /></Guard>} />
             <Route path="reports" element={<Guard permission="reports.view" module="reports"><ReportsPage /></Guard>} />
             <Route path="reports/:report" element={<Guard permission="reports.view" module="reports"><ReportsPage /></Guard>} />
           </Route>

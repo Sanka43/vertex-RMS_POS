@@ -8,6 +8,7 @@ use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
 use App\Modules\Customers\LoyaltyService;
 use App\Modules\Inventory\InventoryService;
+use App\Modules\Kiosk\KioskService;
 use App\Modules\Kitchen\KitchenService;
 use App\Modules\Users\User;
 use Brick\Math\BigDecimal;
@@ -25,7 +26,8 @@ class OrderActions
     public function open(Branch $branch, array $data): Order
     {
         $date = $this->pos->businessDate($branch);
-        $table = $data['order_type'] === 'dine_in' ? $this->pos->claimTable($branch, $data['table_id']) : null;
+        // M13c decision 3: a kiosk eat-in order is dine_in without a table.
+        $table = $data['order_type'] === 'dine_in' && empty($data['kiosk_id']) ? $this->pos->claimTable($branch, $data['table_id']) : null;
         // M10c §c1.4-5: the table's waiter, else the opener when they can take orders here.
         $opener = auth()->user();
         $assigned = $table?->assigned_user_id
@@ -42,7 +44,7 @@ class OrderActions
             'pickup_at' => $data['order_type'] === 'pickup' ? ($data['pickup_at'] ?? null) : null,
             'delivery_address' => $delivery ? ($data['delivery_address'] ?? null) : null,
             'delivery_fee' => $delivery ? (string) Money::round(Money::of($data['delivery_fee'] ?? '0')) : '0.00',
-            'assigned_user_id' => $assigned,
+            'assigned_user_id' => $assigned, 'kiosk_id' => $data['kiosk_id'] ?? null,
             'status' => 'open', 'currency_code' => $branch->currency ?: config('rms.default_currency'),
             'version' => 1, 'opened_by' => auth()->id(), 'opened_at' => now(),
         ]);
@@ -108,7 +110,10 @@ class OrderActions
             throw new RuleViolation('order_not_billable', 'Only an open order with at least one line can be billed.');
         }
         $this->pos->requireNotHeld($order);
-        $this->kitchen->send($branch, $order, $user);
+        // M13c decision 4: a kiosk order on `on_payment` goes to the kitchen when paid, not when billed.
+        if ($order->kiosk_id === null || KioskService::settings($branch)->send_to_kitchen === 'on_place') {
+            $this->kitchen->send($branch, $order, $user);
+        }
         $t = $result['totals'];
         $date = $this->pos->businessDate($branch);
 
@@ -250,6 +255,9 @@ class OrderActions
         if ($order->status === 'paid') {
             $this->inventory->deductForOrderSafely($order, $userId);
             $this->loyalty->earnForOrderSafely($order, $userId); // M12a decision 2, own savepoint
+            if ($order->kiosk_id !== null) {
+                app(KioskService::class)->paid(Branch::query()->findOrFail($order->branch_id), $order); // M13c decision 4
+            }
         }
     }
 }

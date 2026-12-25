@@ -111,7 +111,7 @@ class PublicOnlineController
             'lines.*.qty' => ['required', 'integer', 'between:1,50'],
             'lines.*.note' => ['nullable', 'string', 'max:2000'],
         ] + ($order ? [
-            'idempotency_key' => ['required', 'string', 'min:8', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
+            'idempotency_key' => ['required', 'string', 'min:16', 'max:64', 'regex:/^[A-Za-z0-9_-]+$/'],
             'name' => ['required', 'string', 'max:80', 'regex:/\pL/u'],
             'phone' => ['required', 'string', 'max:20'],
             'address' => ['required_if:fulfilment,delivery', 'prohibited_if:fulfilment,pickup', 'nullable', 'string', 'max:500'],

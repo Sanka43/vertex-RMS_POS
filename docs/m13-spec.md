@@ -193,3 +193,51 @@ Decision 9: `POST /branches/{b}/reservations/{id}/status` and `POST /branches/{b
 `status=seated` return `meta.warnings[]`, empty or containing `{code: reservation_soon, starts_at, guest_name,
 reservation_id}`. A warning is added for each other pending or confirmed reservation on that table starting within
 `reservation_default_minutes` from now.
+
+## c. Self-service kiosk + carry-over
+
+### Carry-over from M13b (Aegis Low)
+- Public `POST .../orders` `idempotency_key`: `min:16` (was 8), still `max:64` + `[A-Za-z0-9_-]`. Same rule for kiosk orders. Test: 15 chars → 422.
+- Kept open (later): quote builds and rolls back an order (number gaps); 5 orders / 10 min per IP.
+
+### Decisions (Atlas, 2026-12-25)
+1. **Kiosk device.** Staff with `kiosk.manage` create a kiosk per branch (`kiosk_code`, name, status `active|disabled`). Pairing returns a
+   one-time device token (shown once; stored hashed, like M10b QR tokens). Kiosk calls use `X-Kiosk-Token`; disabled/unknown → 401, no
+   detail. Re-pair rotates the token. `last_seen_at` updated (throttled, ≤1 write/min). No `kiosk_sessions` table in M13c.
+2. **Menu.** Menu channel `kiosk` (M10d) + live availability; items off the channel are refused at order time (server-side pricing only).
+3. **Order.** `source=kiosk`, type `takeaway` or `dine_in` (eat-in, no table), customer first name optional. Unpaid; customer pays at the
+   counter on the POS. Response: order number (big on screen) + total. LKR 100,000 cap. Idempotent on (kiosk, key), key ≥16 chars.
+4. **Kitchen routing.** Branch setting `kiosk_send_to_kitchen`: `on_payment` (default) | `on_place`. `on_payment` fires to KDS when the POS
+   settles it. Unpaid kiosk orders auto-cancel after `kiosk_unpaid_timeout_min` (default 30) via scheduled command; never if paid.
+5. **Staff side.** POS order list shows kiosk orders as "Awaiting payment" with the number; foh broadcast `kiosk.order.created`, no PII.
+6. **Limits.** Per kiosk 10 orders/min, 60 menu reads/min; tenant module `kiosk` (licence gated like `online_ordering`).
+7. **UI.** Full-screen touch at `/k/`, large targets (≥56px), idle reset to welcome after 90 s with a 10 s warning, English, LKR.
+
+### c. API (Forge, built 2026-12-25)
+Staff (`tenant` + `auth:sanctum` + `module:kiosk` + `permission:kiosk.manage`, `whereUuid`, branch scope via `Access::authorizeBranch`):
+
+| Method | Path (`/api/v1`) | Notes |
+|---|---|---|
+| GET | `/branches/{branch}/kiosks` | list: `id, kiosk_code, name, status, paired, paired_at, last_seen_at` (never the token or hash) |
+| POST | `/branches/{branch}/kiosks` | `kiosk_code` (`[A-Za-z0-9-]`, ≤20, unique per branch, case-insensitive), `name` → 201 |
+| PATCH | `/branches/{branch}/kiosks/{kiosk}` | `name`, `status` `active\|disabled` (disabled → device gets 401 at once) |
+| POST | `/branches/{branch}/kiosks/{kiosk}/pair` | pair or re-pair; returns `device_token` (48 chars) once; old token stops working; 409 `kiosk_disabled` |
+| GET/PUT | `/branches/{branch}/kiosk/settings` | `send_to_kitchen` `on_payment\|on_place`, `unpaid_timeout_min` 5–240; GET without a row gives defaults with `configured=false` |
+
+Device (`/api/public/kiosk`, `tenant` + `GuardPublicQr:kiosk`: 423 `kiosk_not_licensed`, writes need Origin + JSON; header `X-Kiosk-Token`):
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/menu` | `kiosk{name,kiosk_code}`, `branch{name,currency}`, `categories` (channel `kiosk`, live availability) |
+| POST | `/quote` | `dining` `takeaway\|eat_in`, `name?`, `lines[]` (`menu_item_id, variant_id?, modifier_ids[], components[], qty 1–50, note?`, ≤30) → `lines, totals`; rolled back |
+| POST | `/orders` | same + `idempotency_key` (16–64, `[A-Za-z0-9_-]`) → 201 `order_number, dining, status=awaiting_payment, totals, placed_at`; replay on (kiosk, key) returns the first order |
+
+- Errors: unknown/disabled/unpaired token or inactive branch → 401 `unauthenticated` (same message). Off-channel item → 422 `item_not_on_channel`;
+  unavailable → 422 `kiosk_item_unavailable`; over LKR 100,000 grand total → 422 `kiosk_order_too_large`.
+- Limits (keys carry the tenant id): per kiosk 60 menu/min, 30 quote/min, 10 orders/min; per IP 20 failed tokens / 10 min → 429 + `Retry-After`.
+- Orders: POS order `kiosk_id` set, `opened_by` null, eat-in = `dine_in` with no table, lines `source=kiosk`. POS order JSON adds
+  `source` (`kiosk`|null) and `awaiting_payment`. A kiosk order on `on_payment` is not sent when billed (M5 D3 exception); it is sent when paid.
+- `rms:kiosk:expire` (every minute): cancels open/billed kiosk orders with nothing paid and nothing sent to the kitchen, older than the
+  branch timeout; voids an unpaid bill. Orders already in the kitchen (`on_place`) are left for staff.
+- Broadcast `kiosk.order.created` on `foh`: `kiosk_order_id, order_id, order_number, kiosk_id` (no name).
+- Tables: `kiosks`, `kiosk_settings`, `kiosk_orders`; `orders.kiosk_id`. Channel `kiosk` added to `menu_items.channels`.

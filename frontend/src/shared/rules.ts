@@ -1,6 +1,10 @@
 import type { ApiError } from './api'
 
 const MESSAGES: Record<string, string> = {
+  kiosk_disabled: 'This kiosk is disabled. Enable it before pairing.',
+  kiosk_not_licensed: 'Kiosks are not part of this plan.',
+  kiosk_item_unavailable: 'Some items are not available right now.',
+  kiosk_order_too_large: 'The order is over the kiosk order limit.',
   online_store_not_found: 'This online store was not found, or it is switched off.',
   online_not_licensed: 'Online ordering is not part of this plan.',
   online_store_closed: 'The online store is closed or not taking orders.',

@@ -100,6 +100,9 @@ server {
     location ^~ /o/ {
         try_files /online.html =404;
     }
+    location ^~ /k/ {
+        try_files /kiosk.html =404;
+    }
     location = /sw.js {
         try_files $uri =404;
     }

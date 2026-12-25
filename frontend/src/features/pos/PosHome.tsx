@@ -146,6 +146,8 @@ export default function PosHome() {
                 <span>{orderTypeText(o)}</span>
                 <span className="tabular-nums text-slate-600">{formatRs(o.grand_total)}</span>
                 <Badge tone={ORDER_STATUS[o.status].tone}>{ORDER_STATUS[o.status].label}</Badge>
+                {o.source === 'kiosk' && <Badge tone="blue">Kiosk</Badge>}
+                {o.awaiting_payment && <Badge tone="amber">Awaiting payment</Badge>}
               </button>
             ))}
           </div>
