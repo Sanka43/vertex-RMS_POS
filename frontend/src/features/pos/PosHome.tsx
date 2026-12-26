@@ -5,6 +5,7 @@ import { formatRs } from '../../shared/format'
 import { useLoad } from '../../shared/hooks'
 import type { Order, PosFloor, PosTable, UserRef } from '../../shared/types'
 import { useAuth } from '../../shared/use-auth'
+import { useFohOrderEvents, type FohOrderEventName } from '../../shared/realtime'
 import { Badge, Button, Field, FormError, Input, Modal, MoneyInput, Select, Status, Textarea } from '../../shared/ui'
 import { formatTime, loadWaiters, minutesSince, newKey, ORDER_TYPE_LABEL, orderTypeText, ORDER_STATUS, shortNo, TABLE_BORDER, useBranchCan, usePosBranch, usePosSubmit } from './posShared'
 import { FloorPlanView } from '../tables/FloorLayout'
@@ -33,13 +34,16 @@ export default function PosHome() {
   // Takeaway, pickup and delivery together; the list API filters one type per call.
   const takeaways = useLoad(useCallback(() => {
     const one = (t: string) => apiPage<Order>(`/branches/${branchId}/orders`, { query: { order_type: t, status: 'open,billed' } }).then((r) => r.items)
-    return Promise.all([one('takeaway'), one('pickup').catch(() => []), one('delivery').catch(() => [])])
+    // M13c: eat-in kiosk orders are dine_in with no table, so they never show on the floor plan: list them here.
+    const kioskEatIn = one('dine_in').then((l) => l.filter((o) => o.source === 'kiosk')).catch(() => [])
+    return Promise.all([one('takeaway'), one('pickup').catch(() => []), one('delivery').catch(() => []), kioskEatIn])
       .then((lists) => lists.flat().sort((a, b) => a.opened_at.localeCompare(b.opened_at)))
   }, [branchId]))
   const { reload: reloadTables } = tables
   const { reload: reloadTakeaways } = takeaways
 
-  // No live updates in M4: poll every 30 s while visible, and on focus.
+  // M13: kiosk and online orders arrive live on the foh channel; the 30 s poll and focus refresh stay as fallback.
+  useFohOrderEvents(branchId, FOH_EVENTS, () => reloadTakeaways())
   useEffect(() => {
     const refresh = () => { if (document.visibilityState === 'visible') { reloadTables(); reloadTakeaways() } }
     const t = setInterval(refresh, 30000)
@@ -136,7 +140,7 @@ export default function PosHome() {
       )}
 
       <section className="mt-6">
-        <h2 className="mb-2 text-sm font-semibold text-slate-700">Open takeaway, pickup and delivery</h2>
+        <h2 className="mb-2 text-sm font-semibold text-slate-700">Open takeaway, pickup, delivery and kiosk</h2>
         {takeaways.error ? <Status loading={false} error={takeaways.error} onRetry={reloadTakeaways} />
           : !takeaways.data?.length ? <p className="text-sm text-slate-500">{takeaways.loading ? 'Loading…' : 'None.'}</p> : (
           <div className="flex flex-wrap gap-2">
@@ -159,6 +163,8 @@ export default function PosHome() {
     </div>
   )
 }
+
+const FOH_EVENTS: readonly FohOrderEventName[] = ['kiosk.order.created', 'online.order.created']
 
 type AwayType = 'takeaway' | 'pickup' | 'delivery'
 

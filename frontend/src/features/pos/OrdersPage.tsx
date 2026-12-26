@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { apiPage } from '../../shared/api'
 import { formatRs } from '../../shared/format'
 import { useLoad } from '../../shared/hooks'
+import { useFohOrderEvents, type FohOrderEventName } from '../../shared/realtime'
 import type { Order, UserRef } from '../../shared/types'
 import { Badge, Field, Input, PageHeader, Pagination, Select, Status } from '../../shared/ui'
 import { cents, fromCents, formatTime, loadWaiters, ORDER_STATUS, orderTypeText, usePosBranch } from './posShared'
@@ -16,6 +17,8 @@ const PILLS = [
 ]
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo' }).format(new Date())
+
+const FOH_EVENTS: readonly FohOrderEventName[] = ['kiosk.order.created', 'online.order.created']
 
 export default function OrdersPage() {
   const admin = useLocation().pathname.startsWith('/admin')
@@ -58,6 +61,9 @@ export default function OrdersPage() {
       search: p.get('search') || undefined, page: Number(p.get('page') ?? 1), per_page: 50,
     } })
   }, [branchId, search_]))
+  // M13: new kiosk / online orders refresh the list live.
+  const { reload: reloadList } = list
+  useFohOrderEvents(branchId, FOH_EVENTS, () => reloadList())
 
   const open = (o: Order) => navigate(!admin && (o.status === 'open' || o.status === 'billed')
     ? `/pos/orders/${o.id}?branch=${branchId}`

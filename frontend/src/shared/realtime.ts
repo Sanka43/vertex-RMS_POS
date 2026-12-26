@@ -239,15 +239,19 @@ export function useFohChannel(branchId: string, onReady: (e: OrderReadyEvent) =>
 }
 
 /**
- * M13b: `online.order.created` on the branch foh channel (ids only: callers refetch). Returns true while
- * subscribed. Uses stopListening, not leave, so useFohChannel on the same channel keeps working.
+ * M13b/M13c: order-created hints on the branch foh channel (`online.order.created`, `kiosk.order.created`;
+ * ids only: callers refetch). Returns true while subscribed. Uses stopListening, not leave, so
+ * useFohChannel on the same channel keeps working.
  */
-export function useOnlineOrderEvents(branchId: string, onCreated: (payload: Record<string, unknown>) => void) {
+export type FohOrderEventName = 'online.order.created' | 'kiosk.order.created'
+
+export function useFohOrderEvents(branchId: string, events: readonly FohOrderEventName[], onCreated: (name: FohOrderEventName, payload: Record<string, unknown>) => void) {
   const { me } = useAuth()
   const tenantId = me?.tenant.id
   const ref = useRef(onCreated)
   useEffect(() => { ref.current = onCreated })
   const [live, setLive] = useState(false)
+  const key = events.join(',')
   useEffect(() => {
     const e = branchId && tenantId ? getEcho() : null
     if (!e) return
@@ -257,13 +261,20 @@ export function useOnlineOrderEvents(branchId: string, onCreated: (payload: Reco
     conn.bind('state_change', onState)
     channel.subscribed(() => setLive(conn.state === 'connected'))
     channel.error(() => setLive(false))
-    const fn = (p: Record<string, unknown>) => ref.current(p)
-    channel.listen('.online.order.created', fn)
+    const fns = (key.split(',') as FohOrderEventName[]).map((n) => [n, (p: Record<string, unknown>) => ref.current(n, p)] as const)
+    for (const [n, f] of fns) channel.listen(`.${n}`, f)
     return () => {
       conn.unbind('state_change', onState)
-      channel.stopListening('.online.order.created', fn)
+      for (const [n, f] of fns) channel.stopListening(`.${n}`, f)
       setLive(false)
     }
-  }, [branchId, tenantId])
+  }, [branchId, tenantId, key])
   return live
+}
+
+const ONLINE_ONLY = ['online.order.created'] as const
+
+/** M13b: `online.order.created` only. */
+export function useOnlineOrderEvents(branchId: string, onCreated: (payload: Record<string, unknown>) => void) {
+  return useFohOrderEvents(branchId, ONLINE_ONLY, (_n, p) => onCreated(p))
 }
