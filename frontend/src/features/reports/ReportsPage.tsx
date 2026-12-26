@@ -7,7 +7,8 @@ import { useModule } from '../../shared/modules'
 import { ruleMessage } from '../../shared/rules'
 import { useAuth } from '../../shared/use-auth'
 import { Button, Card, Input, PageHeader, Select, Status } from '../../shared/ui'
-import { columnsOf, label, MONEY, presetRange, REPORTS, SECTIONS, WEEKDAYS, type Preset, type ReportData, type ReportMeta, type Row, ymd } from './reportsShared'
+import { AovView, BranchesView, ChannelView, PeakView, type AovData, type ChannelData, type CompareData, type PeakData } from './AnalyticsViews'
+import { ANALYTICS, columnsOf, label, MONEY, presetRange, REPORTS, SECTIONS, WEEKDAYS, type Preset, type ReportData, type ReportMeta, type Row, ymd } from './reportsShared'
 
 /** Backend ReportScope refuses ranges over 366 days (inclusive), so the pickers stop at 365 days apart. */
 const MAX_SPAN = 365
@@ -25,11 +26,13 @@ export default function ReportsPage() {
   const [range, setRange] = useState(() => presetRange('last7'))
   const [picked, setPicked] = useState<string[]>([])
   const [group, setGroup] = useState('day')
+  const [granularity, setGranularity] = useState('day')
+  const [channel, setChannel] = useState('')
   const [downloadError, setDownloadError] = useState<string | null>(null)
   const [downloading, setDownloading] = useState(false)
   const current = tabs.find((t) => t.key === report)
 
-  const query = useReportQuery(report, range, picked, group)
+  const query = useReportQuery(report, range, picked, group, granularity, channel)
   const loaded = useReport(current?.key ?? '', query)
   // useLoad keeps the previous data while loading: never show one report's rows under another report's tab.
   const fresh = loaded.data?.key === current?.key ? loaded.data : null
@@ -46,10 +49,13 @@ export default function ReportsPage() {
   }
 
   const rows = state.data?.rows ?? []
+  const analytics = ANALYTICS.has(report)
+  // Peak hours has a grid, AOV a series: CSV is allowed once there is something in range.
+  const hasData = report === 'peak-hours' ? (state.data?.grid ?? []).some((c) => Number(c.orders) > 0) : report === 'aov-trend' ? (state.data?.series ?? []).some((c) => Number(c.orders) > 0) : report === 'sales-by-channel' ? Number((state.data?.totals as Row | undefined)?.orders ?? 0) > 0 : rows.length > 0
   return (
     <div>
       <PageHeader title="Reports">
-        {can('reports.export') && <Button variant="secondary" disabled={downloading || state.loading || !rows.length} onClick={() => void download()}>{downloading ? 'Preparing…' : 'Download CSV'}</Button>}
+        {can('reports.export') && <Button variant="secondary" disabled={downloading || state.loading || !hasData} onClick={() => void download()}>{downloading ? 'Preparing…' : 'Download CSV'}</Button>}
       </PageHeader>
       <nav aria-label="Reports" className="mb-4 flex gap-1 overflow-x-auto border-b border-slate-200">
         {tabs.map((t) => (
@@ -59,7 +65,7 @@ export default function ReportsPage() {
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <label className="text-sm"><span className="block font-medium text-slate-700">Dates</span>
           <Select value={preset} onChange={(e) => { const p = e.target.value as Preset; setPreset(p); if (p !== 'custom') setRange(presetRange(p)) }}>
-            <option value="today">Today</option><option value="yesterday">Yesterday</option><option value="last7">Last 7 days</option><option value="month">This month</option><option value="custom">Custom</option>
+            <option value="today">Today</option><option value="yesterday">Yesterday</option><option value="last7">Last 7 days</option><option value="last30">Last 30 days</option><option value="month">This month</option><option value="custom">Custom</option>
           </Select>
         </label>
         {preset === 'custom' && (
@@ -81,6 +87,20 @@ export default function ReportsPage() {
             </div>
           </fieldset>
         )}
+        {report === 'aov-trend' && (
+          <label className="text-sm"><span className="block font-medium text-slate-700">Group by</span>
+            <Select value={granularity} onChange={(e) => setGranularity(e.target.value)}>
+              <option value="day">Day</option><option value="week">Week</option><option value="month">Month</option>
+            </Select>
+          </label>
+        )}
+        {report === 'peak-hours' && (
+          <label className="text-sm"><span className="block font-medium text-slate-700">Channel</span>
+            <Select value={channel} onChange={(e) => setChannel(e.target.value)}>
+              <option value="">All channels</option><option value="pos">POS</option><option value="qr">QR</option><option value="online">Online</option><option value="kiosk">Kiosk</option>
+            </Select>
+          </label>
+        )}
         {(report === 'sales-summary' || report === 'tax') && (
           <label className="text-sm"><span className="block font-medium text-slate-700">Group by</span>
             <Select value={group} onChange={(e) => setGroup(e.target.value)}>
@@ -94,8 +114,22 @@ export default function ReportsPage() {
         Amounts in LKR.{state.meta.timezone ? ` Times in ${state.meta.timezone}.` : ''} {state.meta.definition}
         {report === 'tax' && ' For running the business only; this is not a VAT or SSCL return.'}
       </p>
-      <Status loading={state.loading && !state.data} error={state.error} empty={!state.loading && !state.error && !rows.length} onRetry={loaded.reload} />
-      {rows.length > 0 && (
+      {analytics && (
+        <>
+          {!state.data && <Status loading={state.loading} error={state.error} onRetry={loaded.reload} />}
+          {state.data && !hasData && report !== 'branch-comparison' && <p className="mb-4 rounded-md border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">No sales in this range.</p>}
+          {state.data && (
+            <div className={state.loading ? 'opacity-60 transition-opacity' : ''}>
+              {report === 'sales-by-channel' && <ChannelView data={state.data as unknown as ChannelData} />}
+              {report === 'peak-hours' && <PeakView data={state.data as unknown as PeakData} />}
+              {report === 'aov-trend' && <AovView data={state.data as unknown as AovData} query={query} />}
+              {report === 'branch-comparison' && <BranchesView data={state.data as unknown as CompareData} />}
+            </div>
+          )}
+        </>
+      )}
+      {!analytics && <Status loading={state.loading && !state.data} error={state.error} empty={!state.loading && !state.error && !rows.length} onRetry={loaded.reload} />}
+      {!analytics && rows.length > 0 && (
         <div className={state.loading ? 'opacity-60 transition-opacity' : ''}>
           {report === 'sales-summary' && <SummaryChart rows={rows} />}
           {report === 'sales-by-hour' && <HourChart rows={rows} />}
@@ -108,8 +142,13 @@ export default function ReportsPage() {
   )
 }
 
-function useReportQuery(report: string, range: { from: string; to: string }, picked: string[], group: string) {
-  return useMemo(() => ({ from: range.from, to: range.to, branch_ids: picked.length ? picked : undefined, group: report === 'sales-summary' || report === 'tax' ? group : undefined }), [range, picked, group, report])
+function useReportQuery(report: string, range: { from: string; to: string }, picked: string[], group: string, granularity: string, channel: string) {
+  return useMemo(() => ({
+    from: range.from, to: range.to, branch_ids: picked.length ? picked : undefined,
+    group: report === 'sales-summary' || report === 'tax' ? group : undefined,
+    granularity: report === 'sales-by-channel' ? 'day' : report === 'aov-trend' ? granularity : undefined,
+    channel: report === 'peak-hours' && channel ? channel : undefined,
+  }), [range, picked, group, granularity, channel, report])
 }
 
 function useReport(key: string, query: Record<string, string | string[] | undefined>) {

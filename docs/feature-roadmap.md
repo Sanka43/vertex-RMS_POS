@@ -181,20 +181,20 @@ Legend: `[ ]` not built · `[x]` done · `[~]` partly built (note says what exis
 
 ## M13: Channels (online ordering, kiosk, reservations)
 
-### G. Online ordering & delivery (all)
-- [ ] Public online menu and ordering site per branch
-- [ ] Pickup, takeaway, delivery order types
-- [ ] Accept → prepare → dispatch → complete workflow
-- [ ] Delivery zones, delivery charge, minimum order
-- [ ] Customer contact and delivery instructions
-- [ ] Third-party delivery connectors (PickMe Food, Uber Eats) via R
+### G. Online ordering & delivery (all) (`2f26b38`, `6bd24f7`)
+- [x] Public online menu and ordering site per branch
+- [x] Pickup, takeaway, delivery order types
+- [x] Accept → prepare → dispatch → complete workflow (with riders)
+- [x] Delivery zones, delivery charge, minimum order
+- [x] Customer contact and delivery instructions
+- [ ] Third-party delivery connectors (PickMe Food, Uber Eats) via R (open, under R)
 
-### H. Self-service kiosk (all)
-- [ ] Kiosk ordering UI (touch screen, full-screen mode)
-- [ ] Browse, customise, cart, submit
-- [ ] Payment terminal integration (via R)
-- [ ] Order number / receipt output, KDS routing
-- [ ] Kiosk-specific menu and availability
+### H. Self-service kiosk (all) (`963e9d0`, `509d3c0`, `19d534e`)
+- [x] Kiosk ordering UI (touch screen, full-screen mode)
+- [x] Browse, customise, cart, submit
+- [ ] Payment terminal integration (via R; open, under R)
+- [~] Order number / receipt output, KDS routing (order number on screen + KDS routing; no printed receipt)
+- [x] Kiosk-specific menu and availability
 
 ### I. Reservations & waitlist (all)
 - [x] Create, edit, cancel, confirm reservations (M13a)

@@ -164,14 +164,8 @@ class ReportController
     public function salesByHour(Request $request): Response
     {
         $scope = ReportScope::from($request, $this->access);
-        $rows = ReportQueries::select("
-            SELECT extract(isodow FROM o.business_date)::int AS weekday,
-                   extract(hour FROM (coalesce(o.closed_at, o.opened_at) AT TIME ZONE br.timezone))::int AS hour,
-                   count(DISTINCT o.id) AS orders, sum(b.grand_total) AS total_billed
-            FROM orders o JOIN branches br ON br.id = o.branch_id
-            JOIN bills b ON b.order_id = o.id AND b.status <> 'void'
-            WHERE o.branch_id IN ".ReportQueries::in($scope->branchIds).' AND o.business_date BETWEEN ? AND ? AND '.ReportQueries::PAID.'
-            GROUP BY 1, 2 ORDER BY 1, 2', [...$scope->branchIds, $scope->from, $scope->to]);
+        [$ot, $args] = ReportQueries::orders($scope->branchIds, $scope->from, $scope->to);
+        $rows = ReportQueries::select("SELECT weekday, hour, count(*) AS orders, sum(total_billed) AS total_billed FROM {$ot} GROUP BY 1, 2 ORDER BY 1, 2", $args);
 
         return $this->respond($scope, 'sales-by-hour', 'Paid orders per weekday (1 = Monday) and hour the order closed, in the branch timezone.',
             array_map(fn ($r) => ['weekday' => (int) $r->weekday, 'hour' => (int) $r->hour, 'orders' => (int) $r->orders, 'total_billed' => Money::str($r->total_billed)], $rows));

@@ -920,7 +920,7 @@ function IssueBillModal({ branchId, order, pending, onDone, onClose, onConflict 
   }
   return (
     <ConfirmModal title="Issue bill" confirmLabel="Issue bill" busy={busy} error={error}
-      body={`Issue bill for ${formatRs(order.grand_total)}${order.totals_are_estimate ? ' (estimate)' : ''}? Items can't be changed after this unless a manager reopens it.${pending > 0 ? ` ${pending} ${pending === 1 ? "item hasn't" : "items haven't"} gone to the kitchen. They will be sent now.` : ''}`}
+      body={`Issue bill for ${formatRs(order.grand_total)}${order.totals_are_estimate ? ' (estimate)' : ''}? Items can't be changed after this unless a manager reopens it.${pending > 0 ? ` ${pending} ${pending === 1 ? "item hasn't" : "items haven't"} gone to the kitchen. ${pending === 1 ? 'It' : 'They'} will be sent ${order.source === 'kiosk' ? 'to the kitchen when payment is taken' : 'now'}.` : ''}`}
       onConfirm={() => void issue()} onClose={onClose} />
   )
 }

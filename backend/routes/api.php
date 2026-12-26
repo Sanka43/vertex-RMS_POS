@@ -47,6 +47,7 @@ use App\Modules\Pos\ShiftController;
 use App\Modules\Pos\SplitController;
 use App\Modules\Promotions\PromotionController;
 use App\Modules\Qr\QrController;
+use App\Modules\Reports\AnalyticsController;
 use App\Modules\Reports\DashboardController;
 use App\Modules\Reports\ReportController;
 use App\Modules\Reservations\ReservationController;
@@ -500,6 +501,15 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
                     Route::get("/reports/{$path}", [ReportController::class, $method]);
                 }
             });
+            // M14a analytics (docs/m14-spec.md "a. API").
+            Route::middleware('permission:reports.view')->group(function () {
+                Route::get('/reports/sales-by-channel', [AnalyticsController::class, 'salesByChannel']);
+                Route::get('/reports/peak-hours', [AnalyticsController::class, 'peakHours']);
+                Route::get('/reports/aov-trend', [AnalyticsController::class, 'aovTrend']);
+                Route::get('/reports/estimates', [AnalyticsController::class, 'estimates']);
+            });
+            Route::get('/reports/branch-comparison', [AnalyticsController::class, 'branchComparison'])->middleware('permission:reports.compare');
+            Route::get('/dashboard/consolidated', [AnalyticsController::class, 'consolidated'])->middleware(['permission:reports.compare', 'permission:dashboard.view']);
             Route::get('/reports/staff-performance', [StaffReportController::class, 'performance'])->middleware('permission:reports.view');
             Route::get('/dashboard', [DashboardController::class, 'show'])->middleware('permission:dashboard.view');
             Route::get('/dashboard/branches', [DashboardController::class, 'branches'])->middleware('permission:dashboard.view');

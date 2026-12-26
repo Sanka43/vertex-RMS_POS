@@ -100,4 +100,26 @@ final class ReportQueries
             WHERE o.branch_id IN ".self::in($branches).' AND o.business_date BETWEEN ? AND ? AND '.self::PAID."
             GROUP BY {$group}", [...$branches, $from, $to]);
     }
+
+    /** Order-level channel (docs/m14-spec.md decision 1): source of the order's first line; orders has no source column. */
+    public const CHANNEL = "coalesce((SELECT ol1.source FROM order_lines ol1 WHERE ol1.order_id = o.id ORDER BY ol1.created_at, ol1.id LIMIT 1), 'pos')";
+
+    public const CHANNELS = ['pos', 'qr', 'online', 'kiosk'];
+
+    /**
+     * One row per paid order (same rule as sales()): id, branch_id, d (business date), weekday (1 = Monday), hour (local close hour),
+     * channel, gross, discounts, net, tax, total_billed. Returns [subquery aliased ot, args].
+     */
+    public static function orders(array $branches, string $from, string $to, ?string $channel = null): array
+    {
+        $sql = '(SELECT * FROM (SELECT o.id, o.branch_id, o.business_date AS d, extract(isodow FROM o.business_date)::int AS weekday,
+                   extract(hour FROM (coalesce(o.closed_at, o.opened_at) AT TIME ZONE br.timezone))::int AS hour, '.self::CHANNEL." AS channel,
+                   sum(b.subtotal) AS gross, sum(b.discount_total) AS discounts, sum(b.subtotal - b.discount_total - b.tax_inclusive_total) AS net,
+                   sum(b.tax_total + b.tax_inclusive_total) AS tax, sum(b.grand_total) AS total_billed
+            FROM orders o JOIN branches br ON br.id = o.branch_id JOIN bills b ON b.order_id = o.id AND b.status <> 'void'
+            WHERE o.branch_id IN ".self::in($branches).' AND o.business_date BETWEEN ? AND ? AND '.self::PAID.'
+            GROUP BY o.id, br.timezone) x'.($channel ? ' WHERE x.channel = ?' : '').') ot';
+
+        return [$sql, [...$branches, $from, $to, ...($channel ? [$channel] : [])]];
+    }
 }

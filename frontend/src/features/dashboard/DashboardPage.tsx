@@ -7,6 +7,8 @@ import { useModule } from '../../shared/modules'
 import { Card, PageHeader, Select, Status } from '../../shared/ui'
 import { useAuth } from '../../shared/use-auth'
 import { Bars } from '../reports/ReportsPage'
+import { ConsolidatedPanel } from '../reports/AnalyticsViews'
+import { DASHBOARD_BRANCH_KEY } from '../reports/reportsShared'
 
 type Headline = { orders: number; total_billed: string; average_bill: string; refunds: string; net_collected: string }
 type Change = { orders: string | null; total_billed: string | null; net_collected: string | null }
@@ -21,7 +23,7 @@ type Dashboard = {
 }
 type BranchRow = { branch_id: string; branch_name: string; business_date: string; today: Headline; last_7_days: { date: string; orders: number; total_billed: string }[] }
 
-const BRANCH_KEY = 'rms.dashboard.branch'
+const BRANCH_KEY = DASHBOARD_BRANCH_KEY
 const time = new Intl.DateTimeFormat('en-LK', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo' })
 
 /** Change ratio from the API ("0.1250") as ▲ 12.5% vs yesterday; never colour alone. */
@@ -150,6 +152,7 @@ export default function DashboardPage() {
           )}
         </div>
       )}
+      {can('reports.compare') && <ConsolidatedPanel />}
     </div>
   )
 }

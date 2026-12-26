@@ -98,7 +98,7 @@ it('refuses a bad combo selection with combo_selection_invalid and per-group det
 });
 
 it('checks each component against its schedule', function () {
-    Carbon::setTestNow(Carbon::parse('2026-12-25 15:00', 'Asia/Colombo')); // Friday
+    Carbon::setTestNow(Carbon::parse('next friday 15:00', 'Asia/Colombo')); // a Friday after the subscription start
     [$day, $start, $end] = [5, '17:00', '18:00'];
     ($this->req)('owner', 'PUT', "/menu-items/{$this->ids['limeItem']}/schedules", ['schedules' => [
         ['branch_id' => null, 'day_of_week' => $day, 'start_time' => $start, 'end_time' => $end]]])->assertOk();
