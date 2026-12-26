@@ -16,6 +16,7 @@ use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -230,8 +231,14 @@ class AnalyticsController
         if (! in_array($metric, ['net', 'orders', 'aov'], true)) {
             throw new RuleViolation('invalid_metric', 'Metric must be net, orders or aov.', 422);
         }
-        $start = CarbonImmutable::parse($scope->from)->subDays(28)->toDateString();
-        $daily = $this->daily($scope->branchIds, min($start, CarbonImmutable::parse($scope->to)->subDays(27)->toDateString()), $scope->to);
+        if ($scope->csv) {
+            // Aegis M14a L3: estimates are not report rows; a header-only file would mislead.
+            throw new RuleViolation('csv_not_supported', 'Estimates cannot be downloaded as CSV.', 422);
+        }
+        // Aegis M14a L1: 28 days of history before the range, but the whole read stays within 366 days.
+        $to = CarbonImmutable::parse($scope->to);
+        $start = max(min(CarbonImmutable::parse($scope->from)->subDays(28)->toDateString(), $to->subDays(27)->toDateString()), $to->subDays(365)->toDateString());
+        $daily = $this->daily($scope->branchIds, $start, $scope->to);
         // Days without orders have no value (closed); orders keeps 0 out of the samples the same way.
         $value = fn ($v) => $v['orders'] === 0 ? null : match ($metric) {
             'orders' => (string) $v['orders'], 'aov' => self::avg($v['net'], $v['orders']), default => $v['net']
@@ -252,6 +259,17 @@ class AnalyticsController
         if ($ids === []) {
             throw new AuthorizationException;
         }
+        sort($ids);
+        // Aegis M14a L2: 30 s cache per tenant + user + branch set; the tenant id is in the key.
+        $key = 'm14a:consolidated:'.$tenants->current()?->id.':'.$user->id.':'.sha1(implode(',', $ids));
+
+        [$data, $meta] = Cache::remember($key, 30, fn () => $this->buildConsolidated($user, $ids, $pos, $tenants, $entitlements, $inventory));
+
+        return ApiResponse::ok($data, 'OK', 200, $meta);
+    }
+
+    private function buildConsolidated($user, array $ids, PosService $pos, TenantManager $tenants, Entitlements $entitlements, InventoryService $inventory): array
+    {
         $branches = Branch::query()->whereIn('id', $ids)->orderBy('name')->get();
         $periods = ['today' => 0, 'yesterday' => 1, 'last_week' => 7];
         $out = [];
@@ -289,8 +307,8 @@ class AnalyticsController
             }
         }
 
-        return ApiResponse::ok($out + ['open_orders' => $open, 'low_stock_count' => $low], 'OK', 200,
+        return [$out + ['open_orders' => $open, 'low_stock_count' => $low],
             ['branch_ids' => $ids, 'timezones' => $branches->pluck('timezone', 'id')->all(), 'generated_at' => now()->toIso8601String(),
-                'definition' => 'Paid orders per branch business date (today, yesterday, same weekday last week); net and AOV as the channel report. Open orders = open or billed now.']);
+                'definition' => 'Paid orders per branch business date (today, yesterday, same weekday last week); net and AOV as the channel report. Open orders = open or billed now. Cached for 30 seconds.']];
     }
 }

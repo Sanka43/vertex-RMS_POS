@@ -10,6 +10,8 @@ return [
     'default_country' => 'LK',
     'default_currency' => 'LKR',
     'default_timezone' => 'Asia/Colombo',
+    // M14b: SMS driver; only `log` exists (records to the integration log, sends nothing).
+    'sms_driver' => env('RMS_SMS_DRIVER', 'log'),
     'tax' => [
         // D7: service charge is part of the tax base. Default only; an accountant must confirm.
         'service_charge_taxable' => (bool) env('RMS_SERVICE_CHARGE_TAXABLE', true),

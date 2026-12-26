@@ -8,6 +8,7 @@ use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
 use App\Modules\Customers\Customer;
 use App\Modules\Customers\CustomerService;
+use App\Modules\Integrations\Notifier;
 use App\Modules\Pos\OrderActions;
 use App\Modules\Pos\PosService;
 use App\Modules\Tables\DiningTable;
@@ -166,6 +167,11 @@ class ReservationService
         $r->status = $to;
         $r->save();
         Audit::record("reservation.{$to}", $r, ['status' => $from], ['status' => $to] + $extra, $branch->id);
+        if ($to === 'confirmed') {
+            // M14b: no guest name or phone in notifications or webhooks.
+            app(Notifier::class)->event('reservation_confirmed', 'Reservation confirmed', "A reservation for {$r->party_size} at {$r->starts_at->setTimezone($branch->timezone ?: 'Asia/Colombo')->format('D j M H:i')} is confirmed.",
+                ['reservation_id' => $r->id, 'party_size' => $r->party_size, 'starts_at' => $r->starts_at->toIso8601String()], $branch->id);
+        }
 
         return $r;
     }

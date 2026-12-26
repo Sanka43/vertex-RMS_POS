@@ -8,6 +8,8 @@ use App\Core\Http\ApiResponse;
 use App\Core\Platform\PlatformAudit;
 use App\Core\Platform\PlatformGuard;
 use App\Core\Tenant\TenantManager;
+use App\Modules\Integrations\LogSmsDriver;
+use App\Modules\Integrations\SmsDriver;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -24,6 +26,10 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(TenantManager::class);
         // One instance, so a backup taken inside a restore sees that its lock is already held.
         $this->app->singleton(DatabaseLock::class);
+        // M14b: SMS has only the `log` driver until a provider is chosen (open question 1).
+        $this->app->bind(SmsDriver::class, fn () => match (config('rms.sms_driver', 'log')) {
+            default => new LogSmsDriver,
+        });
     }
 
     public function boot(): void

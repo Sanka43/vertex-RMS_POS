@@ -20,6 +20,8 @@ use App\Modules\Customers\LoyaltyRedemptionController;
 use App\Modules\Customers\SegmentController;
 use App\Modules\Finance\ExpenseController;
 use App\Modules\Finance\FinanceController;
+use App\Modules\Integrations\IntegrationController;
+use App\Modules\Integrations\NotificationController;
 use App\Modules\Inventory\InventoryController;
 use App\Modules\Inventory\PurchasingController;
 use App\Modules\Inventory\RecipeController;
@@ -128,6 +130,33 @@ Route::middleware(['tenant', 'throttle:120,1'])->group(function () {
         Route::post('/roles', [RoleController::class, 'store'])->middleware('permission:roles.manage');
         Route::put('/roles/{role}', [RoleController::class, 'update'])->middleware('permission:roles.manage')->whereUuid('role');
         Route::get('/permissions', [RoleController::class, 'permissions'])->middleware('permission:roles.view');
+
+        // M14b notifications (docs/m14-spec.md "b. API"): own inbox and preferences need only sign-in.
+        $n = NotificationController::class;
+        Route::get('/notifications', [$n, 'index']);
+        Route::post('/notifications/read-all', [$n, 'readAll']);
+        Route::post('/notifications/{notification}/read', [$n, 'read'])->whereUuid('notification');
+        Route::get('/notification-preferences', [$n, 'preferences']);
+        Route::put('/notification-preferences', [$n, 'updatePreferences']);
+        Route::get('/users/{user}/notification-preferences', [$n, 'preferences'])->middleware('permission:notifications.manage')->whereUuid('user');
+        Route::put('/users/{user}/notification-preferences', [$n, 'updatePreferences'])->middleware('permission:notifications.manage')->whereUuid('user');
+
+        // M14b webhooks, API keys, integration log and health. Tenant-wide grant checked in the controller.
+        $i = IntegrationController::class;
+        Route::get('/webhooks', [$i, 'webhooks'])->middleware('permission:integrations.manage');
+        Route::post('/webhooks', [$i, 'storeWebhook'])->middleware('permission:integrations.manage');
+        Route::patch('/webhooks/{endpoint}', [$i, 'updateWebhook'])->middleware('permission:integrations.manage')->whereUuid('endpoint');
+        Route::delete('/webhooks/{endpoint}', [$i, 'destroyWebhook'])->middleware('permission:integrations.manage')->whereUuid('endpoint');
+        Route::post('/webhooks/{endpoint}/rotate-secret', [$i, 'rotateWebhook'])->middleware('permission:integrations.manage')->whereUuid('endpoint');
+        Route::post('/webhooks/{endpoint}/test', [$i, 'testWebhook'])->middleware('permission:integrations.manage')->whereUuid('endpoint');
+        Route::get('/webhooks/{endpoint}/deliveries', [$i, 'deliveries'])->middleware('permission:integrations.view')->whereUuid('endpoint');
+        Route::post('/webhooks/{endpoint}/deliveries/{delivery}/replay', [$i, 'replay'])->middleware('permission:integrations.manage')->whereUuid(['endpoint', 'delivery']);
+        Route::get('/api-keys', [$i, 'keys'])->middleware('permission:apikeys.manage');
+        Route::post('/api-keys', [$i, 'storeKey'])->middleware('permission:apikeys.manage');
+        Route::post('/api-keys/{key}/rotate', [$i, 'rotateKey'])->middleware('permission:apikeys.manage')->whereUuid('key');
+        Route::post('/api-keys/{key}/revoke', [$i, 'revokeKey'])->middleware('permission:apikeys.manage')->whereUuid('key');
+        Route::get('/integrations/logs', [$i, 'logs'])->middleware('permission:integrations.view');
+        Route::get('/integrations/health', [$i, 'health'])->middleware('permission:integrations.view');
 
         Route::get('/audit-logs', AuditLogController::class)->middleware('permission:audit.view');
 

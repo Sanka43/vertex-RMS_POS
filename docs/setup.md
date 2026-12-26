@@ -27,6 +27,8 @@ Run (two terminals): `php artisan serve` in `backend`, `npm run dev` in `fronten
 
 Tests: `php artisan test` in `backend`. They use `rms_control_test` and `rms_test_*` databases only.
 
+Full suite needs more memory than the PHP default: `php -d memory_limit=1G vendor/pestphp/pest/bin/pest` (or set `memory_limit = 1G` in `php.ini`). Run one suite at a time: teardown drops `rms_test_*`.
+
 If Composer reports SSL certificate errors behind antivirus HTTPS scanning, point `curl.cainfo` and
 `openssl.cafile` in `php.ini` at a PEM export of the Windows root certificates. Do not disable verification.
 

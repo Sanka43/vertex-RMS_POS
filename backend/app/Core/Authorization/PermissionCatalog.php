@@ -21,6 +21,11 @@ class PermissionCatalog
             'roles.view' => 'See roles',
             'roles.manage' => 'Create and edit roles',
             'audit.view' => 'Read the audit log',
+            // M14b: tenant-wide settings; actions need a tenant-wide grant.
+            'notifications.manage' => "Change other staff members' notification preferences",
+            'integrations.view' => 'See webhook deliveries, the integration log and integration health',
+            'integrations.manage' => 'Add, edit, test, replay and remove webhooks',
+            'apikeys.manage' => 'Create, rotate and revoke public API keys',
         ],
         'menu' => [
             'menu.view' => 'See the menu and branch prices',
@@ -120,9 +125,14 @@ class PermissionCatalog
 
     /** Built-in roles besides Owner, which always holds everything. */
     public const ROLES = [
-        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view', 'menu.view', 'menu.manage', 'tables.view', 'tables.manage', 'orders.view', 'orders.manage', 'pos.order.assign', 'orders.cancel', 'pos.discount', 'pos.discount.approve', 'payments.take', 'pos.payment.void', 'pos.refund', 'receipts.reprint', 'kds.view', 'kds.update', 'kds.stations.manage', 'kds.send', 'pos.offline', 'sync.conflicts.manage', 'pos.shift', 'pos.shift.approve', 'pos.shift.view_all', 'inventory.view', 'inventory.manage', 'inventory.adjust', 'inventory.wastage', 'inventory.count.approve', 'inventory.transfer', 'inventory.production', 'purchasing.view', 'purchasing.manage', 'purchasing.approve', 'purchasing.receive', 'purchasing.pay', 'customers.view', 'customers.manage', 'customers.erase', 'loyalty.manage', 'loyalty.redeem', 'customers.feedback', 'customers.campaigns', 'staff.manage', 'rota.manage', 'attendance.clock', 'attendance.manage', 'finance.view', 'finance.reconcile', 'expenses.manage', 'expenses.approve', 'finance.close', 'finance.export', 'reports.view', 'reports.export', 'reports.compare', 'dashboard.view', 'qr.approve', 'qr.manage', 'reservations.view', 'reservations.manage', 'online.view', 'online.manage', 'online.orders', 'kiosk.manage'],
+        'Manager' => ['business.view', 'branches.view', 'branches.manage', 'tax.manage', 'users.view', 'users.manage', 'roles.view', 'audit.view', 'notifications.manage', 'menu.view', 'menu.manage', 'tables.view', 'tables.manage', 'orders.view', 'orders.manage', 'pos.order.assign', 'orders.cancel', 'pos.discount', 'pos.discount.approve', 'payments.take', 'pos.payment.void', 'pos.refund', 'receipts.reprint', 'kds.view', 'kds.update', 'kds.stations.manage', 'kds.send', 'pos.offline', 'sync.conflicts.manage', 'pos.shift', 'pos.shift.approve', 'pos.shift.view_all', 'inventory.view', 'inventory.manage', 'inventory.adjust', 'inventory.wastage', 'inventory.count.approve', 'inventory.transfer', 'inventory.production', 'purchasing.view', 'purchasing.manage', 'purchasing.approve', 'purchasing.receive', 'purchasing.pay', 'customers.view', 'customers.manage', 'customers.erase', 'loyalty.manage', 'loyalty.redeem', 'customers.feedback', 'customers.campaigns', 'staff.manage', 'rota.manage', 'attendance.clock', 'attendance.manage', 'finance.view', 'finance.reconcile', 'expenses.manage', 'expenses.approve', 'finance.close', 'finance.export', 'reports.view', 'reports.export', 'reports.compare', 'dashboard.view', 'qr.approve', 'qr.manage', 'reservations.view', 'reservations.manage', 'online.view', 'online.manage', 'online.orders', 'kiosk.manage'],
         'Cashier' => ['branches.view', 'menu.view', 'tables.view', 'orders.view', 'orders.manage', 'pos.discount', 'payments.take', 'kds.view', 'kds.send', 'pos.offline', 'pos.shift', 'customers.view', 'customers.manage', 'loyalty.redeem', 'customers.feedback', 'attendance.clock', 'qr.approve', 'reservations.view', 'reservations.manage', 'online.orders'],
         'Kitchen' => ['branches.view', 'menu.view', 'orders.view', 'kds.view', 'kds.update', 'inventory.wastage', 'inventory.production', 'attendance.clock'],
+    ];
+
+    /** Codes removed from system roles later; sync() revokes them from existing tenants. M14b: integrations are tenant-wide. */
+    public const REVOKED = [
+        'Manager' => ['integrations.view', 'integrations.manage', 'apikeys.manage'],
     ];
 
     public function sync(Connection $db): void
@@ -151,6 +161,14 @@ class PermissionCatalog
                     if (isset($ids[$code])) {
                         $db->table('role_permissions')->insertOrIgnore(['role_id' => $roleId, 'permission_id' => $ids[$code]]);
                     }
+                }
+            }
+
+            foreach (self::REVOKED as $name => $codes) {
+                $roleId = $db->table('roles')->where('name', $name)->where('is_system', true)->value('id');
+                $revoke = collect($codes)->map(fn ($c) => $ids[$c] ?? null)->filter()->values()->all();
+                if ($roleId && $revoke) {
+                    $db->table('role_permissions')->where('role_id', $roleId)->whereIn('permission_id', $revoke)->delete();
                 }
             }
         });

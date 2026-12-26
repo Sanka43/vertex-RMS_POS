@@ -5,6 +5,7 @@ namespace App\Modules\Sync;
 use App\Core\Audit\Audit;
 use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
+use App\Modules\Integrations\Notifier;
 use App\Modules\Kitchen\KitchenService;
 use App\Modules\Pos\Bill;
 use App\Modules\Pos\Money;
@@ -218,6 +219,8 @@ class SyncService
             'conflict_type' => $conflictType, 'server_version' => $server, 'client_version' => $client, 'resolution_status' => 'open',
         ]);
         Audit::created($conflict, $device->branch_id);
+        app(Notifier::class)->event('order_failed', "Offline order {$order->order_number} needs review", "An offline change to order {$order->order_number} conflicted ({$conflictType}) and needs a manager.",
+            ['conflict_id' => $conflict->id, 'order_id' => $order->id, 'order_number' => $order->order_number, 'conflict_type' => $conflictType], $device->branch_id);
         $row->result = $row->result + ['conflict' => ['id' => $conflict->id, 'conflict_type' => $conflictType, 'server_version' => $server, 'client_version' => $client]];
         $row->save();
 

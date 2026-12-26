@@ -6,6 +6,7 @@ use App\Core\Audit\Audit;
 use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
 use App\Modules\Customers\CustomerService;
+use App\Modules\Integrations\Notifier;
 use App\Modules\Kitchen\KitchenService;
 use App\Modules\Pos\BillController;
 use App\Modules\Pos\Money;
@@ -130,6 +131,8 @@ class OnlineService
             $online->online_status = $to;
             Audit::saveWithTrail($online, $branch->id);
             $this->event($online, 'status', $from, $to, $reason, $user);
+            app(Notifier::class)->event('online_order_status', "Online order {$order->order_number}: {$to}", "Online order {$order->order_number} went from {$from} to {$to}.",
+                ['online_order_id' => $online->id, 'order_id' => $order->id, 'order_number' => $order->order_number, 'from' => $from, 'to' => $to], $branch->id);
 
             return $online;
         });

@@ -5,6 +5,7 @@ namespace App\Modules\Inventory;
 use App\Core\Audit\Audit;
 use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
+use App\Modules\Integrations\Notifier;
 use App\Modules\Pos\Order;
 use App\Modules\Pos\Refund;
 use Brick\Math\BigDecimal;
@@ -206,6 +207,26 @@ class InventoryService
                 : $held->multipliedBy(BigDecimal::of((string) $avg))->plus($qty->multipliedBy($cost))->dividedBy($held->plus($qty), 4, RoundingMode::HalfUp));
         }
         self::db()->table('stock_balances')->where('inventory_item_id', $itemId)->where('location_id', $locationId)->update($set);
+        if ($qty->isNegative()) {
+            $this->lowStockCheck($branchId, $itemId, $before, $before->plus($qty));
+        }
+    }
+
+    /** M14b: notify (and `stock.low` webhook) once when a stock-out crosses the item's threshold, not on every sale below it. */
+    private function lowStockCheck(string $branchId, string $itemId, BigDecimal $before, BigDecimal $after): void
+    {
+        $item = self::db()->table('inventory_items as i')
+            ->leftJoin('inventory_item_branch_settings as s', fn ($j) => $j->on('s.inventory_item_id', '=', 'i.id')->where('s.branch_id', $branchId))
+            ->where('i.id', $itemId)->where('i.status', 'active')->selectRaw('i.name, COALESCE(s.reorder_level, i.minimum_stock) AS level')->first();
+        if (! $item) {
+            return;
+        }
+        $level = BigDecimal::of((string) $item->level);
+        $crossed = $level->isPositive() ? ($before->isGreaterThan($level) && ! $after->isGreaterThan($level)) : (! $before->isNegative() && $after->isNegative());
+        if ($crossed) {
+            app(Notifier::class)->event('low_stock', "Low stock: {$item->name}", "{$item->name} is down to {$after} (reorder at {$level}).",
+                ['inventory_item_id' => $itemId, 'name' => $item->name, 'on_hand' => (string) $after, 'reorder_level' => (string) $level], $branchId);
+        }
     }
 
     /** The branch's default store, created on first use for branches added after M11a (decision 2). */

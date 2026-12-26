@@ -8,7 +8,7 @@ use Illuminate\Support\Str;
 
 class Audit
 {
-    private const SECRET = ['password', 'password_hash', 'token_hash', 'tracking_token_hash', 'tracking_token_encrypted'];
+    private const SECRET = ['password', 'password_hash', 'token_hash', 'tracking_token_hash', 'tracking_token_encrypted', 'secret_encrypted', 'key_hash'];
 
     /** Customer details: audit rows can never be rewritten, so anonymise could not clear them. The key stays, the value does not. */
     private const PERSONAL = ['customer_name', 'customer_phone', 'delivery_address'];

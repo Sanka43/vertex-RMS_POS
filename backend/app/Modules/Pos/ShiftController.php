@@ -6,6 +6,8 @@ use App\Core\Audit\Audit;
 use App\Core\Http\ApiResponse;
 use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
+use App\Modules\Integrations\Notifier;
+use App\Modules\Integrations\Webhooks;
 use App\Modules\Staff\Employee;
 use App\Modules\Users\User;
 use Illuminate\Database\QueryException;
@@ -152,6 +154,13 @@ class ShiftController
                 'status' => Shift::CLOSED, 'expected_cash' => $model->expected_cash, 'counted_cash' => $model->counted_cash,
                 'variance' => $model->variance, 'variance_reason' => $model->variance_reason,
             ], $branch->id);
+            // M14b: every close is a `shift.closed` webhook; a variance above the limit also notifies (shift_variance).
+            $info = ['shift_id' => $model->id, 'expected_cash' => Money::str(Money::of($model->expected_cash)), 'counted_cash' => Money::str(Money::of($model->counted_cash)),
+                'variance' => Money::str(Money::of($model->variance)), 'needs_approval' => $needsApproval];
+            app(Webhooks::class)->emit('shift.closed', $info + ['branch_id' => $branch->id]);
+            if ($needsApproval) {
+                app(Notifier::class)->event('shift_variance', "Shift closed {$info['variance']} off", "A shift at {$branch->name} closed with a cash variance of {$info['variance']}.", $info, $branch->id);
+            }
             if ($needsApproval) {
                 Audit::record('shift_variance_approved', $model, null, ['approved_by' => $user->id, 'variance' => $model->variance], $branch->id);
             }

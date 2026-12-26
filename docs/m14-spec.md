@@ -134,6 +134,45 @@ rate limit and monthly quota, revoke/rotate, `/api/public/v1/*`. (4) Integration
 webhooks and notifications run on the queue with the tenant id in the job; keys never logged; no SMS provider code yet.
 **Permissions (proposed):** `notifications.manage`, `integrations.manage`, `apikeys.manage`, `integrations.view`.
 
+### b. API (built by Forge, 2026-12-26)
+
+All under `/api/v1` (tenant + `auth:sanctum` + `module:foundation`). Lists are paginated (`meta.pagination`). Secrets/keys appear only in the create/rotate response.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/notifications?unread=1` | (own) | 30/page; `meta.unread`; row `{id, event, title, body, data, branch_id, read_at, created_at}` |
+| POST | `/notifications/{id}/read` · `/notifications/read-all` | (own) | 404 if not yours; read-all → `{marked}` |
+| GET/PUT | `/notification-preferences` | (own) | `[{event, label, in_app, email, sms}]` × 6 events; PUT `{preferences:[...]}` |
+| GET/PUT | `/users/{user}/notification-preferences` | `notifications.manage` (tenant-wide) | same shape |
+| GET/POST | `/webhooks` | `integrations.manage` (both) | body `{name, url, events[], is_active}`; 201 includes `secret` once |
+| PATCH/DELETE | `/webhooks/{id}` | `integrations.manage` | |
+| POST | `/webhooks/{id}/rotate-secret` | `integrations.manage` | new `secret` once |
+| POST | `/webhooks/{id}/test` | `integrations.manage` | queues `ping`, 202; 409 if disabled |
+| GET | `/webhooks/{id}/deliveries?status=` | `integrations.view` | 50/page; `{id, event, payload, status, attempts, response_code, last_error, next_attempt_at, delivered_at, replay_of}` |
+| POST | `/webhooks/{id}/deliveries/{d}/replay` | `integrations.manage` | new delivery, same payload id, 202; 409 if pending/disabled |
+| GET/POST | `/api-keys` | `apikeys.manage` | body `{name, scopes[]}`; 201 includes `key` once; row `{id, name, prefix, scopes, status, last_used_at, revoked_at, created_at}` |
+| POST | `/api-keys/{id}/rotate` · `/api-keys/{id}/revoke` | `apikeys.manage` | rotate revokes old, returns new key once |
+| GET | `/integrations/logs?integration=&ok=&target=` | `integrations.view` | `{integration, target, action, ok, detail, created_at}` |
+| GET | `/integrations/health` | `integrations.view` | `{integrations:[{integration, target, name, status ok/degraded/failing, last_success_at, last_failure_at, consecutive_failures, failures_24h, alerted_at}], sms_driver, mail_driver}` |
+
+Public API `/api/public/v1` (header `Authorization: Bearer rms_<prefix>_<40>` + `X-Tenant`): `GET /orders?from&to[&branch_id&status]` (`orders.read`, ≤366 days, 100/page),
+`GET /orders/{id}` (with lines), `GET /menu?branch_id` (`menu.read`), `GET /sales?from&to[&branch_id]` (`sales.read`). 401 unknown key, 403 missing scope, 429 + `Retry-After`.
+
+Tables (tenant): `notifications`, `notification_preferences`, `webhook_endpoints`, `webhook_deliveries`, `api_keys`, `integration_logs`, `integration_health`.
+
+### b. Decisions
+
+- New permissions sit in module `foundation` (all plans). Integrations/keys need a tenant-wide grant (branch-scoped managers get 403). System Manager role gets `integrations.view` + `notifications.manage`.
+- Notifications go to holders of the event permission for that branch: low_stock→`inventory.view`, order_failed→`sync.conflicts.manage`, shift_variance→`pos.shift.approve`,
+  reservation_confirmed→`reservations.view`, online_order_status→`online.orders`, integration_failure→Owners. Defaults: in-app on, email/SMS off. Low stock fires only on crossing the threshold.
+- Webhook events: `order.paid`, `online_order.status_changed`, `reservation.confirmed`, `stock.low`, `shift.closed` (every close), `ping`. Payloads carry no customer name/phone/email.
+- Signature header `X-RMS-Signature: t=<unix>,v1=<hex hmac_sha256("<t>.<body>", secret)>`; also `X-RMS-Event`, `X-RMS-Delivery`. 5 attempts, backoff 30 s, 2 m, 10 m, 30 m. No redirects.
+- SSRF: https only, no userinfo; every resolved A/AAAA must be public (private, loopback, link-local, CGNAT, multicast, documentation, IPv4-mapped blocked); connection pinned to the checked IP (CURLOPT_RESOLVE); checked at save and at each send.
+- Keys: `rms_<8-char prefix>_<40>`, stored as HMAC-SHA256 with APP_KEY; webhook secrets `whsec_…` encrypted with APP_KEY; audit redacts both.
+- Limits: 60 req/min per key; daily Starter 1,000, Standard ("Pro") 10,000 (spec's "monthly quota" implemented as daily, per Atlas). 401s throttled per IP.
+- Health: 3 consecutive failures → one owner alert until a success resets it; alerts about email/SMS failures are in-app only (no loop). SMS uses the `log` driver only (`RMS_SMS_DRIVER`).
+- Aegis L1 (peak/trend window capped at 365 days), L2 (consolidated cached 30 s per tenant+user+branches), L3 (`format=csv` on estimates → 422 `csv_not_supported`) fixed.
+
 ## c. Payments and peripherals (outline)
 
 **Scope:** PayHere (sandbox) for online, kiosk and QR payments: checkout redirect, notify callback verified by md5sig, idempotent settle, refund = manual note in v1.
@@ -160,7 +199,7 @@ health dashboard (API, queue, Reverb, DB, disk, last backup, per-tenant migratio
 
 ---
 
-## Open questions for Sanka (answer before b/c start; defaults in brackets)
+## Decisions on open questions (Sanka, 2026-12-26: all defaults accepted)
 1. SMS: which Sri Lankan gateway later (Dialog, Mobitel, Notify.lk, other)? [none now, `log` driver only]
 2. PayHere: does the business have a merchant account, and live or sandbox only for release? [sandbox only]
 3. Receipt printers: which models and connection (USB, LAN, Bluetooth)? [LAN ESC/POS 80 mm, browser print fallback]
@@ -168,3 +207,10 @@ health dashboard (API, queue, Reverb, DB, disk, last backup, per-tenant migratio
 5. Hotel: any real PMS in mind (Opera, Cloudbeds, other) or fake only for the first release? [fake only]
 6. Offboarding: how long to keep data after cancellation? [90 days, then purge]
 7. Third-party delivery connectors (PickMe Food, Uber Eats) stay open under R; confirm they remain post-M14. [yes, post-M14]
+
+## Carried into M14b
+- Aegis M14a L1: cap estimates lookback so total read stays within 366 days (or document 366+28).
+- Aegis M14a L2: cache `/dashboard/consolidated` per tenant+user for 30 s (tenant id in the key).
+- Aegis M14a L3: `format=csv` on estimates returns 422 `csv_not_supported`.
+- Aegis M14b L4 (open, later): `notifications.manage` in Manager lets a tenant-wide Manager turn off an Owner's `integration_failure` alerts; drop it from Manager or refuse edits to Owner users.
+- Ops: full suite needs PHP `memory_limit=1G` (php.ini, CI, docs/setup.md); M9 deploy files to match.

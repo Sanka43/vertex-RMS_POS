@@ -7,6 +7,7 @@ use App\Core\Authorization\Access;
 use App\Core\Http\RuleViolation;
 use App\Modules\Business\Branch;
 use App\Modules\Customers\LoyaltyService;
+use App\Modules\Integrations\Webhooks;
 use App\Modules\Inventory\InventoryService;
 use App\Modules\Kiosk\KioskService;
 use App\Modules\Kitchen\KitchenService;
@@ -258,6 +259,10 @@ class OrderActions
             if ($order->kiosk_id !== null) {
                 app(KioskService::class)->paid(Branch::query()->findOrFail($order->branch_id), $order); // M13c decision 4
             }
+            // M14b `order.paid` webhook: amounts only, no customer details. Queued after commit.
+            app(Webhooks::class)->emit('order.paid', ['order_id' => $order->id, 'order_number' => $order->order_number,
+                'branch_id' => $order->branch_id, 'business_date' => substr((string) $order->business_date, 0, 10), 'order_type' => $order->order_type,
+                'grand_total' => Money::str(Money::of($order->grand_total)), 'paid_total' => Money::str(Money::of($order->paid_total)), 'currency' => $order->currency_code]);
         }
     }
 }

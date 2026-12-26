@@ -68,6 +68,10 @@ const OnlineSettingsPage = lazy(() => import('../features/online/OnlineSettingsP
 const OnlineQueuePage = lazy(() => import('../features/online/OnlineQueuePage'))
 const KiosksPage = lazy(() => import('../features/kiosk/KiosksPage'))
 const ReportsPage = lazy(() => import('../features/reports/ReportsPage'))
+const NotificationsPage = lazy(() => import('../features/integrations/NotificationsPage'))
+const WebhooksPage = lazy(() => import('../features/integrations/WebhooksPage'))
+const ApiKeysPage = lazy(() => import('../features/integrations/ApiKeysPage'))
+const IntegrationHealthPage = lazy(() => import('../features/integrations/IntegrationHealthPage'))
 const TableCodesPage = lazy(() => import('../features/admin/TableCodesPage'))
 const PlatformApp = lazy(() => import('../features/platform/PlatformApp'))
 
@@ -147,6 +151,10 @@ export default function App() {
             <Route path="online" element={<Guard permission="online.view" module="online_ordering"><OnlineSettingsPage /></Guard>} />
             <Route path="online/orders" element={<Guard permission="online.orders" module="online_ordering"><OnlineQueuePage /></Guard>} />
             <Route path="kiosks" element={<Guard permission="kiosk.manage" module="kiosk"><KiosksPage /></Guard>} />
+            <Route path="notifications" element={<NotificationsPage />} />
+            <Route path="webhooks" element={<Guard permission="integrations.manage"><WebhooksPage /></Guard>} />
+            <Route path="api-keys" element={<Guard permission="apikeys.manage"><ApiKeysPage /></Guard>} />
+            <Route path="integrations" element={<Guard permission="integrations.view"><IntegrationHealthPage /></Guard>} />
             <Route path="reports" element={<Guard permission="reports.view" module="reports"><ReportsPage /></Guard>} />
             <Route path="reports/:report" element={<Guard permission="reports.view" module="reports"><ReportsPage /></Guard>} />
           </Route>

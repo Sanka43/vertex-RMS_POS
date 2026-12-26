@@ -4,6 +4,7 @@ import { api } from '../../shared/api'
 import { useLoad } from '../../shared/hooks'
 import { useModule } from '../../shared/modules'
 import { useAuth } from '../../shared/use-auth'
+import NotificationBell from '../integrations/NotificationBell'
 import { useInventoryBranch, useInventoryModule, type StockSummary } from '../inventory/inventoryShared'
 
 const DashboardPage = lazy(() => import('../dashboard/DashboardPage'))
@@ -61,6 +62,9 @@ const links: NavItem[] = [
   { to: '/admin/orders', label: 'Orders', permission: 'orders.view' },
   { to: '/admin/kitchen/stations', label: 'Kitchen stations', permission: 'kds.stations.manage' },
   { to: '/admin/kitchen/routing', label: 'Kitchen routing', permission: 'kds.stations.manage' },
+  { to: '/admin/webhooks', label: 'Webhooks', permission: 'integrations.manage' },
+  { to: '/admin/api-keys', label: 'API keys', permission: 'apikeys.manage' },
+  { to: '/admin/integrations', label: 'Integration health', permission: 'integrations.view' },
 ]
 
 export default function AdminLayout() {
@@ -75,8 +79,11 @@ export default function AdminLayout() {
     <div className="flex min-h-screen flex-col md:flex-row">
       <aside className="border-b border-slate-200 bg-white md:w-56 md:border-r md:border-b-0">
         <div className="p-4">
-          <p className="font-semibold">{me?.tenant.name}</p>
-          <p className="text-xs text-slate-500">Management</p>
+          <div className="flex items-start justify-between gap-2">
+            <div><p className="font-semibold">{me?.tenant.name}</p>
+            <p className="text-xs text-slate-500">Management</p></div>
+            <NotificationBell />
+          </div>
         </div>
         <nav aria-label="Management" className="flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col">
           {visible.map((l) => (

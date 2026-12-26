@@ -6,6 +6,8 @@ use App\Core\Http\AssignRequestId;
 use App\Core\Licensing\RequireModule;
 use App\Core\Platform\RequirePlatformPermission;
 use App\Core\Tenant\ResolveTenant;
+use App\Modules\Integrations\PublicApiController;
+use App\Modules\Integrations\PublicApiGuard;
 use App\Modules\Kiosk\PublicKioskController;
 use App\Modules\Online\PublicOnlineController;
 use App\Modules\Qr\GuardPublicQr;
@@ -55,6 +57,16 @@ return Application::configure(basePath: dirname(__DIR__))
                     Route::get('/menu', [$c, 'menu']);
                     Route::post('/quote', [$c, 'quote']);
                     Route::post('/orders', [$c, 'order']);
+                });
+            // M14b public API v1 (docs/m14-spec.md "b. API"): API key per request, read-only scopes, plan quotas.
+            Route::prefix('api/public/v1')->middleware(['api', 'tenant'])
+                ->group(function () {
+                    $c = PublicApiController::class;
+                    $g = PublicApiGuard::class;
+                    Route::get('/orders', [$c, 'orders'])->middleware("{$g}:orders.read");
+                    Route::get('/orders/{order}', [$c, 'show'])->middleware("{$g}:orders.read")->whereUuid('order');
+                    Route::get('/menu', [$c, 'menu'])->middleware("{$g}:menu.read");
+                    Route::get('/sales', [$c, 'sales'])->middleware("{$g}:sales.read");
                 });
         },
     )
